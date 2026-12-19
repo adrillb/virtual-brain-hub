@@ -164,9 +164,9 @@ Reglas:
 
 | Fase | Contenido | Hecho cuando |
 |---|---|---|
-| **0. Esqueleto** | Crear repo, `libs/svc_common`, plantilla de servicio con `/health` y `/tools`, units systemd, `deploy.sh` | Un servicio "hola" desplegado en la Pi junto al virtual-brain actual |
-| **1. tasks-svc + bot nuevo** | Portar MeisterTask y permisos a `tasks-svc`; bot genérico que descubre tools; `/notify`; resumen diario | El bot nuevo (token de pruebas) hace todo lo que hace el actual |
-| **2. Sustitución** | Cambiar el token de producción al bot nuevo (`scripts/switch-bot.sh`), parar virtual-brain y archivarlo | Una semana sin incidencias |
-| **3. Web** | `web-svc` con contraseña y proxy; SPA con inicio (salud de servicios) y dashboard de tareas | Acceso desde el móvil por Tailscale |
+| **0. Esqueleto** ✅ | Crear repo, `libs/svc_common`, plantilla de servicio con `/health` y `/tools`, units systemd, `deploy.sh` | Un servicio "hola" desplegado en la Pi junto al virtual-brain actual |
+| **1. tasks-svc + bot nuevo** ✅ | Portar MeisterTask y permisos a `tasks-svc`; bot genérico que descubre tools; `/notify`; resumen diario | El bot nuevo (token de pruebas) hace todo lo que hace el actual |
+| **2. Sustitución** 🟡 (en producción desde el 2026-12-19; archivar el viejo el 26) | Cambiar el token de producción al bot nuevo (`scripts/switch-bot.sh`), parar virtual-brain y archivarlo | Una semana sin incidencias |
+| **3. Web** ✅ (2026-12-19) | `web-svc` con contraseña y proxy; SPA con inicio (salud de servicios) y dashboard de tareas | Acceso desde el móvil por Tailscale |
 | **4. finances-svc** | Tras decidir la fuente de datos: portar la lógica, dashboard en la SPA, tools de lectura en el bot | Dashboard de finanzas en la web y preguntas por Telegram |
 | **5+** | Escritura de gastos por Telegram, alertas, informe semanal, nuevos módulos (sistema, hábitos…) | — |
