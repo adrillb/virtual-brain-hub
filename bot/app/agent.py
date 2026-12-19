@@ -6,7 +6,7 @@ No sabe nada de los dominios: las tools y las instrucciones vienen de los servic
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import config
@@ -32,6 +32,33 @@ class AgentResult:
     completion_tokens: int = 0
 
 
+WEEKDAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+
+
+def _day(d: date) -> str:
+    return f"{WEEKDAYS[d.weekday()]} {d.isoformat()}"
+
+
+def date_references(today: date) -> str:
+    """Rangos ya calculados: los modelos pequeños fallan haciendo cuentas con fechas."""
+    monday = today - timedelta(days=today.weekday())
+    next_monday = monday + timedelta(days=7)
+    first_next_month = (today.replace(day=1) + timedelta(days=32)).replace(day=1)
+    end_of_month = first_next_month - timedelta(days=1)
+    upcoming = ", ".join(_day(today + timedelta(days=i)) for i in range(1, 8))
+    return "\n".join([
+        "Referencias de fechas (úsalas tal cual, no las recalcules; las semanas van de lunes a domingo):",
+        f"- hoy: {_day(today)}",
+        f"- mañana: {_day(today + timedelta(days=1))}",
+        f"- esta semana: {monday.isoformat()} a {(monday + timedelta(days=6)).isoformat()}",
+        f"- el resto de esta semana: {today.isoformat()} a {(monday + timedelta(days=6)).isoformat()}",
+        f"- la semana que viene: {next_monday.isoformat()} a {(next_monday + timedelta(days=6)).isoformat()}",
+        f"- los próximos 7 días: {(today + timedelta(days=1)).isoformat()} a {(today + timedelta(days=7)).isoformat()}",
+        f"- el resto de este mes: {today.isoformat()} a {end_of_month.isoformat()}",
+        f"- próximos días: {upcoming}",
+    ])
+
+
 def build_system_prompt(contexts: dict[str, str], unavailable: list[str], now: datetime | None = None) -> str:
     tz = ZoneInfo(config.TIMEZONE)
     now = now or datetime.now(tz)
@@ -39,8 +66,9 @@ def build_system_prompt(contexts: dict[str, str], unavailable: list[str], now: d
     offset = f"{offset[:3]}:{offset[3:]}"
     parts = [
         PROMPT_BASE,
-        f"Fecha y hora actual: {now.strftime('%Y-%m-%d (%A)')}, {now.strftime('%H:%M')} "
+        f"Fecha y hora actual: {_day(now.date())}, {now.strftime('%H:%M')} "
         f"(zona horaria {config.TIMEZONE}, UTC{offset}). Las horas que diga el usuario son locales.",
+        date_references(now.date()),
     ]
     for name, text in contexts.items():
         parts.append(f"## {name}\n{text}")

@@ -166,3 +166,15 @@ def test_notify_endpoint(core):
     assert core.sent[-1] == (ADMIN, "hola")
     assert client.post("/notify", json={"user_id": "999", "text": "x"}, headers=h).status_code == 404
     assert client.get("/api/interactions", headers=h).json() == {"interactions": []}
+
+
+def test_date_references():
+    from datetime import date
+
+    refs = agent.date_references(date(2026, 12, 19))   # sábado
+    assert "hoy: sábado 2026-12-19" in refs
+    assert "la semana que viene: 2026-12-21 a 2026-12-27" in refs
+    assert "esta semana: 2026-12-14 a 2026-12-20" in refs
+    # Lunes: la semana que viene empieza 7 días después; fin de mes con año nuevo.
+    assert "la semana que viene: 2027-01-04 a 2027-01-10" in agent.date_references(date(2026, 12, 28))
+    assert "el resto de este mes: 2026-12-28 a 2026-12-31" in agent.date_references(date(2026, 12, 28))
