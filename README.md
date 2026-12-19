@@ -89,3 +89,30 @@ Primera vez:
 
 Después, en cada actualización: `ssh -t <usuario>@<ip-de-la-pi> 'cd ~/Projects/virtual-brain-hub && ./deploy/deploy.sh'`
 (solo reinstala y reinicia lo que cambió). Si cambias la configuración, vuelve a ejecutar `push-config.sh`.
+
+### Cambiar el bot de producción (fase 2)
+
+El bot nuevo lee su token de `BOT_TELEGRAM_TOKEN` en `bot/.env`; el de producción está en
+`TELEGRAM_TOKEN` del `.env` raíz. `scripts/switch-bot.sh` cambia uno por otro, copia la configuración,
+reinicia el bot y comprueba con Telegram qué bot queda en uso (sin imprimir tokens):
+
+```bash
+./scripts/switch-bot.sh <usuario>@<ip-de-la-pi> status   # qué bot está usando
+./scripts/switch-bot.sh <usuario>@<ip-de-la-pi> prod     # pasa a producción
+./scripts/switch-bot.sh <usuario>@<ip-de-la-pi> test     # vuelta atrás al token de pruebas
+```
+
+Antes de `prod`:
+
+1. El `virtual-brain` viejo tiene que estar parado: dos procesos no pueden leer el mismo bot. El script lo
+   comprueba y se niega si sigue corriendo. El viejo no tiene unit systemd: se lanzaba a mano desde
+   `~/Desktop/virtual-brain`, así que tras un reinicio de la Pi no vuelve solo.
+2. `bot/users.json` debe tener a todos los usuarios reales (los mismos que `services/tasks/users.json`).
+3. `DAILY_SUMMARY_TIME` en `services/tasks/.env` a la hora de siempre (06:30).
+
+La primera vez que pasa a producción, el token de pruebas se guarda como `BOT_TELEGRAM_TOKEN_TEST` en
+`bot/.env`, que es lo que usa `test` para volver atrás. Para recuperar el bot viejo tras `test`:
+`cd ~/Desktop/virtual-brain && .venv/bin/python main.py` en la Pi.
+
+Tras una semana sin incidencias, el bot viejo se archiva: se borra `~/Desktop/virtual-brain` de la Pi y se
+archiva el repo `virtual-brain` en GitHub.
