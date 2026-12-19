@@ -1,0 +1,13 @@
+.env
+*.env
+!.env.example
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+*.db
+*.db-journal
+logs/
+node_modules/
+dist/
+.vscode/

@@ -1,0 +1,164 @@
+# virtual-brain-hub: plan (sucesor de Virtual Brain)
+
+> Estado: borrador acordado el 2026-12-19.
+
+## 1. Objetivo
+
+Evolucionar Virtual Brain (bot de Telegram + MeisterTask) hacia una plataforma de servicios pequeños e
+independientes, con una web de dashboards como centro de control, que corra 24/7 en la Raspberry Pi de casa.
+El primer dominio nuevo será finanzas personales (hoy en `personal-finances-insights`).
+
+Principio rector: **desacoplado tipo microservicios, pero sencillo**. Cambiar un servicio no debe obligar a tocar
+los demás.
+
+## 2. Decisiones tomadas
+
+| Aspecto | Decisión |
+|---|---|
+| Repositorio | **Repo nuevo** (monorepo con servicios aislados). `virtual-brain` queda intacto y en producción hasta la sustitución |
+| Granularidad | **Un servicio por dominio**: `tasks-svc`, `finances-svc`. Bot y web son clientes de sus APIs |
+| Procesos | Cada pieza es un **servicio systemd** propio |
+| Datos | **Una SQLite por servicio**; nadie accede a la base de otro servicio, solo a su API |
+| Frontend | **SPA en React + Vite**, compilada fuera de la Pi; la Pi solo sirve estáticos |
+| Gateway | **`web-svc`** sirve la SPA, comprueba la contraseña y reenvía `/api/<servicio>/...` |
+| Acceso externo | **LAN + Tailscale**, sin abrir puertos |
+| Auth web | **Solo contraseña** (sin usuario), detrás de Tailscale |
+| Auth interna | Servicios escuchan **solo en 127.0.0.1** y exigen **token interno compartido** en cabecera |
+| Tools del LLM | Cada servicio **publica `/tools`**; el bot las descubre al arrancar |
+| Jobs programados | **Cada servicio los suyos**; los avisos a Telegram pasan por `bot` → `POST /notify` |
+| Migración | **Convivir y sustituir**: el bot nuevo usa otro token de Telegram hasta igualar al actual |
+| Despliegue | **`git pull` + `deploy.sh`** en la Pi |
+| Hardware | **Raspberry Pi 4 con 1-2 GB**: la memoria es la restricción principal |
+| Módulos v1 | Solo **tasks** y **finances** |
+
+## 3. Arquitectura
+
+```
+                Tailscale / LAN
+                      │
+               ┌──────▼──────┐   contraseña, sirve SPA (React build)
+               │   web-svc   │   /api/tasks/*    → tasks-svc
+               │  :8000      │   /api/finances/* → finances-svc
+               └──┬───────┬──┘
+     token interno│       │token interno           (todo en 127.0.0.1)
+          ┌───────▼──┐  ┌─▼────────────┐
+          │tasks-svc │  │ finances-svc │   cada uno: API + /tools + jobs + su SQLite
+          │ :8101    │  │ :8102        │
+          └───▲──────┘  └──▲───────────┘
+              │ tools      │ tools
+          ┌───┴────────────┴──┐
+Telegram ◄┤        bot        │  OpenAI (texto + Whisper), descubre /tools,
+          │  :8100 (/notify)  │  envía avisos que le piden los servicios
+          └───────────────────┘
+```
+
+## 4. Estructura del repo
+
+```
+virtual-brain-hub/
+├── services/
+│   ├── tasks/          # MeisterTask: API, tools, permisos de proyectos/secciones, snapshots
+│   │   ├── app/        # FastAPI
+│   │   ├── requirements.txt
+│   │   └── tasks.db    # (ignorado en git)
+│   └── finances/       # lógica traída de personal-finances-insights
+├── bot/                # Telegram + bucle de tool calling genérico
+├── web/
+│   ├── gateway/        # web-svc (FastAPI): auth por contraseña + proxy + estáticos
+│   └── spa/            # React + Vite
+├── libs/
+│   └── svc_common/     # paquete mínimo compartido: auth interna, formato de errores, contrato /tools
+├── deploy/
+│   ├── systemd/        # vbh-bot.service, vbh-web.service, vbh-tasks.service, …
+│   └── deploy.sh
+└── docs/
+```
+
+Cada servicio tiene su `requirements.txt` y su venv. `libs/svc_common` es lo único compartido y debe
+mantenerse pequeño (si crece, es señal de acoplamiento).
+
+## 5. Contrato común de cada servicio
+
+Todo servicio de dominio expone:
+
+| Endpoint | Uso |
+|---|---|
+| `GET /health` | Estado, versión, uso de memoria. Lo consume la web |
+| `GET /tools` | Lista de tools: esquema OpenAI (descripciones en español) + nivel requerido (`read`/`write`) |
+| `POST /tools/{name}` | Ejecuta una tool. Cuerpo: argumentos. Cabecera `X-User-Id` con el ID de Telegram |
+| `GET/POST /api/...` | Endpoints propios para los dashboards de la SPA |
+
+Reglas:
+- Cabecera `X-Internal-Token` obligatoria; se rechaza todo lo demás.
+- **Cada servicio aplica sus propios permisos** a partir de `X-User-Id`. Ejemplo: `tasks-svc` hereda la lógica de
+  `_validate_tool_access` y `_filter_tool_result` (proyectos/secciones `ro`/`rw`); `finances-svc` tiene su
+  propia lista de usuarios permitidos. El bot no sabe nada de dominios.
+- Errores en JSON uniforme: `{"error": {"code": "...", "message": "..."}}`.
+- Timeouts en todas las llamadas salientes (MeisterTask, Google, etc.).
+
+## 6. Piezas
+
+### bot
+- Lee la lista de servicios (URL por servicio) de su `.env`; al arrancar pide `/tools` a cada uno y construye
+  el catálogo, con prefijo por servicio (`tasks__create_task`).
+- Bucle de tool calling como el actual, pero `_call_tool` se reduce a un `POST` al servicio dueño.
+- Oculta las tools de escritura a usuarios sin permiso de escritura (el servicio vuelve a comprobarlo).
+- `POST /notify {user_id, text}` para que los servicios manden avisos (resumen diario, alertas).
+- Registra cada interacción (usuario, tools usadas, tokens) en su propia SQLite.
+- Mantiene OpenAI (modelo y Whisper) salvo que se decida otra cosa.
+
+### tasks-svc
+- Traslada `meistertask/*`, los esquemas de `tool_schemas.py`, los permisos de `users.json` y los cachés de
+  entidades.
+- Job diario a las 06:30: calcula el resumen (lógica de `send_daily_tasks`) y lo envía con `bot /notify`.
+- Nuevo: snapshot diario de tareas abiertas/completadas en SQLite para gráficas de productividad.
+- Endpoints de dashboard: tareas de hoy, vencidas, completadas por semana.
+
+### finances-svc
+- Trae `data_loader.py`, `insights.py`, `monefy_sync.py` y `cloud_connector.py`.
+- **Fuente de datos: pendiente** (ver §9). Mientras tanto se sigue el sistema actual tal cual.
+- Endpoints de dashboard equivalentes al `dashboard.html` actual.
+- Tools de solo lectura al principio ("¿cuánto he gastado en X este mes?").
+
+### web-svc + SPA
+- Login con una contraseña (hash en `.env`), sesión en cookie firmada `HttpOnly`.
+- Proxy `/api/<svc>/*` → servicio, añadiendo el token interno. La SPA nunca ve el token.
+- SPA: página de inicio con estado de servicios (`/health`) y una sección por servicio.
+
+## 7. Restricciones por Pi 4 con 1-2 GB
+
+- Cada proceso FastAPI/uvicorn consume unos 40-70 MB; con pandas, `finances-svc` puede pasar de 150 MB.
+  Presupuesto orientativo para la v1 (4 procesos): ~350-450 MB.
+- uvicorn con **1 worker** por servicio. Sin Docker ni Postgres.
+- **No compilar la SPA en la Pi** (Node + Vite con 1 GB es lento y puede quedarse sin memoria). Se compila en
+  el PC; ver despliegue.
+- Valorar sustituir pandas por consultas SQL sobre SQLite en `finances-svc` si la memoria aprieta.
+- Activar zram/swap pequeño como red de seguridad y vigilar con `/health`.
+- Limitar memoria en systemd (`MemoryMax=`) para que un servicio no tumbe al bot.
+
+## 8. Despliegue
+
+1. En el PC: `npm run build` en `web/spa` y publicar el build (recomendado: un script `release.sh` que compila
+   y lo sube a una rama `release` o lo copia con `rsync` a la Pi, para no meter `dist/` en `main`).
+2. En la Pi, `deploy/deploy.sh`: `git pull`, actualiza el venv solo de los servicios cuyo `requirements.txt`
+   cambió, coloca el build de la SPA y reinicia solo los servicios systemd afectados.
+3. Copia de seguridad diaria de todas las SQLite (`sqlite3 .backup`) fuera de la tarjeta SD.
+
+## 9. Pendiente de decidir
+
+- **Fuente de verdad de finanzas** (Google Sheets, Monefy, registro por Telegram, SQLite): se analizará
+  aparte para optimizar el sistema actual antes de migrarlo.
+- Cómo se publica el build de la SPA (rama `release` frente a `rsync`).
+- Enrutado de tools cuando crezca el catálogo (clasificar primero el mensaje por servicio).
+- Si `users.json` (IDs reales) se queda fuera de git en el nuevo repo: recomendado sí, con `users.example.json`.
+
+## 10. Fases
+
+| Fase | Contenido | Hecho cuando |
+|---|---|---|
+| **0. Esqueleto** | Crear repo, `libs/svc_common`, plantilla de servicio con `/health` y `/tools`, units systemd, `deploy.sh` | Un servicio "hola" desplegado en la Pi junto al virtual-brain actual |
+| **1. tasks-svc + bot nuevo** | Portar MeisterTask y permisos a `tasks-svc`; bot genérico que descubre tools; `/notify`; resumen diario | El bot nuevo (token de pruebas) hace todo lo que hace el actual |
+| **2. Sustitución** | Cambiar el token de producción al bot nuevo, parar virtual-brain y archivarlo | Una semana sin incidencias |
+| **3. Web** | `web-svc` con contraseña y proxy; SPA con inicio (salud de servicios) y dashboard de tareas | Acceso desde el móvil por Tailscale |
+| **4. finances-svc** | Tras decidir la fuente de datos: portar la lógica, dashboard en la SPA, tools de lectura en el bot | Dashboard de finanzas en la web y preguntas por Telegram |
+| **5+** | Escritura de gastos por Telegram, alertas, informe semanal, nuevos módulos (sistema, hábitos…) | — |

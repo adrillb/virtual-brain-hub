@@ -1,0 +1,23 @@
+# Plantilla para los servicios de dominio: vbh-svc@<carpeta en services/>.service
+# deploy.sh sustituye __USER__ y __ROOT__ al instalarla en /etc/systemd/system.
+[Unit]
+Description=virtual-brain-hub: servicio %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__ROOT__/services/%i
+# .env de la raíz (INTERNAL_TOKEN) y .env propio del servicio (PORT, credenciales).
+EnvironmentFile=__ROOT__/.env
+EnvironmentFile=__ROOT__/services/%i/.env
+ExecStart=__ROOT__/services/%i/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${PORT} --workers 1 --no-access-log
+Restart=on-failure
+RestartSec=5
+# Pi con 1-2 GB: que un servicio no pueda tumbar al resto.
+MemoryHigh=120M
+MemoryMax=160M
+
+[Install]
+WantedBy=multi-user.target
