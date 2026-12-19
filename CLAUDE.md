@@ -11,4 +11,9 @@ Reglas de diseño:
 - Textos para el usuario, descripciones de tools y logs en español.
 - Las tools síncronas se ejecutan en threadpool; poner timeout a toda llamada HTTP saliente.
 
-Tests: `services/hello/.venv/bin/python -m pytest libs/svc_common/tests` (ver README para crear el venv).
+Tests (cada servicio con su venv, ver README):
+- `services/hello/.venv/bin/python -m pytest libs/svc_common/tests`
+- `cd services/tasks && .venv/bin/python -m pytest tests` (MeisterTask simulado en `tests/conftest.py`)
+
+tasks-svc: toda tool de escritura nueva necesita una regla en `permissions.authorize` (si no, se rechaza) y,
+si devuelve listas, filtrado en `permissions.filter_result`. Config personal no versionada: `users.json`, `prompt_rules.txt`.

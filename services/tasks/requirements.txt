@@ -1,0 +1,4 @@
+uvicorn>=0.32
+requests>=2.31
+APScheduler>=3.10.4,<4
+-e ../../libs/svc_common

@@ -11,3 +11,8 @@ logs/
 node_modules/
 dist/
 .vscode/
+# Configuración personal de los servicios
+services/*/users.json
+services/*/prompt_rules.txt
+# Metadatos de Windows al copiar ficheros
+*:Zone.Identifier

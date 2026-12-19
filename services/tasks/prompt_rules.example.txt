@@ -1,0 +1,2 @@
+Cuando el usuario se refiera a la lista de la compra, busca en el proyecto 'Health' la sección 'Shopping Cart', la tarea '🛒'. Dentro se encuentra una checklist con los items.
+Siempre que crees una tarea con fecha debe ser asignada a Adri.

@@ -86,6 +86,7 @@ Todo servicio de dominio expone:
 | `GET /health` | Estado, versión, uso de memoria. Lo consume la web |
 | `GET /tools` | Lista de tools: esquema OpenAI (descripciones en español) + nivel requerido (`read`/`write`) |
 | `POST /tools/{name}` | Ejecuta una tool. Cuerpo: argumentos. Cabecera `X-User-Id` con el ID de Telegram |
+| `GET /prompt-context` | Instrucciones del dominio y permisos del usuario para el prompt de sistema del bot |
 | `GET/POST /api/...` | Endpoints propios para los dashboards de la SPA |
 
 Reglas:

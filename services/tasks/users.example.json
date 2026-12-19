@@ -1,0 +1,33 @@
+{
+  "users": {
+    "111111111": {
+      "name": "Adri",
+      "role": "admin",
+      "project_member_id": 12345678,
+      "projects": {
+        "1000001": "rw",
+        "1000002": "ro"
+      },
+      "daily_summary": {
+        "enabled": true,
+        "project_ids": [
+          1000001
+        ],
+        "include_health": true
+      }
+    },
+    "222222222": {
+      "name": "Invitado",
+      "role": "user",
+      "projects": {
+        "1000001": "ro"
+      },
+      "allowed_sections": {
+        "1000001": [
+          2000001,
+          2000002
+        ]
+      }
+    }
+  }
+}

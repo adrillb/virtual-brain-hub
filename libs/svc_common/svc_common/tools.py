@@ -8,16 +8,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Header
 from starlette.concurrency import run_in_threadpool
 
-from .auth import require_user_id
+from .auth import USER_ID_HEADER, require_user_id
 from .errors import ServiceError
 
 Access = Literal["read", "write"]
 
 # authorize(user_id, tool, args) -> None; lanza ServiceError("forbidden", ..., 403) si no procede.
 Authorizer = Callable[[str, "Tool", dict[str, Any]], None]
+# visible(user_id, tool) -> bool; decide qué tools ve cada usuario en GET /tools.
+Visibility = Callable[[str, "Tool"], bool]
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,10 @@ class Tool:
 
 def allow_all(_user_id: str, _tool: Tool, _args: dict[str, Any]) -> None:
     return None
+
+
+def show_all(_user_id: str, _tool: Tool) -> bool:
+    return True
 
 
 class ToolRegistry:
@@ -92,12 +98,22 @@ def _check_args(tool: Tool, args: dict[str, Any]) -> None:
         raise ServiceError("invalid_arguments", f"Argumentos inválidos ({'; '.join(parts)})", 422)
 
 
-def build_tools_router(registry: ToolRegistry, authorize: Authorizer) -> APIRouter:
+def build_tools_router(
+    registry: ToolRegistry,
+    authorize: Authorizer,
+    visible: Visibility = show_all,
+) -> APIRouter:
     router = APIRouter()
 
     @router.get("/tools")
-    async def list_tools() -> dict[str, Any]:
-        return {"tools": [t.schema() for t in registry.all()]}
+    async def list_tools(
+        x_user_id: str | None = Header(default=None, alias=USER_ID_HEADER),
+    ) -> dict[str, Any]:
+        """Sin X-User-Id devuelve todas; con él, solo las que ese usuario puede usar."""
+        tools = registry.all()
+        if x_user_id:
+            tools = [t for t in tools if visible(x_user_id.strip(), t)]
+        return {"tools": [t.schema() for t in tools]}
 
     @router.post("/tools/{name}")
     async def call_tool(

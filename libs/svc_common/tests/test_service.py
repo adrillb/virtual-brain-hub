@@ -68,6 +68,24 @@ def test_call_tool_errors():
     assert r.status_code == 500 and r.json()["error"]["code"] == "internal_error"
 
 
+def test_tools_visibility_per_user():
+    reg = ToolRegistry()
+    reg.tool("r", "lee")(lambda user_id: 1)
+    reg.tool("w", "escribe", access="write")(lambda user_id: 2)
+    app = create_service("t", "1", registry=reg, visible=lambda uid, t: uid == "1" or t.access == "read")
+    c = TestClient(app)
+    names = lambda h: {t["name"] for t in c.get("/tools", headers=h).json()["tools"]}  # noqa: E731
+    assert names({"X-Internal-Token": TOKEN}) == {"r", "w"}
+    assert names({"X-Internal-Token": TOKEN, "X-User-Id": "1"}) == {"r", "w"}
+    assert names({"X-Internal-Token": TOKEN, "X-User-Id": "2"}) == {"r"}
+
+
+def test_prompt_context():
+    c = TestClient(create_service("t", "1", prompt_context=lambda uid: f"hola {uid}"))
+    assert c.get("/prompt-context", headers=H).json() == {"text": "hola 42"}
+    assert TestClient(create_service("t", "1")).get("/prompt-context", headers=H).json() == {"text": ""}
+
+
 def test_authorizer_can_forbid():
     def deny_writes(user_id, tool, args):
         if tool.access == "write":

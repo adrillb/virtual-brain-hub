@@ -19,12 +19,21 @@ Todas las rutas exigen `X-Internal-Token` (igual a `INTERNAL_TOKEN` del `.env` r
 | Ruta | Uso |
 |---|---|
 | `GET /health` | estado, versión, uptime, memoria |
-| `GET /tools` | tools para el LLM: `name`, `description`, `parameters` (JSON Schema), `access` (`read`/`write`) |
+| `GET /tools` | tools para el LLM: `name`, `description`, `parameters` (JSON Schema), `access` (`read`/`write`). Con `X-User-Id`, solo las que ese usuario puede usar |
 | `POST /tools/{name}` | ejecuta la tool; cuerpo = argumentos, cabecera `X-User-Id` obligatoria |
+| `GET /prompt-context` | instrucciones del dominio para el prompt de sistema del bot (requiere `X-User-Id`) |
 | `/api/...` | endpoints propios para los dashboards |
 
-Errores: `{"error": {"code": "...", "message": "..."}}`. Cada servicio aplica sus permisos con un
-`authorize(user_id, tool, args)` que pasa a `create_service`.
+Errores: `{"error": {"code": "...", "message": "..."}}`. Cada servicio pasa a `create_service` sus ganchos:
+`authorize(user_id, tool, args)` (permisos antes de ejecutar), `visible(user_id, tool)` (qué tools ve cada
+usuario) y `prompt_context(user_id)`.
+
+## Servicios
+
+| Servicio | Puerto | Qué hace |
+|---|---|---|
+| `hello` | 8190 | plantilla |
+| `tasks` | 8101 | MeisterTask: 26 tools, permisos por proyecto/sección (`users.json`), resumen diario, `/api/daily-summary` |
 
 ## Crear un servicio nuevo
 
@@ -41,6 +50,13 @@ python3 -m venv .venv
 .venv/bin/python -m pytest ../../libs/svc_common/tests
 INTERNAL_TOKEN=dev .venv/bin/uvicorn app.main:app --port 8190
 curl -H "X-Internal-Token: dev" localhost:8190/health
+```
+
+Con los `.env` creados, los scripts de `scripts/` cargan las variables como systemd:
+
+```bash
+./scripts/dev.sh tasks                                         # arranca con recarga automática
+./scripts/call.sh tasks POST /tools/get_projects <telegram_id> '{}'
 ```
 
 ## Despliegue en la Pi

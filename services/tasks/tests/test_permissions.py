@@ -1,0 +1,95 @@
+from conftest import ADMIN, GUEST, NOBODY, UNKNOWN, headers
+
+
+def call(client, user, tool, **args):
+    return client.post(f"/tools/{tool}", json=args, headers=headers(user))
+
+
+def tool_names(client, user):
+    return {t["name"] for t in client.get("/tools", headers=headers(user)).json()["tools"]}
+
+
+def test_tool_visibility(client):
+    assert len(tool_names(client, ADMIN)) == 26
+    guest = tool_names(client, GUEST)
+    assert "get_task" in guest and "create_task" not in guest
+    assert tool_names(client, UNKNOWN) == set()
+
+
+def test_unknown_user_is_rejected(client):
+    r = call(client, UNKNOWN, "get_projects")
+    assert r.status_code == 403 and r.json()["error"]["code"] == "unknown_user"
+
+
+def test_lists_are_filtered(client):
+    assert [p["id"] for p in call(client, GUEST, "get_projects").json()["result"]] == [100]
+    assert [t["id"] for t in call(client, GUEST, "get_all_tasks").json()["result"]] == [1001]
+    assert {t["id"] for t in call(client, ADMIN, "get_all_tasks").json()["result"]} == {1001, 1002, 2001}
+    secs = call(client, GUEST, "get_project_sections", project_id=100).json()["result"]
+    assert [s["id"] for s in secs] == [11]
+
+
+def test_user_without_projects_sees_nothing(client):
+    # En virtual-brain un usuario sin proyectos recibía las listas sin filtrar.
+    assert call(client, NOBODY, "get_projects").json()["result"] == []
+    assert call(client, NOBODY, "get_all_tasks").json()["result"] == []
+
+
+def test_section_restriction_on_single_task(client):
+    assert call(client, GUEST, "get_task", task_id=1001).status_code == 200
+    assert call(client, GUEST, "get_task", task_id=1002).status_code == 403
+
+
+def test_write_requires_rw(client):
+    assert call(client, GUEST, "complete_task", task_id=1001).status_code == 403
+    assert call(client, ADMIN, "complete_task", task_id=2001).status_code == 403
+    assert call(client, ADMIN, "complete_task", task_id=1001).json()["result"]["result"] == "completed"
+    assert call(client, ADMIN, "create_task", section_id=21, name="x").status_code == 403
+    assert call(client, ADMIN, "create_task", section_id=11, name="x").status_code == 200
+
+
+def test_move_checks_source_and_destination(client, fake_mt):
+    assert call(client, ADMIN, "move_task", task_id=1001, section_id=21).status_code == 403
+    assert call(client, ADMIN, "move_task", task_id=2001, section_id=11).status_code == 403
+    assert call(client, ADMIN, "move_task", task_id=1001, section_id=12).status_code == 200
+    # Tras mover, la ubicación cacheada se olvida y se vuelve a consultar.
+    assert call(client, ADMIN, "update_task", task_id=1001, section_id=21).status_code == 403
+    assert fake_mt.tasks[1001]["section_id"] == 12
+
+
+def test_checklist_item_needs_prior_lookup(client):
+    r = call(client, ADMIN, "update_checklist_item", checklist_item_id=5001, checked="true")
+    assert r.status_code == 409
+    call(client, ADMIN, "get_task_checklist_items", task_id=1001)
+    r = call(client, ADMIN, "update_checklist_item", checklist_item_id=5001, checked="true")
+    assert r.status_code == 200 and r.json()["result"]["checked"] is True
+
+
+def test_prompt_context(client):
+    text = client.get("/prompt-context", headers=headers(GUEST)).json()["text"]
+    assert "Casa (ID: 100) -> solo lectura (solo secciones: 11)" in text
+    assert "no tiene permisos de escritura" in text
+    assert "Adri -> person_id: 77" in text
+    assert client.get("/prompt-context", headers=headers(UNKNOWN)).json()["text"] == ""
+
+
+def test_daily_summary_preview(client):
+    r = client.get("/api/daily-summary", headers=headers(ADMIN))
+    body = r.json()
+    # 1002 tiene hora y va primero; 2001 no vence hoy.
+    assert [t["id"] for t in body["tasks"]] == [1002, 1001]
+    assert "📁 Casa" in body["text"] and "📁 Trabajo" not in body["text"]
+    # 08:00Z en Madrid: 09:00 en invierno, 10:00 en verano.
+    assert "⏰ 09:00" in body["text"] or "⏰ 10:00" in body["text"]
+
+
+def test_meistertask_error_is_reported(client, fake_mt, monkeypatch):
+    from app import meistertask as mt
+    from svc_common import ServiceError
+
+    def boom(*a, **k):
+        raise ServiceError("meistertask_error", "MeisterTask respondió 500: x", 502)
+
+    monkeypatch.setattr(mt, "_request", boom)
+    r = call(client, ADMIN, "get_projects")
+    assert r.status_code == 502 and r.json()["error"]["code"] == "meistertask_error"

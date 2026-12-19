@@ -1,0 +1,20 @@
+"""Configuración de tasks-svc (variables de entorno: .env raíz + .env del servicio)."""
+
+import os
+from pathlib import Path
+
+SERVICE_DIR = Path(__file__).resolve().parent.parent
+
+MT_TOKEN = os.environ.get("MEISTERTASK_TOKEN", "")
+MT_BASE_URL = os.environ.get("MEISTERTASK_BASE_URL", "https://www.meistertask.com/api")
+MT_TIMEOUT_S = float(os.environ.get("MEISTERTASK_TIMEOUT_S", "15"))
+
+TIMEZONE = os.environ.get("TIMEZONE", "Europe/Madrid")
+USERS_FILE = Path(os.environ.get("TASKS_USERS_FILE", SERVICE_DIR / "users.json"))
+
+# Resumen diario: hora local "HH:MM". Vacío = desactivado (útil en desarrollo).
+DAILY_SUMMARY_TIME = os.environ.get("DAILY_SUMMARY_TIME", "06:30")
+
+# El bot expone POST /notify para enviar mensajes de Telegram.
+BOT_URL = os.environ.get("BOT_URL", "http://127.0.0.1:8100")
+INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "")

@@ -3,11 +3,17 @@
 import time
 from collections.abc import Sequence
 
-from fastapi import APIRouter, Depends, FastAPI
+from collections.abc import Callable
 
-from .auth import require_internal_token
+from fastapi import APIRouter, Depends, FastAPI
+from starlette.concurrency import run_in_threadpool
+
+from .auth import require_internal_token, require_user_id
 from .errors import install_error_handlers
-from .tools import Authorizer, ToolRegistry, allow_all, build_tools_router
+from .tools import Authorizer, ToolRegistry, Visibility, allow_all, build_tools_router, show_all
+
+# prompt_context(user_id) -> texto que el bot añade al prompt de sistema ("" si nada).
+PromptContext = Callable[[str], str]
 
 
 def _rss_mb() -> float | None:
@@ -27,7 +33,10 @@ def create_service(
     version: str,
     registry: ToolRegistry | None = None,
     authorize: Authorizer = allow_all,
+    visible: Visibility = show_all,
+    prompt_context: PromptContext | None = None,
     routers: Sequence[APIRouter] = (),
+    lifespan=None,
 ) -> FastAPI:
     """Crea la app FastAPI de un servicio. Todas las rutas exigen el token interno."""
     started = time.monotonic()
@@ -38,6 +47,7 @@ def create_service(
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=lifespan,
     )
     install_error_handlers(app)
 
@@ -51,7 +61,13 @@ def create_service(
             "rss_mb": _rss_mb(),
         }
 
-    app.include_router(build_tools_router(registry or ToolRegistry(), authorize))
+    @app.get("/prompt-context")
+    async def get_prompt_context(user_id: str = Depends(require_user_id)) -> dict:
+        """Instrucciones del dominio para el prompt de sistema del bot."""
+        text = await run_in_threadpool(prompt_context, user_id) if prompt_context else ""
+        return {"text": text}
+
+    app.include_router(build_tools_router(registry or ToolRegistry(), authorize, visible))
     for router in routers:
         app.include_router(router, prefix="/api")
     return app
