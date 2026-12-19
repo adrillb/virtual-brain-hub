@@ -42,21 +42,14 @@ def build_summary(user: UserConfig) -> dict:
 
     lines = [f"📋 Tareas para hoy ({now.strftime('%d/%m/%Y')}):\n"]
     if tasks:
-        # Primero las que tienen hora, ordenadas; luego las de solo fecha.
-        tasks.sort(key=lambda t: (0, t["due"]) if "T" in t["due"] else (1, t["due"]))
+        # get_tasks_due ya las ordena: primero las que tienen hora, luego las de solo fecha.
         by_project: dict[str, list[dict]] = defaultdict(list)
         for t in tasks:
             by_project[names.get(t.get("project_id"), "Sin proyecto")].append(t)
         for project_name in sorted(by_project):
             lines.append(f"📁 {project_name}")
             for t in by_project[project_name]:
-                due_time = ""
-                if "T" in t["due"]:
-                    try:
-                        local = datetime.fromisoformat(t["due"].replace("Z", "+00:00")).astimezone(tz)
-                        due_time = f" (⏰ {local.strftime('%H:%M')})"
-                    except ValueError:
-                        pass
+                due_time = f" (⏰ {t['due_local_time']})" if t["due_local_time"] else ""
                 lines.append(f"  • {t['name']}{due_time}")
             lines.append("")
     if health_tasks:

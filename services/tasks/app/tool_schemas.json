@@ -81,7 +81,7 @@
     }
   },
   "get_all_tasks": {
-    "description": "Obtiene tareas de todos los proyectos con filtros opcionales.",
+    "description": "Obtiene tareas de todos los proyectos con filtros opcionales. No filtra por fecha: para tareas de un día o rango usa get_tasks_due.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -160,7 +160,7 @@
     }
   },
   "get_my_tasks": {
-    "description": "Obtiene todas las tareas abiertas asignadas al usuario actual.",
+    "description": "Obtiene todas las tareas abiertas asignadas al usuario actual. No filtra por fecha: para tareas de un día o rango usa get_tasks_due.",
     "parameters": {
       "type": "object",
       "properties": {}
@@ -189,6 +189,23 @@
       "required": [
         "query"
       ]
+    }
+  },
+  "get_tasks_due": {
+    "description": "Lista las tareas abiertas que vencen en un día o un rango de días (fechas locales del usuario, ambas incluidas). Úsala SIEMPRE que el usuario pregunte por tareas de una fecha: hoy, mañana, esta semana, el viernes… Devuelve due_local_date y due_local_time ya en hora local.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "date_from": {
+          "type": "string",
+          "description": "Primer día, formato YYYY-MM-DD. Si se omite: hoy."
+        },
+        "date_to": {
+          "type": "string",
+          "description": "Último día, formato YYYY-MM-DD. Si se omite: el mismo que date_from."
+        }
+      },
+      "required": []
     }
   },
   "create_task": {

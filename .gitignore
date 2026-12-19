@@ -16,3 +16,4 @@ services/*/users.json
 services/*/prompt_rules.txt
 # Metadatos de Windows al copiar ficheros
 *:Zone.Identifier
+bot/users.json

@@ -280,7 +280,7 @@ def filter_result(user_id: str, tool_name: str, args: dict[str, Any], result: An
     if tool_name in {"get_sections", "get_project_sections"}:
         fallback_project = args.get("project_id")
         return [s for s in result if _readable(user, s.get("project_id") or fallback_project, s.get("id"))]
-    if tool_name in {"get_all_tasks", "get_my_tasks", "search_tasks"}:
+    if tool_name in {"get_all_tasks", "get_my_tasks", "search_tasks", "get_tasks_due"}:
         return [t for t in result if _readable(user, t.get("project_id"), t.get("section_id"))]
     if tool_name == "get_task" and not _readable(user, result.get("project_id"), result.get("section_id")):
         raise ServiceError("forbidden", "No tienes permiso para leer esa tarea", 403)

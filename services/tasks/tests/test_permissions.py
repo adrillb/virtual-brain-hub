@@ -10,7 +10,7 @@ def tool_names(client, user):
 
 
 def test_tool_visibility(client):
-    assert len(tool_names(client, ADMIN)) == 26
+    assert len(tool_names(client, ADMIN)) == 27
     guest = tool_names(client, GUEST)
     assert "get_task" in guest and "create_task" not in guest
     assert tool_names(client, UNKNOWN) == set()
@@ -93,3 +93,31 @@ def test_meistertask_error_is_reported(client, fake_mt, monkeypatch):
     monkeypatch.setattr(mt, "_request", boom)
     r = call(client, ADMIN, "get_projects")
     assert r.status_code == 502 and r.json()["error"]["code"] == "meistertask_error"
+
+
+def test_tasks_due_by_local_date(client, fake_mt):
+    from datetime import date, timedelta
+
+    today = date.fromisoformat(fake_mt.tasks[1001]["due"])
+    tomorrow = today + timedelta(days=1)
+    # 23:30 UTC de hoy ya es mañana en Madrid (UTC+1/+2).
+    fake_mt.tasks[1003] = {"id": 1003, "name": "Noche", "project_id": 100, "section_id": 11,
+                           "due": f"{today.isoformat()}T23:30:00Z"}
+    fake_mt.tasks[1004] = {"id": 1004, "name": "Sin fecha", "project_id": 100, "section_id": 11, "due": None}
+
+    hoy = call(client, ADMIN, "get_tasks_due").json()["result"]
+    assert [t["id"] for t in hoy] == [1002, 1001]            # con hora primero
+    assert hoy[0]["due_local_time"] in {"09:00", "10:00"} and hoy[1]["due_local_time"] is None
+
+    manana = call(client, ADMIN, "get_tasks_due", date_from=tomorrow.isoformat()).json()["result"]
+    assert [t["id"] for t in manana] == [1003]
+
+    rango = call(client, ADMIN, "get_tasks_due", date_from=today.isoformat(),
+                 date_to=tomorrow.isoformat()).json()["result"]
+    assert [t["id"] for t in rango] == [1002, 1001, 1003]
+
+
+def test_tasks_due_respects_sections_and_validates(client):
+    assert [t["id"] for t in call(client, GUEST, "get_tasks_due").json()["result"]] == [1001]
+    assert call(client, ADMIN, "get_tasks_due", date_from="mañana").status_code == 422
+    assert call(client, ADMIN, "get_tasks_due", date_from="2026-12-20", date_to="2026-12-19").status_code == 422

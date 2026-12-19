@@ -1,0 +1,168 @@
+import asyncio
+import json
+import os
+from types import SimpleNamespace as NS
+
+import httpx
+import pytest
+
+os.environ.setdefault("INTERNAL_TOKEN", "test-token")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import agent, config  # noqa: E402
+from app.core import NO_ACCESS, BotCore, split_message  # noqa: E402
+from app.http_api import build_app  # noqa: E402
+from app.services import ServiceHub  # noqa: E402
+from app.store import InteractionStore  # noqa: E402
+from app.users import BotUsers  # noqa: E402
+
+ADMIN, GUEST = "1", "2"
+
+
+# --- Servicio de tareas simulado -------------------------------------------------
+
+def fake_services(request: httpx.Request) -> httpx.Response:
+    assert request.headers["X-Internal-Token"] == "test-token"
+    if request.url.host == "down":
+        raise httpx.ConnectError("caído")
+    path, user = request.url.path, request.headers.get("X-User-Id")
+    if path == "/tools":
+        tools = [{"name": "get_projects", "description": "Lista", "parameters": {"type": "object", "properties": {}}}]
+        return httpx.Response(200, json={"tools": tools})
+    if path == "/prompt-context":
+        return httpx.Response(200, json={"text": f"permisos de {user}"})
+    if path == "/tools/get_projects":
+        if user == GUEST:
+            return httpx.Response(403, json={"error": {"code": "forbidden", "message": "sin permiso"}})
+        return httpx.Response(200, json={"result": [{"id": 100, "name": "Casa"}]})
+    return httpx.Response(404, json={"error": {"code": "unknown_tool", "message": "no existe"}})
+
+
+def make_hub(services=None):
+    return ServiceHub(services or {"tasks": "http://tasks"}, "test-token", transport=httpx.MockTransport(fake_services))
+
+
+# --- OpenAI simulado --------------------------------------------------------------
+
+def completion(content=None, tool_calls=None):
+    return NS(usage=NS(prompt_tokens=10, completion_tokens=5),
+              choices=[NS(message=NS(content=content, tool_calls=tool_calls))])
+
+
+def tool_call(name, args="{}", id_="c1"):
+    return NS(id=id_, function=NS(name=name, arguments=args))
+
+
+class FakeLLM:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.requests = []
+        self.chat = NS(completions=NS(create=self._create))
+
+    async def _create(self, **kwargs):
+        self.requests.append(json.loads(json.dumps(kwargs, default=str)))
+        return self.responses.pop(0)
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+# --- Tests -----------------------------------------------------------------------
+
+def test_toolkit_prefixes_tools_and_collects_context():
+    kit = run(make_hub().toolkit_for(ADMIN))
+    assert [t["function"]["name"] for t in kit.tools] == ["tasks__get_projects"]
+    assert kit.contexts == {"tasks": f"permisos de {ADMIN}"}
+    assert kit.unavailable == []
+
+
+def test_service_down_is_skipped():
+    kit = run(make_hub({"tasks": "http://tasks", "finances": "http://down"}).toolkit_for(ADMIN))
+    assert len(kit.tools) == 1 and kit.unavailable == ["finances"]
+    assert "finances" in agent.build_system_prompt(kit.contexts, kit.unavailable)
+
+
+def test_call_tool_result_and_errors():
+    hub = make_hub()
+    assert json.loads(run(hub.call_tool("tasks__get_projects", {}, ADMIN))) == [{"id": 100, "name": "Casa"}]
+    assert json.loads(run(hub.call_tool("tasks__get_projects", {}, GUEST))) == {"error": "sin permiso"}
+    assert "desconocida" in run(hub.call_tool("finances__x", {}, ADMIN))
+    assert "desconocida" in run(hub.call_tool("sin_prefijo", {}, ADMIN))
+
+
+def test_agent_loop_runs_tools_and_sums_usage():
+    llm = FakeLLM([completion(tool_calls=[tool_call("tasks__get_projects")]), completion("Tienes Casa")])
+    result = run(agent.run(llm, make_hub(), ADMIN, "¿qué proyectos tengo?"))
+    assert result.reply == "Tienes Casa"
+    assert result.tool_calls[0]["name"] == "tasks__get_projects"
+    assert (result.prompt_tokens, result.completion_tokens) == (20, 10)
+    system = llm.requests[0]["messages"][0]["content"]
+    assert "## tasks\npermisos de 1" in system and "Fecha y hora actual" in system
+    tool_msg = llm.requests[1]["messages"][-1]
+    assert tool_msg["role"] == "tool" and "Casa" in tool_msg["content"]
+
+
+def test_agent_bad_json_args_and_round_limit(monkeypatch):
+    monkeypatch.setattr(config, "MAX_TOOL_ROUNDS", 2)
+    loop = [completion(tool_calls=[tool_call("tasks__get_projects", "{no json")])] * 2
+    llm = FakeLLM(loop)
+    result = run(agent.run(llm, make_hub(), ADMIN, "x"))
+    assert result.reply == agent.TOO_MANY_STEPS
+    assert "inválidos" in result.tool_calls[0]["result"]
+
+
+@pytest.fixture
+def core(tmp_path):
+    users_file = tmp_path / "users.json"
+    users_file.write_text(json.dumps({"users": {ADMIN: {"name": "Adri", "role": "admin"},
+                                                GUEST: {"name": "Invitado"}}}))
+    sent = []
+
+    async def send(chat_id, text):
+        sent.append((chat_id, text))
+
+    c = BotCore(FakeLLM([]), make_hub(), BotUsers(users_file), InteractionStore(tmp_path / "bot.db"), send)
+    c.sent = sent
+    return c
+
+
+def test_unknown_user_gets_no_access(core):
+    assert run(core.handle_text("999", "hola")) == NO_ACCESS
+
+
+def test_guest_message_notifies_admin_and_is_logged(core):
+    core.llm.responses = [completion("hola")]
+    assert run(core.handle_text(GUEST, "buenas")) == "hola"
+    assert core.sent and core.sent[0][0] == ADMIN and "Invitado" in core.sent[0][1]
+    row = core.store.recent(1)[0]
+    assert (row["user_id"], row["reply"], row["prompt_tokens"]) == (GUEST, "hola", 10)
+
+
+def test_admin_message_does_not_notify(core):
+    core.llm.responses = [completion("ok")]
+    run(core.handle_text(ADMIN, "x"))
+    assert core.sent == []
+
+
+def test_errors_are_reported_and_logged(core):
+    core.llm.responses = []   # pop de lista vacía -> IndexError dentro del agente
+    reply = run(core.handle_text(ADMIN, "x"))
+    assert reply.startswith("⚠️") and core.store.recent(1)[0]["error"].startswith("IndexError")
+
+
+def test_split_message():
+    assert split_message("corto") == ["corto"]
+    parts = split_message("a" * 5000 + "\n" + "b" * 10)
+    assert all(len(p) <= 4096 for p in parts) and "".join(parts) == "a" * 5000 + "\n" + "b" * 10
+
+
+def test_notify_endpoint(core):
+    client = TestClient(build_app(core), raise_server_exceptions=False)
+    h = {"X-Internal-Token": "test-token"}
+    assert client.post("/notify", json={"user_id": ADMIN, "text": "hola"}).status_code == 401
+    assert client.post("/notify", json={"user_id": ADMIN, "text": "hola"}, headers=h).json() == {"sent": True}
+    assert core.sent[-1] == (ADMIN, "hola")
+    assert client.post("/notify", json={"user_id": "999", "text": "x"}, headers=h).status_code == 404
+    assert client.get("/api/interactions", headers=h).json() == {"interactions": []}

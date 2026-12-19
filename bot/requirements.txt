@@ -1,0 +1,5 @@
+python-telegram-bot>=21.0
+openai>=1.40
+httpx>=0.28
+uvicorn>=0.32
+-e ../libs/svc_common

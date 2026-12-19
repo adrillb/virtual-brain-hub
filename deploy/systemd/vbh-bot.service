@@ -1,0 +1,20 @@
+# Bot de Telegram + API /notify. deploy.sh sustituye __USER__ y __ROOT__.
+[Unit]
+Description=virtual-brain-hub: bot de Telegram
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__ROOT__/bot
+EnvironmentFile=__ROOT__/.env
+EnvironmentFile=__ROOT__/bot/.env
+ExecStart=__ROOT__/bot/.venv/bin/python -m app.main
+Restart=on-failure
+RestartSec=5
+MemoryHigh=160M
+MemoryMax=220M
+
+[Install]
+WantedBy=multi-user.target

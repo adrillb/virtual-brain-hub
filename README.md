@@ -34,6 +34,10 @@ usuario) y `prompt_context(user_id)`.
 |---|---|---|
 | `hello` | 8190 | plantilla |
 | `tasks` | 8101 | MeisterTask: 26 tools, permisos por proyecto/sección (`users.json`), resumen diario, `/api/daily-summary` |
+| `bot` | 8100 | Telegram (texto y voz) + OpenAI. Descubre tools y contexto de los servicios de `SERVICES` en cada mensaje. `POST /notify`, `/api/interactions` |
+
+El bot lee `BOT_TELEGRAM_TOKEN`, no `TELEGRAM_TOKEN`, para no usar nunca por accidente el token del bot de
+producción. Su `users.json` solo dice quién puede hablarle y quién es admin; los permisos son de cada servicio.
 
 ## Crear un servicio nuevo
 
@@ -42,6 +46,9 @@ usuario) y `prompt_context(user_id)`.
 3. Añade la línea `services/<nombre> vbh-svc@<nombre>` a `deploy/components`.
 
 ## Desarrollo local
+
+Con los `.env` creados: `./scripts/dev.sh tasks`, `./scripts/dev.sh bot` y, para llamar a mano,
+`./scripts/call.sh tasks GET /tools <telegram_id>`.
 
 ```bash
 cd services/hello

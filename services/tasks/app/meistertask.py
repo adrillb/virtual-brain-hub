@@ -6,7 +6,7 @@ Funciones portadas de virtual-brain/meistertask/*. Diferencias:
 - todas las peticiones llevan timeout.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -176,17 +176,52 @@ def iter_open_tasks(page_size: int = 500):
         page += 1
 
 
+def _local_due(due: str, tz: ZoneInfo) -> tuple[date | None, str | None]:
+    """(fecha local, "HH:MM" local o None). Las fechas con hora vienen en UTC."""
+    if not due:
+        return None, None
+    try:
+        if "T" in due:
+            local = datetime.fromisoformat(due.replace("Z", "+00:00")).astimezone(tz)
+            return local.date(), local.strftime("%H:%M")
+        return date.fromisoformat(due[:10]), None
+    except ValueError:
+        return None, None
+
+
+def _parse_day(value: str, name: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ServiceError("invalid_arguments", f"{name} debe tener formato YYYY-MM-DD", 422)
+
+
+def get_tasks_due(date_from="", date_to="", tz_name: str | None = None) -> list[dict]:
+    """Tareas abiertas que vencen entre date_from y date_to (fechas locales, ambas incluidas).
+
+    Sin date_from: hoy. Sin date_to: el mismo día que date_from.
+    """
+    tz = ZoneInfo(tz_name or config.TIMEZONE)
+    start = _parse_day(date_from, "date_from") if date_from else datetime.now(tz).date()
+    end = _parse_day(date_to, "date_to") if date_to else start
+    if end < start:
+        raise ServiceError("invalid_arguments", "date_to no puede ser anterior a date_from", 422)
+    found = []
+    for t in iter_open_tasks():
+        day, time = _local_due(t.get("due") or "", tz)
+        if day and start <= day <= end:
+            found.append({
+                "id": t["id"], "name": t["name"], "project_id": t.get("project_id"),
+                "section_id": t.get("section_id"), "section_name": t.get("section_name", ""),
+                "due": t.get("due"), "due_local_date": day.isoformat(), "due_local_time": time,
+            })
+    # Por día; dentro de cada día, primero las que tienen hora.
+    found.sort(key=lambda t: (t["due_local_date"], t["due_local_time"] is None, t["due_local_time"] or ""))
+    return found
+
+
 def get_tasks_due_today(tz_name: str = config.TIMEZONE) -> list[dict]:
-    today = datetime.now(ZoneInfo(tz_name)).date().isoformat()
-    return [
-        {
-            "id": t["id"], "name": t["name"], "project_id": t.get("project_id"),
-            "section_id": t.get("section_id"), "section_name": t.get("section_name", ""),
-            "due": t.get("due") or "",
-        }
-        for t in iter_open_tasks()
-        if (t.get("due") or "")[:10] == today
-    ]
+    return get_tasks_due(tz_name=tz_name)
 
 
 HEALTH_SEPARATOR = "➖➖➖➖➖➖➖➖"

@@ -14,6 +14,10 @@ Reglas de diseño:
 Tests (cada servicio con su venv, ver README):
 - `services/hello/.venv/bin/python -m pytest libs/svc_common/tests`
 - `cd services/tasks && .venv/bin/python -m pytest tests` (MeisterTask simulado en `tests/conftest.py`)
+- `cd bot && .venv/bin/python -m pytest tests` (servicios y OpenAI simulados)
+
+bot: no conoce dominios. Tools con prefijo `<servicio>__<tool>`; prompt = base + fecha/hora + `/prompt-context` de
+cada servicio. Un servicio caído se omite y se avisa al LLM. Lógica en `core.py`/`agent.py`, Telegram solo en `main.py`.
 
 tasks-svc: toda tool de escritura nueva necesita una regla en `permissions.authorize` (si no, se rechaza) y,
 si devuelve listas, filtrado en `permissions.filter_result`. Config personal no versionada: `users.json`, `prompt_rules.txt`.

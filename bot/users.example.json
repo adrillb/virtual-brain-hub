@@ -1,0 +1,6 @@
+{
+  "users": {
+    "111111111": {"name": "Adri", "role": "admin"},
+    "222222222": {"name": "Invitado", "role": "user"}
+  }
+}
