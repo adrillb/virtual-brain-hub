@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from svc_common import ServiceError, create_service
 
+from . import config
 from .core import BotCore
 
 
@@ -32,6 +33,13 @@ def build_app(core: BotCore, lifespan=None):
     @api.get("/interactions")
     async def interactions(limit: int = Query(50, ge=1, le=500)) -> dict:
         return {"interactions": core.store.recent(limit)}
+
+    @api.get("/activity")
+    async def activity(days: int = Query(30, ge=1, le=365)) -> dict:
+        names = {uid: u.name for uid, u in core.users.all().items()}
+        return core.store.activity(days=days, tz_name=config.TIMEZONE, names=names,
+                                   price_in=config.PRICE_INPUT_EUR_PER_1M,
+                                   price_out=config.PRICE_OUTPUT_EUR_PER_1M)
 
     app = create_service("bot", "0.1.0", routers=[api], lifespan=lifespan)
     app.include_router(notify_router)

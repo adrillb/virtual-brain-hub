@@ -121,10 +121,18 @@ Reglas:
 - Endpoints de dashboard equivalentes al `dashboard.html` actual.
 - Tools de solo lectura al principio ("¿cuánto he gastado en X este mes?").
 
-### web-svc + SPA
-- Login con una contraseña (hash en `.env`), sesión en cookie firmada `HttpOnly`.
-- Proxy `/api/<svc>/*` → servicio, añadiendo el token interno. La SPA nunca ve el token.
-- SPA: página de inicio con estado de servicios (`/health`) y una sección por servicio.
+### web-svc + SPA (decidido y construido el 2026-12-19)
+- Login con una contraseña (hash en `.env`), sesión en cookie firmada `HttpOnly` que dura **30 días**.
+- Proxy `/api/<svc>/*` → servicio, añadiendo el token interno y el ID de Telegram del admin
+  (la web consulta como admin). La SPA nunca ve el token.
+- **Solo lectura** en la v1: como mucho botones seguros, como "enviar el resumen ahora".
+- SPA con **React + Vite + Mantine** y tres pantallas:
+  - **Estado del sistema:** `/health` de cada servicio (vivo y memoria), temperatura y RAM de la Pi.
+  - **Tareas:** de hoy, de la semana y atrasadas, recuento por proyecto y vista previa del resumen diario.
+  - **Actividad del bot:** mensajes por día, tools usadas, errores, tokens y **coste estimado en euros**
+    (precio por token del modelo configurable en `.env`; es una estimación, no la factura).
+- Escucha en el puerto 80 de la Pi (libre desde que se quitó Pi-hole) y se publica con **Tailscale**
+  (`tailscale serve`, HTTPS) para entrar desde el móvil fuera de casa, sin abrir puertos del router.
 
 ## 7. Restricciones por Pi 4 con 1-2 GB
 
@@ -139,8 +147,8 @@ Reglas:
 
 ## 8. Despliegue
 
-1. En el PC: `npm run build` en `web/spa` y publicar el build (recomendado: un script `release.sh` que compila
-   y lo sube a una rama `release` o lo copia con `rsync` a la Pi, para no meter `dist/` en `main`).
+1. En el PC (Node en WSL): un script compila la SPA (`npm run build` en `web/spa`) y copia `dist/` a la Pi
+   con `rsync`, como `push-config.sh`. `dist/` no entra en git.
 2. En la Pi, `deploy/deploy.sh`: `git pull`, actualiza el venv solo de los servicios cuyo `requirements.txt`
    cambió, coloca el build de la SPA y reinicia solo los servicios systemd afectados.
 3. Copia de seguridad diaria de todas las SQLite (`sqlite3 .backup`) fuera de la tarjeta SD.
@@ -149,7 +157,6 @@ Reglas:
 
 - **Fuente de verdad de finanzas** (Google Sheets, Monefy, registro por Telegram, SQLite): se analizará
   aparte para optimizar el sistema actual antes de migrarlo.
-- Cómo se publica el build de la SPA (rama `release` frente a `rsync`).
 - Enrutado de tools cuando crezca el catálogo (clasificar primero el mensaje por servicio).
 - Si `users.json` (IDs reales) se queda fuera de git en el nuevo repo: recomendado sí, con `users.example.json`.
 

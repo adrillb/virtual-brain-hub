@@ -3,3 +3,4 @@
 services/hello vbh-svc@hello
 services/tasks vbh-svc@tasks
 bot vbh-bot
+web/gateway vbh-web

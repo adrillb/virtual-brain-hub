@@ -1,0 +1,31 @@
+"""Configuración de web-svc (variables de entorno: .env raíz + web/gateway/.env)."""
+
+import os
+from pathlib import Path
+
+GATEWAY_DIR = Path(__file__).resolve().parent.parent
+
+PORT = int(os.environ.get("PORT", "80"))
+INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "")
+
+PASSWORD_HASH = os.environ.get("WEB_PASSWORD_HASH", "")
+SESSION_SECRET = os.environ.get("WEB_SESSION_SECRET", "")
+SESSION_DAYS = int(os.environ.get("WEB_SESSION_DAYS", "30"))
+USER_ID = os.environ.get("WEB_USER_ID", "")
+
+SERVICES = {
+    name.strip(): url.strip().rstrip("/")
+    for name, _, url in (item.partition("=") for item in os.environ.get("SERVICES", "").split(","))
+    if name.strip() and url.strip()
+}
+SERVICE_TIMEOUT_S = float(os.environ.get("SERVICE_TIMEOUT_S", "30"))
+
+# La SPA compilada (scripts/deploy-web.sh la copia aquí).
+SPA_DIR = Path(os.environ.get("WEB_SPA_DIR", GATEWAY_DIR.parent / "spa" / "dist"))
+
+# Intentos de login fallidos permitidos por IP antes de bloquearla un rato.
+LOGIN_MAX_FAILURES = int(os.environ.get("WEB_LOGIN_MAX_FAILURES", "5"))
+LOGIN_LOCK_S = int(os.environ.get("WEB_LOGIN_LOCK_S", "900"))
+
+# La web es de solo lectura: los únicos POST que se reenvían a los servicios.
+ALLOWED_POSTS = {("tasks", "daily-summary/send")}

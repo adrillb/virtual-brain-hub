@@ -33,11 +33,26 @@ usuario) y `prompt_context(user_id)`.
 | Servicio | Puerto | Qué hace |
 |---|---|---|
 | `hello` | 8190 | plantilla |
-| `tasks` | 8101 | MeisterTask: 26 tools, permisos por proyecto/sección (`users.json`), resumen diario, `/api/daily-summary` |
-| `bot` | 8100 | Telegram (texto y voz) + OpenAI. Descubre tools y contexto de los servicios de `SERVICES` en cada mensaje. `POST /notify`, `/api/interactions` |
+| `tasks` | 8101 | MeisterTask: 27 tools, permisos por proyecto/sección (`users.json`), resumen diario, `/api/daily-summary`, `/api/dashboard` |
+| `bot` | 8100 | Telegram (texto y voz) + OpenAI. Descubre tools y contexto de los servicios de `SERVICES` en cada mensaje. `POST /notify`, `/api/interactions`, `/api/activity` (uso y coste estimado) |
+| `web` | 80 | La web: contraseña, sesión de 30 días, proxy de solo lectura a `/api/<servicio>/…`, `/api/system` y la SPA. Único componente que escucha fuera de localhost |
 
 El bot lee `BOT_TELEGRAM_TOKEN`, no `TELEGRAM_TOKEN`, para no usar nunca por accidente el token del bot de
 producción. Su `users.json` solo dice quién puede hablarle y quién es admin; los permisos son de cada servicio.
+
+## Web (centro de control)
+
+`web/gateway` es web-svc (FastAPI) y `web/spa` la SPA (React + Vite + Mantine) con tres pantallas: Sistema,
+Tareas y Bot. Solo lectura, salvo «enviar el resumen ahora».
+
+- Contraseña: `cd web/gateway && .venv/bin/python -m app.hashpw` y pega la línea en `web/gateway/.env`.
+  Cambiarla cierra todas las sesiones. Tras 5 intentos fallidos, la IP queda bloqueada 15 minutos.
+- En local: `./scripts/dev.sh tasks`, `./scripts/dev.sh web` (puerto 8080) y `cd web/spa && npm run dev`
+  (Vite en el 5173 reenvía `/api` y `/auth` al 8080).
+- Publicar en la Pi: `./scripts/deploy-web.sh <usuario>@<ip-de-la-pi>` compila en el PC y copia `dist/` por
+  rsync; no hace falta reiniciar nada. La Pi no necesita Node.
+- Desde fuera de casa: `sudo tailscale serve --bg 80` en la Pi publica la web con HTTPS en
+  `https://<nombre-de-la-pi>.<tu-tailnet>.ts.net`, solo para tus dispositivos de Tailscale.
 
 ## Crear un servicio nuevo
 

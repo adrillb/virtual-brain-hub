@@ -121,3 +121,32 @@ def test_tasks_due_respects_sections_and_validates(client):
     assert [t["id"] for t in call(client, GUEST, "get_tasks_due").json()["result"]] == [1001]
     assert call(client, ADMIN, "get_tasks_due", date_from="mañana").status_code == 422
     assert call(client, ADMIN, "get_tasks_due", date_from="2026-12-20", date_to="2026-12-19").status_code == 422
+
+
+def test_dashboard_respects_permissions(client, fake_mt):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    fake = fake_mt
+    today = datetime.now(ZoneInfo("Europe/Madrid")).date()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    in_three = (today + timedelta(days=3)).isoformat()
+    fake.tasks[1003] = {"id": 1003, "name": "Atrasada", "project_id": 100, "section_id": 11, "due": yesterday}
+    fake.tasks[1004] = {"id": 1004, "name": "Pronto", "project_id": 100, "section_id": 11, "due": in_three}
+
+    def dash(user):
+        r = client.get("/api/dashboard", headers=headers(user))
+        assert r.status_code == 200
+        return r.json()
+
+    admin = dash(ADMIN)
+    assert admin["totals"] == {"open": 5, "overdue": 1, "today": 2, "upcoming": 1}
+    assert [t["name"] for t in admin["overdue"]] == ["Atrasada"]
+    casa = next(p for p in admin["by_project"] if p["project_id"] == 100)
+    assert casa["project_name"] == "Casa" and casa["open"] == 4
+    # El invitado solo ve la sección 11 del proyecto 100: no ve "Privada" ni "Trabajo".
+    guest = dash(GUEST)
+    assert guest["totals"]["open"] == 3
+    assert {t["name"] for t in guest["due_today"]} == {"Comprar pan"}
+    assert [p["project_id"] for p in guest["by_project"]] == [100]
+    assert dash(NOBODY)["totals"]["open"] == 0

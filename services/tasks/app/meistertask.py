@@ -206,18 +206,29 @@ def get_tasks_due(date_from="", date_to="", tz_name: str | None = None) -> list[
     end = _parse_day(date_to, "date_to") if date_to else start
     if end < start:
         raise ServiceError("invalid_arguments", "date_to no puede ser anterior a date_from", 422)
-    found = []
+    found = [t for t in open_tasks_local(tz_name)
+             if t["due_local_date"] and start.isoformat() <= t["due_local_date"] <= end.isoformat()]
+    found.sort(key=due_sort_key)
+    return found
+
+
+def open_tasks_local(tz_name: str | None = None) -> list[dict]:
+    """Todas las tareas abiertas con su vencimiento en fecha y hora locales (None si no tienen)."""
+    tz = ZoneInfo(tz_name or config.TIMEZONE)
+    tasks = []
     for t in iter_open_tasks():
         day, time = _local_due(t.get("due") or "", tz)
-        if day and start <= day <= end:
-            found.append({
-                "id": t["id"], "name": t["name"], "project_id": t.get("project_id"),
-                "section_id": t.get("section_id"), "section_name": t.get("section_name", ""),
-                "due": t.get("due"), "due_local_date": day.isoformat(), "due_local_time": time,
-            })
-    # Por día; dentro de cada día, primero las que tienen hora.
-    found.sort(key=lambda t: (t["due_local_date"], t["due_local_time"] is None, t["due_local_time"] or ""))
-    return found
+        tasks.append({
+            "id": t["id"], "name": t["name"], "project_id": t.get("project_id"),
+            "section_id": t.get("section_id"), "section_name": t.get("section_name", ""),
+            "due": t.get("due"), "due_local_date": day.isoformat() if day else None, "due_local_time": time,
+        })
+    return tasks
+
+
+def due_sort_key(t: dict) -> tuple:
+    """Por día; dentro de cada día, primero las que tienen hora."""
+    return (t["due_local_date"] or "", t["due_local_time"] is None, t["due_local_time"] or "")
 
 
 def get_tasks_due_today(tz_name: str = config.TIMEZONE) -> list[dict]:

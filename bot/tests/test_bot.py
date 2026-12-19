@@ -178,3 +178,19 @@ def test_date_references():
     # Lunes: la semana que viene empieza 7 días después; fin de mes con año nuevo.
     assert "la semana que viene: 2027-01-04 a 2027-01-10" in agent.date_references(date(2026, 12, 28))
     assert "el resto de este mes: 2026-12-28 a 2026-12-31" in agent.date_references(date(2026, 12, 28))
+
+
+def test_activity_metrics(tmp_path):
+    store = InteractionStore(tmp_path / "a.db")
+    store.log(user_id="1", kind="text", text="hola", reply="ok",
+              tool_calls=[{"name": "tasks__get_tasks_due"}, {"name": "tasks__get_projects"}],
+              prompt_tokens=1_000_000, completion_tokens=0)
+    store.log(user_id="2", kind="voice", text="audio", error="Boom: algo")
+    data = store.activity(days=7, tz_name="Europe/Madrid", price_in=0.14, price_out=0.55,
+                          names={"1": "Adri", "2": "Mery"})
+    assert len(data["days"]) == 7 and data["days"][-1]["date"] == data["to"]
+    assert data["totals"] == {"messages": 2, "voice": 1, "errors": 1, "prompt_tokens": 1_000_000,
+                              "completion_tokens": 0, "cost_eur": 0.14}
+    assert {u["user"] for u in data["by_user"]} == {"Adri", "Mery"}
+    assert data["top_tools"][0]["count"] == 1
+    assert data["recent_errors"][0]["user"] == "Mery"

@@ -5,13 +5,13 @@ from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from starlette.concurrency import run_in_threadpool
 
 from svc_common import ServiceError, create_service
 from svc_common.auth import require_user_id
 
-from . import config, daily, permissions
+from . import config, daily, dashboard, permissions
 from .tools import prompt_context, registry
 
 SERVICE_NAME = "tasks"
@@ -50,6 +50,13 @@ api = APIRouter()
 async def get_daily_summary(user: permissions.UserConfig = Depends(_user)) -> dict:
     """Vista previa del resumen de hoy (también sirve al dashboard)."""
     return await run_in_threadpool(daily.build_summary, user)
+
+
+@api.get("/dashboard")
+async def get_dashboard(days: int = Query(7, ge=1, le=60),
+                        user: permissions.UserConfig = Depends(_user)) -> dict:
+    """Pantalla de tareas de la web: atrasadas, hoy, próximos días y recuento por proyecto."""
+    return await run_in_threadpool(dashboard.build_dashboard, user, days)
 
 
 @api.post("/daily-summary/send")

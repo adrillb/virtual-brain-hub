@@ -30,3 +30,8 @@ MAX_TOOL_RESULT_CHARS = int(os.environ.get("MAX_TOOL_RESULT_CHARS", "20000"))
 
 USERS_FILE = Path(os.environ.get("BOT_USERS_FILE", BOT_DIR / "users.json"))
 DB_FILE = Path(os.environ.get("BOT_DB_FILE", BOT_DIR / "bot.db"))
+
+# Precio del modelo en euros por millón de tokens, para estimar el coste en la web.
+# Valores por defecto aproximados para gpt-4o-mini: revísalos si cambias de modelo o de tarifa.
+PRICE_INPUT_EUR_PER_1M = float(os.environ.get("OPENAI_PRICE_INPUT_EUR_PER_1M", "0.14"))
+PRICE_OUTPUT_EUR_PER_1M = float(os.environ.get("OPENAI_PRICE_OUTPUT_EUR_PER_1M", "0.55"))

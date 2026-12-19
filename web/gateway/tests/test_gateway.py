@@ -1,0 +1,132 @@
+import os
+import tempfile
+from pathlib import Path
+
+import httpx
+import pytest
+
+_spa = Path(tempfile.mkdtemp())
+(_spa / "assets").mkdir()
+(_spa / "index.html").write_text("<html>spa</html>")
+(_spa / "assets" / "app.js").write_text("console.log(1)")
+
+from app.auth import hash_password  # noqa: E402
+
+os.environ.update({
+    "INTERNAL_TOKEN": "test-token",
+    "WEB_PASSWORD_HASH": hash_password("correcta-123"),
+    "WEB_SESSION_SECRET": "secreto",
+    "WEB_USER_ID": "42",
+    "SERVICES": "tasks=http://tasks.test,bot=http://bot.test",
+    "WEB_SPA_DIR": str(_spa),
+    "WEB_LOGIN_MAX_FAILURES": "3",
+})
+
+import importlib  # noqa: E402
+
+from app import auth, config  # noqa: E402
+
+importlib.reload(config)
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import main  # noqa: E402
+
+CALLS: list[httpx.Request] = []
+
+
+def fake_upstream(request: httpx.Request) -> httpx.Response:
+    CALLS.append(request)
+    if request.url.path == "/health":
+        return httpx.Response(200, json={"service": request.url.host.split(".")[0], "rss_mb": 50})
+    return httpx.Response(200, json={"path": request.url.path, "query": str(request.url.query, "ascii")})
+
+
+@pytest.fixture
+def client(monkeypatch):
+    CALLS.clear()
+    auth.limiter._failures.clear()
+    real = httpx.AsyncClient
+
+    monkeypatch.setattr(main.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(fake_upstream), **kw))
+    with TestClient(main.app) as c:
+        yield c
+
+
+def login(client, password="correcta-123"):
+    return client.post("/auth/login", json={"password": password})
+
+
+def test_password_hash_roundtrip():
+    stored = hash_password("abc12345")
+    assert auth.verify_password("abc12345", stored)
+    assert not auth.verify_password("otra", stored)
+    assert not auth.verify_password("abc12345", "basura")
+
+
+def test_api_requires_session(client):
+    assert client.get("/api/system").status_code == 401
+    assert client.get("/api/tasks/dashboard").status_code == 401
+    assert client.get("/auth/me").json() == {"authenticated": False}
+
+
+def test_login_sets_httponly_cookie(client):
+    r = login(client)
+    assert r.status_code == 200
+    cookie = r.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "SameSite=strict" in cookie and "Max-Age=2592000" in cookie
+    assert "Secure" not in cookie  # http en la LAN
+    assert client.get("/auth/me").json() == {"authenticated": True}
+
+
+def test_wrong_password_and_lockout(client):
+    for _ in range(3):
+        assert login(client, "mal").status_code == 401
+    r = login(client)  # bloqueada aunque ahora sea la correcta
+    assert r.status_code == 429 and r.json()["error"]["code"] == "locked"
+
+
+def test_tampered_or_expired_cookie_rejected(client):
+    value, _ = auth.new_session()
+    expires, sig = value.split(".")
+    assert auth.valid_session(value)
+    assert not auth.valid_session(f"{int(expires) + 1}.{sig}")
+    assert not auth.valid_session(f"1.{auth._signature(1)}")
+    assert not auth.valid_session("nada")
+
+
+def test_proxy_adds_internal_headers(client):
+    login(client)
+    r = client.get("/api/tasks/dashboard?days=7")
+    assert r.status_code == 200
+    assert r.json() == {"path": "/api/dashboard", "query": "days=7"}
+    sent = CALLS[-1]
+    assert sent.headers["X-Internal-Token"] == "test-token"
+    assert sent.headers["X-User-Id"] == "42"
+
+
+def test_proxy_is_read_only(client):
+    login(client)
+    headers = {"X-Requested-With": "vbh"}
+    assert client.post("/api/tasks/dashboard", headers=headers).status_code == 405
+    assert client.post("/api/tasks/daily-summary/send", headers=headers).status_code == 200
+    # Sin la cabecera anti-CSRF, ni siquiera el POST permitido pasa.
+    assert client.post("/api/tasks/daily-summary/send").status_code == 403
+    assert client.get("/api/otro/x").status_code == 404
+
+
+def test_system_reports_services(client):
+    login(client)
+    data = client.get("/api/system").json()
+    names = [s["name"] for s in data["services"]]
+    assert names == ["web", "tasks", "bot"]
+    assert all(s["ok"] for s in data["services"])
+    assert "memory_mb" in data["pi"]
+
+
+def test_spa_fallback_and_assets(client):
+    assert client.get("/").text == "<html>spa</html>"
+    assert client.get("/tareas").text == "<html>spa</html>"
+    r = client.get("/assets/app.js")
+    assert r.text == "console.log(1)" and "immutable" in r.headers["cache-control"]
+    assert client.get("/../../etc/passwd").text == "<html>spa</html>"
