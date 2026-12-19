@@ -12,8 +12,17 @@ ALL=false
 
 [[ -f .env ]] || { echo "Falta $ROOT/.env (copia .env.example)"; exit 1; }
 
-OLD="$(git rev-parse HEAD)"
-git pull --ff-only
+if [[ -z "${VBH_OLD:-}" ]]; then
+  OLD="$(git rev-parse HEAD)"
+  git pull --ff-only
+  # Si el pull trae una versión nueva de este script, relanzarla (con el mismo punto de partida).
+  if ! git diff --quiet "$OLD" HEAD -- deploy/deploy.sh; then
+    echo "==> deploy.sh ha cambiado, se relanza la versión nueva"
+    VBH_OLD="$OLD" exec "$ROOT/deploy/deploy.sh" "$@"
+  fi
+else
+  OLD="$VBH_OLD"
+fi
 NEW="$(git rev-parse HEAD)"
 CHANGED="$(git diff --name-only "$OLD" "$NEW")"
 
@@ -25,27 +34,38 @@ changed_under() {  # ¿hay cambios bajo alguna de las rutas dadas?
   return 1
 }
 
-# 1. Units systemd
-if $ALL || changed_under deploy/systemd/; then
-  echo "==> Instalando units systemd"
-  for unit in deploy/systemd/*.service; do
-    sed -e "s|__USER__|$(id -un)|g" -e "s|__ROOT__|$ROOT|g" "$unit" \
-      | sudo tee "/etc/systemd/system/$(basename "$unit")" >/dev/null
-  done
-  sudo systemctl daemon-reload
-fi
+# 1. Units systemd: se instalan si la versión instalada difiere (cambio en el repo o repo movido).
+UNITS_CHANGED=false
+for unit in deploy/systemd/*.service; do
+  target="/etc/systemd/system/$(basename "$unit")"
+  rendered="$(sed -e "s|__USER__|$(id -un)|g" -e "s|__ROOT__|$ROOT|g" "$unit")"
+  if [[ "$rendered" != "$(cat "$target" 2>/dev/null)" ]]; then
+    echo "==> Instalando $(basename "$unit")"
+    printf '%s\n' "$rendered" | sudo tee "$target" >/dev/null
+    UNITS_CHANGED=true
+  fi
+done
+$UNITS_CHANGED && sudo systemctl daemon-reload
 
 # 2. Componentes
 while read -r -u 3 dir unit; do
   [[ -f "$dir/.env" ]] || { echo "!! Falta $dir/.env, se omite $dir"; continue; }
 
+  # Un venv guarda rutas absolutas: si el repo se ha movido, hay que recrearlo.
+  REBUILT=false
+  if [[ -d "$dir/.venv" ]] && ! head -1 "$dir/.venv/bin/pip" 2>/dev/null | grep -q "^#!$ROOT/$dir/.venv/bin/python"; then
+    echo "==> El venv de $dir apunta a otra ruta, se recrea"
+    rm -rf "$dir/.venv"
+  fi
+
   if $ALL || [[ ! -d "$dir/.venv" ]] || changed_under "$dir/requirements.txt" libs/; then
     echo "==> Dependencias de $dir"
+    REBUILT=true
     [[ -d "$dir/.venv" ]] || python3 -m venv "$dir/.venv"
     (cd "$dir" && .venv/bin/pip install --quiet --upgrade pip && .venv/bin/pip install --quiet -r requirements.txt)
   fi
 
-  if $ALL || changed_under "$dir/" libs/ deploy/systemd/ || ! systemctl is-active --quiet "$unit"; then
+  if $ALL || $REBUILT || $UNITS_CHANGED || changed_under "$dir/" libs/ || ! systemctl is-active --quiet "$unit"; then
     echo "==> Reiniciando $unit"
     sudo systemctl enable --quiet "$unit"
     sudo systemctl restart "$unit"

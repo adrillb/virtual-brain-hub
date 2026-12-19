@@ -68,13 +68,24 @@ Con los `.env` creados, los scripts de `scripts/` cargan las variables como syst
 
 ## Despliegue en la Pi
 
+Todo se hace desde el PC por SSH; en la Pi solo hay que activar SSH una vez.
+
 Primera vez:
 
-```bash
-git clone <repo> ~/virtual-brain-hub && cd ~/virtual-brain-hub
-cp .env.example .env                         # rellena INTERNAL_TOKEN
-cp services/hello/.env.example services/hello/.env
-./deploy/deploy.sh --all                     # instala units, venvs y arranca todo
-```
+1. En la Pi: `sudo systemctl enable --now ssh` y apunta su IP (`hostname -I`).
+2. En el PC, crea una clave y cópiala a la Pi (pedirá su contraseña por última vez):
+   ```bash
+   ssh-keygen -t ed25519
+   ssh-copy-id <usuario>@<ip-de-la-pi>
+   ```
+3. Con los `.env`, `users.json` y `prompt_rules.txt` ya configurados en el PC:
+   ```bash
+   ./scripts/push-config.sh <usuario>@<ip-de-la-pi> --deploy
+   ```
+   Clona el repo en `~/Projects/virtual-brain-hub` (como en el PC) si no está, copia la configuración
+   (permisos 600), instala las units y arranca todo. Si mueves el repo, `deploy.sh` reinstala las units y
+   recrea los venvs solo.
+   Con `--dry-run` muestra qué ficheros copiaría.
 
-Después, en cada actualización: `./deploy/deploy.sh` (solo reinstala y reinicia lo que cambió).
+Después, en cada actualización: `ssh -t <usuario>@<ip-de-la-pi> 'cd ~/Projects/virtual-brain-hub && ./deploy/deploy.sh'`
+(solo reinstala y reinicia lo que cambió). Si cambias la configuración, vuelve a ejecutar `push-config.sh`.
