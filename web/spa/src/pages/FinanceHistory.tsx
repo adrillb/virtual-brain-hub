@@ -138,17 +138,17 @@ export function EvolutionCharts({ data }: { data: History }) {
       {/* Mismas unidades (€) pero preguntas distintas: gráficos separados, nunca doble eje. */}
       <SimpleGrid cols={{ base: 1, md: 2 }}>
         <Card withBorder>
-          <Text fw={600} mb="sm">Ingresos y gastos por mes</Text>
-          <BarChart h={240} data={rows} dataKey="label" valueFormatter={eur0} tickLine="none" gridAxis="y"
-            series={[{ name: "Ingresos", color: "teal.6" }, { name: "Gastos", color: "red.5" }]}
-            withLegend legendProps={{ verticalAlign: "top", height: 36 }} barProps={{ radius: [4, 4, 0, 0] }} />
-        </Card>
-        <Card withBorder>
           <Text fw={600} mb="sm">Cuánto sobra cada mes</Text>
           <BarChart h={240} data={rows} dataKey="label" valueFormatter={eur0} tickLine="none" gridAxis="y"
             series={[{ name: "Sobra", color: "gray.6" }]}
             getBarColor={(v) => (v < 0 ? "red.5" : "teal.6")} barProps={{ radius: 4 }} />
           <Text size="xs" c="dimmed" mt={4}>Ingresos − gastos − lo apartado a ahorro o inversión.</Text>
+        </Card>
+        <Card withBorder>
+          <Text fw={600} mb="sm">Ingresos y gastos por mes</Text>
+          <BarChart h={240} data={rows} dataKey="label" valueFormatter={eur0} tickLine="none" gridAxis="y"
+            series={[{ name: "Ingresos", color: "teal.6" }, { name: "Gastos", color: "red.5" }]}
+            withLegend legendProps={{ verticalAlign: "top", height: 36 }} barProps={{ radius: [4, 4, 0, 0] }} />
         </Card>
       </SimpleGrid>
 
