@@ -355,17 +355,21 @@ function TodoEditor({ todo, tags, onClose, onSave }: {
 
 function GoalsView() {
   const { data, error, loading, reload } = useApi<{ goals: Goal[] }>("/api/todos/goals");
-  const [editing, setEditing] = useState<Goal | "new" | null>(null);
+  const [editing, setEditing] = useState<Goal | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // Devuelve si ha ido bien, para que el formulario de alta solo se vacíe al guardar.
   const run = async (fn: () => Promise<unknown>) => {
+    let ok = true;
     try {
       await fn();
       setActionError(null);
     } catch (e) {
+      ok = false;
       setActionError(e instanceof Error ? e.message : String(e));
     }
     reload();
+    return ok;
   };
 
   const goals = data?.goals ?? [];
@@ -374,10 +378,7 @@ function GoalsView() {
 
   return (
     <>
-      <Group justify="space-between">
-        <Text c="dimmed" size="sm">Cosas que quieres hacer, sin obligación. Fecha, hitos y progreso son opcionales.</Text>
-        <Button leftSection={<IconPlus size={16} />} color="teal" onClick={() => setEditing("new")}>Nuevo objetivo</Button>
-      </Group>
+      <NewGoal onAdd={(body) => run(() => api.post("/api/todos/goals", body))} />
       {actionError && <Text c="red" size="sm">{actionError}</Text>}
       <LoadState loading={loading} error={error} hasData={!!data} />
       {data && goals.length === 0 && <Text c="dimmed" ta="center" py="lg">Aún no hay objetivos.</Text>}
@@ -401,9 +402,102 @@ function GoalsView() {
   );
 }
 
+function NewGoal({ onAdd }: { onAdd: (body: object) => Promise<boolean> }) {
+  // Como en ToDos: primero el botón y, al pulsarlo, el formulario en la propia pantalla.
+  const empty = { title: "", target_date: "", note: "", manual: false, progress: 0, milestones: [] as string[] };
+  const [opened, setOpened] = useState(false);
+  const [form, setForm] = useState(empty);
+  const [milestone, setMilestone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+
+  const close = () => {
+    setOpened(false);
+    setForm(empty);
+    setMilestone("");
+  };
+  const addMilestone = () => {
+    if (!milestone.trim()) return;
+    setForm({ ...form, milestones: [...form.milestones, milestone.trim()] });
+    setMilestone("");
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form.title.trim()) return;
+    // Un hito escrito pero sin añadir con Enter también cuenta.
+    const milestones = milestone.trim() ? [...form.milestones, milestone.trim()] : form.milestones;
+    setBusy(true);
+    const ok = await onAdd({
+      title: form.title, note: form.note, target_date: form.target_date || null,
+      progress: form.manual ? form.progress : null,
+      milestones: milestones.map((title) => ({ title, done: false })),
+    });
+    setBusy(false);
+    if (ok) close();
+  };
+
+  return (
+    <>
+      <Group justify="space-between">
+        <Text c="dimmed" size="sm">Cosas que quieres hacer, sin obligación. Fecha, hitos y progreso son opcionales.</Text>
+        {!opened && (
+          <Button leftSection={<IconPlus size={16} />} color="teal" onClick={() => setOpened(true)}>Nuevo objetivo</Button>
+        )}
+      </Group>
+      <Collapse expanded={opened} onTransitionEnd={() => opened && titleRef.current?.focus()}>
+        <Card withBorder padding="md">
+          <form onSubmit={submit}>
+            <Stack gap="sm">
+              <TextInput ref={titleRef} label="Objetivo" placeholder="Correr una media maratón" value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.currentTarget.value })} />
+              <TextInput label="Fecha objetivo (opcional)" type="date" value={form.target_date}
+                onChange={(e) => setForm({ ...form, target_date: e.currentTarget.value })} />
+              <div>
+                <Text size="sm" fw={500} mb={4}>Hitos (opcional)</Text>
+                <Stack gap={4}>
+                  {form.milestones.map((m, i) => (
+                    <Group key={i} gap={6} wrap="nowrap">
+                      <Text size="sm" style={{ flex: 1 }}>• {m}</Text>
+                      <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Quitar «${m}»`}
+                        onClick={() => setForm({ ...form, milestones: form.milestones.filter((_, j) => j !== i) })}>
+                        <IconTrash size={14} />
+                      </ActionIcon>
+                    </Group>
+                  ))}
+                  <TextInput size="sm" placeholder="Escribe un hito y pulsa Enter" value={milestone}
+                    onChange={(e) => setMilestone(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addMilestone();
+                      }
+                    }} />
+                </Stack>
+              </div>
+              <Textarea label="Nota (opcional)" autosize minRows={1} value={form.note}
+                onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} />
+              <Switch label="Progreso manual" description="Si no, se calcula con los hitos." checked={form.manual}
+                onChange={(e) => setForm({ ...form, manual: e.currentTarget.checked })} />
+              {form.manual && (
+                <NumberInput label="Progreso" suffix=" %" min={0} max={100} clampBehavior="strict" value={form.progress}
+                  onChange={(v) => setForm({ ...form, progress: Number(v) || 0 })} />
+              )}
+              <Group justify="flex-end">
+                <Button variant="default" onClick={close}>Cerrar</Button>
+                <Button type="submit" color="teal" loading={busy} disabled={!form.title.trim()}>Crear objetivo</Button>
+              </Group>
+            </Stack>
+          </form>
+        </Card>
+      </Collapse>
+    </>
+  );
+}
+
 function GoalCard({ goal: g, run, onEdit }: {
   goal: Goal;
-  run: (fn: () => Promise<unknown>) => Promise<void>;
+  run: (fn: () => Promise<unknown>) => Promise<boolean>;
   onEdit: () => void;
 }) {
   const [newMilestone, setNewMilestone] = useState("");
@@ -477,24 +571,23 @@ function GoalCard({ goal: g, run, onEdit }: {
 }
 
 function GoalEditor({ goal, onClose, onSave }: {
-  goal: Goal | "new" | null;
+  goal: Goal | null;
   onClose: () => void;
   onSave: (body: object) => void;
 }) {
   type Form = { title: string; note: string; target_date: string; manual: boolean; progress: number };
   const [form, setForm] = useState<Form | null>(null);
   const [lastKey, setLastKey] = useState<string | null>(null);
-  const key = goal === null ? null : goal === "new" ? "new" : String(goal.id);
+  const key = goal === null ? null : String(goal.id);
   if (key !== lastKey) {
     setLastKey(key);
-    if (goal === "new") setForm({ title: "", note: "", target_date: "", manual: false, progress: 0 });
-    else if (goal) setForm({ title: goal.title, note: goal.note, target_date: goal.target_date ?? "",
+    if (goal) setForm({ title: goal.title, note: goal.note, target_date: goal.target_date ?? "",
       manual: goal.progress !== null, progress: goal.progress ?? goal.progress_value ?? 0 });
   }
-  const existing = goal && goal !== "new" ? goal : null;
+  const existing = goal;
 
   return (
-    <Modal opened={goal !== null} onClose={onClose} title={existing ? "Editar objetivo" : "Nuevo objetivo"} centered>
+    <Modal opened={goal !== null} onClose={onClose} title="Editar objetivo" centered>
       {form && (
         <Stack>
           <TextInput label="Objetivo" placeholder="Correr una media maratón" value={form.title}
@@ -509,7 +602,6 @@ function GoalEditor({ goal, onClose, onSave }: {
             <NumberInput label="Progreso" suffix=" %" min={0} max={100} clampBehavior="strict" value={form.progress}
               onChange={(v) => setForm({ ...form, progress: Number(v) || 0 })} />
           )}
-          {!existing && <Text size="xs" c="dimmed">Los hitos se añaden después, en la tarjeta del objetivo.</Text>}
           <Group justify="flex-end">
             <Button variant="default" onClick={onClose}>Cancelar</Button>
             <Button disabled={!form.title.trim()} onClick={() => onSave({
