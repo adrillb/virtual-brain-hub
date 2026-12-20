@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS todos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
-    horizon TEXT NOT NULL CHECK (horizon IN ('today', 'next_3_days', 'week', 'month', 'long_term')),
+    horizon TEXT NOT NULL CHECK (horizon IN ('today', 'tomorrow', 'next_3_days', 'week', 'month', 'long_term')),
     due_date TEXT,                            -- YYYY-MM-DD local; NULL en largo plazo
     source TEXT NOT NULL DEFAULT 'web',       -- web | telegram
     created_at TEXT NOT NULL,
@@ -66,11 +66,26 @@ class Store:
     def __init__(self, path: Path):
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.execute("PRAGMA foreign_keys=ON")
         self._lock = threading.Lock()
+        self._migrate()
+        self._conn.execute("PRAGMA foreign_keys=ON")
+
+    def _migrate(self) -> None:
+        version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+        exists = self._conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='todos'").fetchone()
+        # Las claves foráneas se desactivan mientras se recrea la tabla (no se puede dentro de una transacción).
+        self._conn.execute("PRAGMA foreign_keys=OFF")
         with self._conn:
+            if exists and version < 2:
+                # v2: etiqueta temporal 'tomorrow'. SQLite no cambia un CHECK: se crea la tabla nueva,
+                # se copia y se cambia el nombre (así todo_tags sigue apuntando a "todos").
+                ddl = _SCHEMA[_SCHEMA.index("CREATE TABLE IF NOT EXISTS todos ("):_SCHEMA.index(");") + 2]
+                self._conn.execute(ddl.replace("IF NOT EXISTS todos (", "todos_new ("))
+                self._conn.execute("INSERT INTO todos_new SELECT * FROM todos")
+                self._conn.execute("DROP TABLE todos")
+                self._conn.execute("ALTER TABLE todos_new RENAME TO todos")
             self._conn.executescript(_SCHEMA)
-            self._conn.execute("PRAGMA user_version = 1")
+            self._conn.execute("PRAGMA user_version = 2")
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:

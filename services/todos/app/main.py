@@ -67,10 +67,11 @@ async def get_todos(done_days: int = Query(default=7, ge=0, le=365)) -> dict:
 
 
 @api.post("/todos")
-async def save_todo(body: TodoIn) -> dict:
-    """Crea (sin id) o actualiza los campos enviados. Cambiar horizon recalcula la fecha límite."""
+async def save_todo(body: TodoIn, user_id: str = Depends(require_user_id)) -> dict:
+    """Crea (sin id) o actualiza los campos enviados. Cambiar horizon recalcula la fecha límite.
+    Si queda para hoy, el bot lo avisa por Telegram."""
     fields = body.model_dump(exclude={"id"}, exclude_none=True)
-    todo = await run_in_threadpool(lambda: lg.save_todo(body.id, **fields))
+    todo = await run_in_threadpool(lambda: lg.save_todo(body.id, **fields, user_id=user_id))
     return {"todo": todo}
 
 

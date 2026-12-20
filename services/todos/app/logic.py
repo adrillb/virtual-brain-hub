@@ -3,19 +3,25 @@
 from __future__ import annotations
 
 import calendar
+import logging
+import threading
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from svc_common import ServiceError
+import requests
+
+from svc_common import INTERNAL_TOKEN_HEADER, ServiceError
 
 from . import config
 from .db import Store
 
+logger = logging.getLogger(__name__)
 store = Store(config.DB_FILE)
 
-# Etiquetas temporales, en orden. Las cuatro primeras se convierten en fecha límite al ponerlas.
+# Etiquetas temporales, en orden. Todas menos largo plazo se convierten en fecha límite al ponerlas.
 HORIZONS = {
     "today": "Hoy",
+    "tomorrow": "Mañana",
     "next_3_days": "Próximos 3 días",
     "week": "Esta semana",
     "month": "Este mes",
@@ -23,7 +29,7 @@ HORIZONS = {
 }
 # Nombres que puede usar el bot o la web además de la clave.
 _ALIASES = {
-    "hoy": "today", "3 dias": "next_3_days", "3 días": "next_3_days", "proximos 3 dias": "next_3_days",
+    "hoy": "today", "mañana": "tomorrow", "manana": "tomorrow", "3 dias": "next_3_days", "3 días": "next_3_days", "proximos 3 dias": "next_3_days",
     "próximos 3 días": "next_3_days", "semana": "week", "esta semana": "week", "mes": "month",
     "este mes": "month", "largo plazo": "long_term", "largo": "long_term",
 }
@@ -49,10 +55,12 @@ def resolve_horizon(value: str) -> str:
 
 
 def due_for(horizon: str, day: date | None = None) -> str | None:
-    """Fecha límite de una etiqueta temporal puesta hoy: hoy, +3 días, domingo, fin de mes."""
+    """Fecha límite de una etiqueta temporal puesta hoy: hoy, mañana, +3 días, domingo, fin de mes."""
     d = day or today()
     if horizon == "today":
         due = d
+    elif horizon == "tomorrow":
+        due = d + timedelta(days=1)
     elif horizon == "next_3_days":
         due = d + timedelta(days=3)
     elif horizon == "week":
@@ -95,12 +103,29 @@ def check_date(value: str | None) -> str | None:
 
 # --- ToDos -------------------------------------------------------------------------------
 
+def group_for(due: str | None, day: date) -> str:
+    """Grupo en que se muestra un ToDo según lo que le queda HOY, no la etiqueta con que se puso:
+    uno de 'mañana' puesto ayer sale hoy en Hoy; uno de 'esta semana' a un día del domingo, en Mañana."""
+    if due is None:
+        return "long_term"
+    left = (date.fromisoformat(due) - day).days
+    if left < 0:
+        return "overdue"
+    for horizon in ("today", "tomorrow", "next_3_days", "week", "month"):
+        if due <= due_for(horizon, day):
+            return horizon
+    return "month"  # un 'este mes' puesto a final de mes cuyo plazo cae ya en el mes siguiente
+
+
 def with_status(todo: dict, day: date | None = None) -> dict:
-    """Añade overdue y days_left (días hasta la fecha límite; negativo si está atrasado)."""
+    """Añade overdue, days_left (días hasta la fecha límite; negativo si está atrasado) y group."""
     d = day or today()
     due = todo.get("due_date")
     days_left = (date.fromisoformat(due) - d).days if due else None
-    return {**todo, "days_left": days_left,
+    group = group_for(due, d)
+    if todo.get("done_at") and group == "overdue":
+        group = todo["horizon"]
+    return {**todo, "days_left": days_left, "group": group,
             "overdue": todo.get("done_at") is None and days_left is not None and days_left < 0}
 
 
@@ -121,11 +146,11 @@ def get_todo(todo_id: int) -> dict:
 
 
 def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None = None,
-              horizon: str | None = None, tags: list[str] | None = None, source: str = "web") -> dict:
+              horizon: str | None = None, tags: list[str] | None = None, source: str = "web",
+              user_id: str | None = None) -> dict:
     fields: dict = {}
-    if todo_id is not None:
-        get_todo(todo_id)
-    elif not title or not horizon:
+    before = get_todo(todo_id) if todo_id is not None else None
+    if before is None and (not title or not horizon):
         raise ServiceError("invalid_arguments", "Un ToDo nuevo necesita título y etiqueta temporal.", 422)
     if title is not None:
         fields["title"] = clean_title(title)
@@ -136,7 +161,30 @@ def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None
         fields["horizon"] = resolve_horizon(horizon)
         fields["due_date"] = due_for(fields["horizon"])
     saved = store.save_todo(todo_id, fields, clean_tags(tags) if tags is not None else None, source)
-    return get_todo(saved)
+    todo = get_todo(saved)
+    # Aviso por Telegram si pasa a ser para hoy. Desde Telegram no: el bot ya lo confirma en la conversación.
+    if (user_id and source != "telegram" and fields.get("horizon") == "today"
+            and (before is None or before["group"] != "today")):
+        notify_today(user_id, todo)
+    return todo
+
+
+def notify_today(user_id: str, todo: dict) -> None:
+    """Pide al bot que envíe el ToDo por Telegram, en segundo plano (no retrasa la web)."""
+    if not config.BOT_URL:
+        return
+    tags = f" · {', '.join('#' + g for g in todo['tags'])}" if todo["tags"] else ""
+    note = f"\n{todo['note']}" if todo["note"] else ""
+    text = f"📌 ToDo para hoy: {todo['title']}{tags}{note}"
+
+    def send() -> None:
+        try:
+            requests.post(f"{config.BOT_URL}/notify", json={"user_id": user_id, "text": text},
+                          headers={INTERNAL_TOKEN_HEADER: config.INTERNAL_TOKEN}, timeout=10).raise_for_status()
+        except Exception:
+            logger.exception("[ToDos] no se pudo avisar por Telegram del ToDo %s", todo["id"])
+
+    threading.Thread(target=send, daemon=True).start()
 
 
 def set_done(todo_id: int, done: bool) -> dict:
@@ -155,9 +203,10 @@ def digest() -> dict:
     todos = list_todos()
     overdue = [t for t in todos if t["overdue"]]
     due_today = [t for t in todos if t["days_left"] == 0]
-    soon = [t for t in todos if t["days_left"] is not None and 0 < t["days_left"] <= 3]
-    if not (overdue or due_today or soon):
-        return {"text": "", "overdue": [], "today": [], "soon": []}
+    tomorrow = [t for t in todos if t["days_left"] == 1]
+    soon = [t for t in todos if t["days_left"] is not None and 1 < t["days_left"] <= 3]
+    if not (overdue or due_today or tomorrow or soon):
+        return {"text": "", "overdue": [], "today": [], "tomorrow": [], "soon": []}
 
     def line(t: dict) -> str:
         tags = f" · {', '.join('#' + g for g in t['tags'])}" if t["tags"] else ""
@@ -170,10 +219,13 @@ def digest() -> dict:
     if due_today:
         lines.append("📌 Hoy")
         lines += [line(t) for t in due_today]
+    if tomorrow:
+        lines.append("🌅 Mañana")
+        lines += [line(t) for t in tomorrow]
     if soon:
         lines.append("🔜 Próximos 3 días")
         lines += [f"{line(t)} ({_short(t['due_date'])})" for t in soon]
-    return {"text": "\n".join(lines), "overdue": overdue, "today": due_today, "soon": soon}
+    return {"text": "\n".join(lines), "overdue": overdue, "today": due_today, "tomorrow": tomorrow, "soon": soon}
 
 
 _WEEKDAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]

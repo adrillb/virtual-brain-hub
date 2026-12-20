@@ -12,13 +12,13 @@ registry = ToolRegistry()
 _HORIZON_PARAM = {
     "type": "string",
     "enum": list(lg.HORIZONS),
-    "description": "Etiqueta temporal: today (hoy), next_3_days (próximos 3 días), week (esta semana, hasta el "
+    "description": "Etiqueta temporal: today (hoy), tomorrow (mañana), next_3_days (próximos 3 días), week (esta semana, hasta el "
                    "domingo), month (este mes) o long_term (largo plazo, sin fecha).",
 }
 
 
 def _todo_out(t: dict) -> dict:
-    return {"id": t["id"], "title": t["title"], "when": lg.HORIZONS[t["horizon"]], "due_date": t["due_date"],
+    return {"id": t["id"], "title": t["title"], "when": "Atrasado" if t["group"] == "overdue" else lg.HORIZONS[t["group"]], "due_date": t["due_date"],
             "overdue": t["overdue"], "tags": t["tags"], "note": t["note"] or None,
             "done": t["done_at"] is not None}
 
@@ -49,7 +49,7 @@ def list_todos(user_id: str, horizon: str = "", tag: str = "") -> dict:
         todos = [t for t in todos if t["overdue"]]
     elif horizon:
         key = lg.resolve_horizon(horizon)
-        todos = [t for t in todos if t["horizon"] == key and not t["overdue"]]
+        todos = [t for t in todos if t["group"] == key]
     if tag:
         todos = [t for t in todos if tag.lstrip("#").lower() in (g.lower() for g in t["tags"])]
     return {"today": lg.today().isoformat(), "todos": [_todo_out(t) for t in todos]}
@@ -177,7 +177,7 @@ def prompt_context(user_id: str) -> str:
     return (
         "Además de MeisterTask, el usuario lleva ToDos y Objetivos propios. "
         "ToDos: cosas que tiene que hacer, pequeñas o sin prisa, que no merecen una tarea de MeisterTask; cada uno "
-        "tiene una etiqueta temporal (hoy, próximos 3 días, esta semana, este mes o largo plazo) y etiquetas libres. "
+        "tiene una etiqueta temporal (hoy, mañana, próximos 3 días, esta semana, este mes o largo plazo) y etiquetas libres. "
         "Objetivos: cosas que quiere hacer pero no está obligado. "
         "Si pide 'apunta / recuérdame X' sin mencionar MeisterTask ni un proyecto, usa add_todo. "
         + (f"Etiquetas que ya usa: {', '.join(tags)}." if tags else "")

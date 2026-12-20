@@ -37,9 +37,64 @@ def test_only_owner():
     assert len(client.get("/tools", headers=h()).json()["tools"]) == 5
 
 
+def test_groups_follow_the_date():
+    wed = date(2026, 12, 16)
+    assert lg.group_for(None, wed) == "long_term"
+    assert lg.group_for("2026-12-15", wed) == "overdue"
+    assert lg.group_for("2026-12-16", wed) == "today"     # un 'mañana' puesto ayer
+    assert lg.group_for("2026-12-17", wed) == "tomorrow"
+    assert lg.group_for("2026-12-19", wed) == "next_3_days"
+    assert lg.group_for("2026-12-20", wed) == "week"
+    assert lg.group_for("2026-12-31", wed) == "month"
+    assert lg.group_for("2026-12-20", date(2026, 12, 19)) == "tomorrow"  # 'esta semana' el sábado
+    assert lg.group_for("2027-01-02", date(2026, 12, 31)) == "next_3_days"
+    assert lg.group_for("2027-01-31", date(2026, 12, 31)) == "month"
+
+
+def test_notify_only_when_it_becomes_today(monkeypatch):
+    sent = []
+    monkeypatch.setattr(lg, "notify_today", lambda user, todo: sent.append((user, todo["title"])))
+    tid = post("todos", {"title": "Pagar luz", "horizon": "hoy", "tags": ["casa"]}).json()["todo"]["id"]
+    assert sent == [("1", "Pagar luz")]
+    post("todos", {"id": tid, "note": "antes de las 14"})          # sigue siendo de hoy: no repite
+    post("todos", {"id": tid, "horizon": "today"})
+    assert len(sent) == 1
+    other = post("todos", {"title": "Comprar pan", "horizon": "tomorrow"}).json()["todo"]
+    assert other["group"] == "tomorrow" and len(sent) == 1
+    post("todos", {"id": other["id"], "horizon": "today"})          # se mueve a hoy: avisa
+    assert sent[-1] == ("1", "Comprar pan")
+    call("add_todo", {"title": "Desde Telegram", "horizon": "today"})  # el bot ya lo confirma
+    assert len(sent) == 2
+
+
+def test_notify_message(monkeypatch):
+    from app import config
+
+    calls = []
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+    class SyncThread:
+        def __init__(self, target, daemon):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(config, "BOT_URL", "http://bot")
+    monkeypatch.setattr(lg.threading, "Thread", SyncThread)
+    monkeypatch.setattr(lg.requests, "post", lambda url, json, headers, timeout: calls.append((url, json)) or Resp())
+    post("todos", {"title": "Llamar al taller", "horizon": "today", "tags": ["coche"], "note": "por la tarde"})
+    assert calls == [("http://bot/notify", {"user_id": "1",
+                      "text": "📌 ToDo para hoy: Llamar al taller · #coche\npor la tarde"})]
+
+
 def test_due_dates():
     wed = date(2026, 12, 16)
     assert lg.due_for("today", wed) == "2026-12-16"
+    assert lg.due_for("tomorrow", wed) == "2026-12-17"
     assert lg.due_for("next_3_days", wed) == "2026-12-19"
     assert lg.due_for("week", wed) == "2026-12-20"            # domingo
     assert lg.due_for("week", date(2026, 12, 20)) == "2026-12-20"  # en domingo, ese mismo día
@@ -81,7 +136,8 @@ def test_update_done_and_delete():
 def test_overdue_and_digest():
     today = lg.today()
     ids = {name: post("todos", {"title": name, "horizon": hz}).json()["todo"]["id"]
-           for name, hz in [("A hoy", "today"), ("B tres", "next_3_days"), ("C mes", "month"), ("D largo", "long_term")]}
+           for name, hz in [("A hoy", "today"), ("B tres", "next_3_days"), ("C mes", "month"), ("D largo", "long_term"),
+                            ("E mañana", "tomorrow")]}
     # Simula un ToDo de ayer que no se hizo.
     old = (today - timedelta(days=2)).isoformat()
     lg.store._conn.execute("UPDATE todos SET due_date = ? WHERE id = ?", (old, ids["C mes"]))
@@ -89,11 +145,14 @@ def test_overdue_and_digest():
     d = client.get("/api/digest", headers=h()).json()
     assert [t["title"] for t in d["overdue"]] == ["C mes"]
     assert [t["title"] for t in d["today"]] == ["A hoy"]
+    assert [t["title"] for t in d["tomorrow"]] == ["E mañana"]
     assert [t["title"] for t in d["soon"]] == ["B tres"]
+    assert "🌅 Mañana" in d["text"]
     assert "Atrasados" in d["text"] and "D largo" not in d["text"]
     post("todos/done", {"id": ids["A hoy"]})
     post("todos/done", {"id": ids["B tres"]})
     post("todos/done", {"id": ids["C mes"]})
+    post("todos/done", {"id": ids["E mañana"]})
     assert client.get("/api/digest", headers=h()).json()["text"] == ""
 
 

@@ -13,7 +13,7 @@ import { api } from "../api";
 import { LoadState } from "../components";
 import { useApi } from "../useApi";
 
-type Horizon = "today" | "next_3_days" | "week" | "month" | "long_term";
+type Horizon = "today" | "tomorrow" | "next_3_days" | "week" | "month" | "long_term";
 
 interface Todo {
   id: number;
@@ -24,6 +24,7 @@ interface Todo {
   done_at: string | null;
   tags: string[];
   overdue: boolean;
+  group: Horizon | "overdue"; // dónde se muestra según lo que le queda hoy
   days_left: number | null;
 }
 
@@ -53,6 +54,7 @@ interface Goal {
 
 const HORIZONS: { value: Horizon; label: string }[] = [
   { value: "today", label: "Hoy" },
+  { value: "tomorrow", label: "Mañana" },
   { value: "next_3_days", label: "Próximos 3 días" },
   { value: "week", label: "Esta semana" },
   { value: "month", label: "Este mes" },
@@ -114,9 +116,9 @@ function TodosView() {
   const open = todos.filter((t) => !t.done_at);
   const done = todos.filter((t) => t.done_at).sort((a, b) => (a.done_at! < b.done_at! ? 1 : -1));
   const sections = [
-    { key: "overdue", label: "Atrasados", color: "red", items: open.filter((t) => t.overdue) },
+    { key: "overdue", label: "Atrasados", color: "red", items: open.filter((t) => t.group === "overdue") },
     ...HORIZONS.map((h) => ({ key: h.value, label: h.label, color: undefined,
-      items: open.filter((t) => !t.overdue && t.horizon === h.value) })),
+      items: open.filter((t) => t.group === h.value) })),
   ];
   const tagNames = (data?.tags ?? []).map((t) => t.name);
 
@@ -296,7 +298,7 @@ function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag }: {
             <>
               <Menu.Label>Mover a</Menu.Label>
               {HORIZONS.map((h) => (
-                <Menu.Item key={h.value} onClick={() => onMove(h.value)} disabled={h.value === t.horizon && !t.overdue}>
+                <Menu.Item key={h.value} onClick={() => onMove(h.value)} disabled={h.value === t.group}>
                   {h.label}
                 </Menu.Item>
               ))}
