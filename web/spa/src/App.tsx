@@ -1,4 +1,5 @@
-import { ActionIcon, AppShell, Center, Group, Loader, Tabs, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, AppShell, Burger, Center, Group, Loader, Menu, Text, Tooltip } from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
 import { IconBrain, IconChecklist, IconCoin, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
@@ -15,16 +16,18 @@ const MoneyApp = lazy(() => import("./money/MoneyApp"));
 
 const AUTH_FLAG = "vbh-authed";
 
+// Orden del menú; la primera es la de inicio.
 const PAGES = [
-  { path: "/sistema", label: "Sistema", icon: IconServer },
-  { path: "/tareas", label: "Tareas", icon: IconChecklist },
   { path: "/finanzas", label: "Finanzas", icon: IconWallet },
+  { path: "/tareas", label: "Tareas", icon: IconChecklist },
   { path: "/bot", label: "Bot", icon: IconMessageChatbot },
+  { path: "/sistema", label: "Sistema", icon: IconServer },
 ];
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const navigate = useNavigate();
+  const [menuOpen, { open: openMenu, close: closeMenu }] = useDisclosure(false);
   const location = useLocation();
 
   useEffect(() => {
@@ -72,15 +75,31 @@ export default function App() {
     );
   }
 
-  const current = PAGES.find((p) => location.pathname.startsWith(p.path))?.path ?? PAGES[0].path;
+  const current = PAGES.find((p) => location.pathname.startsWith(p.path)) ?? PAGES[0];
 
   return (
-    <AppShell header={{ height: 96 }} padding="md">
-      <AppShell.Header px="md" pt="xs">
-        <Group justify="space-between">
+    <AppShell header={{ height: 56 }} padding="md">
+      <AppShell.Header px="md">
+        <Group justify="space-between" h="100%">
           <Group gap="xs">
-            <IconBrain size={22} />
-            <Text fw={700}>Virtual Brain</Text>
+            <Menu opened={menuOpen} onChange={(o) => (o ? openMenu() : closeMenu())} position="bottom-start" shadow="md" width={200}>
+              <Menu.Target>
+                <Burger opened={menuOpen} size="sm" aria-label="Menú" />
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Label>
+                  <Group gap={6}><IconBrain size={14} /> Virtual Brain</Group>
+                </Menu.Label>
+                {PAGES.map(({ path, label, icon: Icon }) => (
+                  <Menu.Item key={path} leftSection={<Icon size={16} />} onClick={() => navigate(path)}
+                    color={path === current.path ? "teal" : undefined} fw={path === current.path ? 700 : undefined}>
+                    {label}
+                  </Menu.Item>
+                ))}
+              </Menu.Dropdown>
+            </Menu>
+            <current.icon size={20} />
+            <Text fw={700}>{current.label}</Text>
           </Group>
           <Group gap={4}>
           <Tooltip label="Gastos">
@@ -95,15 +114,6 @@ export default function App() {
           </Tooltip>
           </Group>
         </Group>
-        <Tabs value={current} onChange={(v) => v && navigate(v)} mt={6}>
-          <Tabs.List grow>
-            {PAGES.map(({ path, label, icon: Icon }) => (
-              <Tabs.Tab key={path} value={path} leftSection={<Icon size={16} />}>
-                {label}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs>
       </AppShell.Header>
       <AppShell.Main maw={1100} mx="auto">
         <Routes>
@@ -125,7 +135,7 @@ export default function App() {
               </Suspense>
             }
           />
-          <Route path="*" element={<Navigate to="/sistema" replace />} />
+          <Route path="*" element={<Navigate to="/finanzas" replace />} />
         </Routes>
       </AppShell.Main>
     </AppShell>

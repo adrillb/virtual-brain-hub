@@ -149,6 +149,23 @@ y cómo crece el patrimonio. Se revisa más o menos una vez por semana.
   El dashboard de la web los muestra.
 - Higiene cuenta como cualquier categoría (en el Sheet se perdía).
 
+### todos-svc (analizado el 2026-12-20, sin construir)
+Servicio nuevo, personal (solo Adri). Dos cosas:
+
+- **ToDos:** una sola lista de cosas que hay que hacer. Título, nota opcional, etiquetas (0-N,
+  reutilizables, creadas al vuelo) y una **etiqueta temporal**: hoy, próximos 3 días, esta semana,
+  este mes o largo plazo. Las cuatro primeras se guardan como **fecha límite** (hoy, hoy+3, domingo,
+  último día del mes); si se pasa, el ToDo aparece como **atrasado** hasta que se haga o se cambie.
+  Largo plazo no tiene fecha.
+- **Objetivos:** cosas que se quieren hacer, no obligatorias. Fecha objetivo, hitos y porcentaje de
+  progreso, todo opcional.
+- Se apuntan y marcan desde la **web** (sección nueva en el menú) y por **Telegram** (tools del bot).
+- El **resumen diario de las 06:30** incluye los ToDos atrasados, los de hoy y los de los próximos 3 días.
+- La bucket list de finanzas sigue aparte.
+
+**Permisos de la plataforma (decisión del 2026-12-20):** Mery solo debe poder ver y modificar la lista
+de la compra; nada más (ni finanzas ni ToDos).
+
 ### web-svc + SPA (decidido y construido el 2026-12-19)
 - Login con una contraseña (hash en `.env`), sesión en cookie firmada `HttpOnly` que dura **30 días**.
 - Proxy `/api/<svc>/*` → servicio, añadiendo el token interno y el ID de Telegram del admin

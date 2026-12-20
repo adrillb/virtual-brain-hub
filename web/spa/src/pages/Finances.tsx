@@ -7,6 +7,7 @@ import { useApi } from "../useApi";
 import {
   EvolutionCharts, type History, HistoryLines, longMonth, RangeFilter, shiftMonth, thisMonth, useRange,
 } from "./FinanceHistory";
+import FinanceSearch from "./FinanceSearch";
 
 interface MonthTotals {
   month: string;
@@ -57,6 +58,9 @@ export default function FinancesPage() {
 
       <Divider my="md" />
       <MonthSection />
+
+      <Divider my="md" />
+      <FinanceSearch />
     </Stack>
   );
 }

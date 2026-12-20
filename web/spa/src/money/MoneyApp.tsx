@@ -1,6 +1,6 @@
 import {
   IconCalendarEvent, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconListCheck, IconPigMoney, IconRefresh,
-  IconReportMoney, IconScale, IconTag, IconHome,
+  IconReportMoney, IconScale, IconSearch, IconTag, IconHome,
 } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -9,6 +9,7 @@ import { type Category, EXPENSE_CATEGORIES } from "./categories";
 import Donut from "./Donut";
 import "./money.css";
 import Money from "./MoneyText";
+import Search from "./Search";
 import Settings, { type SettingsTab } from "./Settings";
 import TxnList, { type ListMode } from "./TxnList";
 import { monthKey, monthLabel, shiftMonth, todayIso, type Txn, useTxns } from "./store";
@@ -55,6 +56,7 @@ export default function MoneyApp() {
   const [listMode, setListMode] = useState<ListMode>(() => (localStorage.getItem("vbh-money-list") as ListMode) || "category");
   const [menu, setMenu] = useState(false);
   const [settings, setSettings] = useState<SettingsTab | null>(null);
+  const [searching, setSearching] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -134,7 +136,7 @@ export default function MoneyApp() {
       onTouchEnd={(e) => {
         const start = touch.current;
         touch.current = null;
-        if (!start || sheet || held || settings) return;
+        if (!start || sheet || held || settings || searching) return;
         const dx = e.changedTouches[0].clientX - start.x;
         const dy = e.changedTouches[0].clientY - start.y;
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.2) {
@@ -147,13 +149,16 @@ export default function MoneyApp() {
       }}
     >
       <header className="money-header">
-        <button className="money-icon-btn" onClick={() => navigate("/sistema")} aria-label="Volver al panel">
+        <button className="money-icon-btn" onClick={() => navigate("/finanzas")} aria-label="Volver al panel">
           <IconLayoutDashboard size={26} stroke={1.6} />
         </button>
         <div className="money-title">
           <strong>Mis finanzas</strong>
           <span className={status === "Todas las cuentas" ? "" : "is-warn"}>{status}</span>
         </div>
+        <button className="money-icon-btn" onClick={() => setSearching(true)} aria-label="Buscar movimientos">
+          <IconSearch size={24} stroke={1.8} />
+        </button>
         <button className="money-icon-btn" onClick={() => setMenu((v) => !v)} aria-label="Más opciones">
           <IconDotsVertical size={26} stroke={1.6} />
         </button>
@@ -292,6 +297,11 @@ export default function MoneyApp() {
             flash({ expense: "Gasto añadido", income: "Ingreso añadido", set_aside: "Apartado añadido" }[t.type]);
           }}
         />
+      )}
+
+      {searching && (
+        <Search txns={txns} onClose={() => setSearching(false)}
+          onDelete={(t) => confirm(`¿Borrar «${t.note || "este movimiento"}»?`) && remove(t.id)} />
       )}
 
       {settings && <Settings initialTab={settings} onClose={() => setSettings(null)} flash={flash} />}

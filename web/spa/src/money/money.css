@@ -1271,3 +1271,87 @@
 .money-app .money-check.on {
   background: var(--green);
 }
+
+/* ---------- Buscador ---------- */
+.money-search-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 8px;
+  padding: 0 10px;
+  height: 40px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--ink);
+}
+
+.money-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  outline: none;
+}
+
+.money-app .money-search-box button {
+  display: grid;
+  place-items: center;
+  color: #9aa8a0;
+}
+
+.money-search-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.money-app .money-search-examples button {
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid #d5e6da;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.money-search-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 4px 2px 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.money-search-totals .is-expense,
+.money-search-amount.is-expense {
+  color: var(--red-dark);
+}
+
+.money-search-totals .is-income,
+.money-search-amount.is-income {
+  color: var(--green-dark);
+}
+
+.money-search-totals .is-set-aside,
+.money-search-amount.is-set-aside {
+  color: var(--blue);
+}
+
+.money-app .money-search-row {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+}
+
+.money-search-amount {
+  flex: none;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
