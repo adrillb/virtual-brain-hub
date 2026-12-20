@@ -1,7 +1,7 @@
 {
-  "name": "Mis finanzas",
-  "short_name": "Finanzas",
-  "description": "Apuntar gastos e ingresos (Virtual Brain)",
+  "name": "Virtual Brain",
+  "short_name": "Virtual Brain",
+  "description": "Centro de control personal: gastos, tareas y más",
   "lang": "es",
   "start_url": "/dinero",
   "scope": "/",
@@ -10,7 +10,23 @@
   "background_color": "#f1fbf4",
   "theme_color": "#7cc794",
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
