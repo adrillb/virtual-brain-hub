@@ -1,6 +1,6 @@
 // Service worker: guarda la app (HTML, JS, CSS e iconos) para que abra al momento y sin conexión.
 // La API (/api, /auth) nunca se cachea: siempre va a la red.
-const CACHE = "vbh-shell-v3";
+const CACHE = "vbh-shell-v6";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon-192.png"])));
