@@ -1,0 +1,962 @@
+/* Prototipo de la app de gastos: diseño propio para móvil, tonos claros y verdes.
+   Todo se ajusta a la altura de la pantalla (dvh y container queries) para que nada se pise. */
+
+.money-app {
+  --green: #7cc794;
+  --green-dark: #5fb37b;
+  --red: #f08080;
+  --red-dark: #e06666;
+  --bg: #f1fbf4;
+  --ink: #4a5a52;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.money-app button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.money-app small {
+  font-size: 0.62em;
+}
+
+/* ---------- Cabecera ---------- */
+.money-header {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  padding-top: max(8px, env(safe-area-inset-top));
+  background: var(--green);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  z-index: 3;
+}
+
+.money-app .money-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: #fff;
+  transition: background 0.15s;
+}
+
+.money-app .money-icon-btn:active {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.money-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.money-title strong {
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.money-title span {
+  font-size: 14px;
+  opacity: 0.9;
+}
+
+.money-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+}
+
+.money-menu {
+  position: absolute;
+  right: 8px;
+  top: calc(100% - 6px);
+  z-index: 5;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  color: var(--ink);
+  transform-origin: top right;
+  animation: money-pop 0.16s var(--ease);
+}
+
+.money-app .money-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 18px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.money-app .money-menu button:active {
+  background: #eef6f0;
+}
+
+/* ---------- Meses ---------- */
+.money-months {
+  position: relative;
+  flex: none;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--green-dark);
+  font-size: 19px;
+  white-space: nowrap;
+}
+
+.money-months .current {
+  font-weight: 500;
+}
+
+.money-app .money-months .side {
+  position: absolute;
+  color: var(--green-dark);
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+/* Los meses vecinos asoman cortados por los bordes, como en una tira que se desliza. */
+.money-months .side.prev {
+  right: calc(50% + 96px);
+}
+
+.money-months .side.next {
+  left: calc(50% + 96px);
+}
+
+.money-months[data-dir="next"] > * {
+  animation: money-slide-from-right 0.3s var(--ease);
+}
+
+.money-months[data-dir="prev"] > * {
+  animation: money-slide-from-left 0.3s var(--ease);
+}
+
+/* ---------- Cuerpo: tablero / balance / lista ---------- */
+.money-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Al abrir la lista, el tablero se encoge y el balance sube hasta arriba. */
+.money-board-wrap,
+.money-list-wrap {
+  min-height: 0;
+  overflow: hidden;
+  transition: flex-grow 0.38s var(--ease), opacity 0.3s var(--ease);
+}
+
+.money-board-wrap {
+  flex: 1 1 0;
+  container-type: size;
+}
+
+.money-list-wrap {
+  flex: 0 1 0;
+  opacity: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.money-body.list-open .money-board-wrap {
+  flex-grow: 0.0001;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.money-body.list-open .money-list-wrap {
+  flex-grow: 1;
+  opacity: 1;
+}
+
+.money-board {
+  height: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 0 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 0.9fr);
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+}
+
+.money-board[data-dir="next"] {
+  animation: money-slide-from-right 0.32s var(--ease);
+}
+
+.money-board[data-dir="prev"] {
+  animation: money-slide-from-left 0.32s var(--ease);
+}
+
+.money-app .money-cat {
+  position: relative;
+  z-index: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6cqh;
+  border-radius: 16px;
+  transition: transform 0.12s, background 0.15s;
+}
+
+.money-app .money-cat:active {
+  transform: scale(0.92);
+  background: rgba(0, 0, 0, 0.04);
+}
+
+/* El icono se adapta al hueco: nunca más alto que su fila ni más ancho que su columna. */
+.money-cat svg {
+  width: min(9.5cqh, 12cqw, 46px);
+  height: min(9.5cqh, 12cqw, 46px);
+  flex: none;
+}
+
+/* Categoría mantenida pulsada: círculo suave de su color detrás del icono. */
+.money-app .money-cat::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(15cqh, 19cqw, 72px);
+  height: min(15cqh, 19cqw, 72px);
+  margin-top: -1.8cqh;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.6);
+  transition: opacity 0.15s, transform 0.2s var(--ease);
+  z-index: -1;
+}
+
+.money-app .money-cat.is-held::before {
+  opacity: 0.35;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.money-app .money-cat {
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.money-donut-held {
+  transform-origin: 100px 100px;
+  animation: money-pop 0.18s var(--ease);
+}
+
+.money-held-ring {
+  fill: #fff;
+}
+
+.money-held-fill {
+  fill: var(--green);
+}
+
+.money-held-name {
+  fill: #fff;
+  font-size: 18px;
+}
+
+.money-held-amount {
+  fill: #fff;
+  font-size: 22px;
+}
+
+.money-pct {
+  font-size: clamp(12px, 3.4cqh, 16px);
+  line-height: 1;
+  color: var(--ink);
+  opacity: 0.85;
+}
+
+.money-donut-wrap {
+  grid-column: 2 / 4;
+  grid-row: 2 / 5;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+}
+
+.money-donut {
+  width: 100%;
+  height: 100%;
+}
+
+.money-donut-slice {
+  transition: stroke-dasharray 0.45s var(--ease), stroke-dashoffset 0.45s var(--ease);
+}
+
+.money-donut-sweep {
+  animation: money-sweep 0.7s var(--ease) forwards;
+}
+
+.money-donut-center {
+  animation: money-fade 0.5s ease-out;
+}
+
+.money-donut-income {
+  fill: #4caf7a;
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.money-donut-expense {
+  fill: #d9706f;
+  font-size: 24px;
+  font-weight: 500;
+}
+
+.money-donut .money-cents {
+  font-size: 14px;
+}
+
+
+/* ---------- Balance ---------- */
+.money-balance-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 12px;
+}
+
+.money-app .money-lines,
+.money-app .money-sort {
+  flex: none;
+  width: 56px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--green-dark);
+  border-radius: 8px;
+}
+
+.money-lines span {
+  width: 52px;
+  height: 18px;
+  background: repeating-linear-gradient(to bottom, var(--green) 0 2px, transparent 2px 8px);
+  opacity: 0.85;
+}
+
+.money-app .money-sort {
+  animation: money-pop 0.2s var(--ease);
+}
+
+.money-app .money-balance {
+  flex: 0 1 auto;
+  min-width: 0;
+  width: min(62vw, 340px);
+  padding: 10px 14px;
+  border-radius: 4px;
+  font-size: clamp(17px, 5.4vw, 22px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fff;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+  transition: background 0.3s, transform 0.12s;
+}
+
+.money-app .money-balance:active {
+  transform: scale(0.98);
+}
+
+.money-app .money-balance.is-negative {
+  background: var(--red);
+}
+
+.money-app .money-balance.is-positive {
+  background: var(--green);
+}
+
+/* ---------- Lista de movimientos ---------- */
+.money-list {
+  padding-bottom: 8px;
+}
+
+.money-group {
+  animation: money-rise 0.32s var(--ease) both;
+}
+
+.money-app .money-group-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 18px 8px 14px;
+  text-align: left;
+}
+
+.money-app .money-group-head:active {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.money-chevron {
+  flex: none;
+  color: #9aa9a0;
+  transition: transform 0.25s var(--ease);
+}
+
+.money-group.open .money-chevron {
+  transform: rotate(180deg);
+}
+
+.money-group-head svg:not(.money-chevron) {
+  flex: none;
+}
+
+.money-group-name {
+  font-size: 19px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.money-badge {
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 12px;
+  background: var(--green);
+  color: #fff;
+  font-size: 14px;
+  line-height: 24px;
+  text-align: center;
+}
+
+.money-group-total {
+  margin-left: auto;
+  font-size: 19px;
+  white-space: nowrap;
+}
+
+/* Desplegable animado: la fila pasa de 0fr a 1fr. */
+.money-group-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s var(--ease);
+}
+
+.money-group.open .money-group-body {
+  grid-template-rows: 1fr;
+}
+
+.money-group-body > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.money-app .money-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 18px 8px 56px;
+  text-align: left;
+}
+
+.money-app .money-item:active {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.money-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.money-dot.is-expense {
+  background: #ef5b5b;
+}
+
+.money-dot.is-income {
+  background: #4caf7a;
+}
+
+.money-item-amount {
+  flex: none;
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.money-item-note {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.money-item-date {
+  flex: none;
+  font-size: 15px;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.money-item-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 16px;
+}
+
+.money-item-text small {
+  font-size: 15px;
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.money-item-text + .money-item-amount {
+  margin-left: auto;
+}
+
+.money-neg {
+  color: var(--red-dark);
+}
+
+.money-pos {
+  color: var(--green-dark);
+}
+
+.money-empty {
+  text-align: center;
+  opacity: 0.55;
+  padding: 18px;
+  font-size: 14px;
+}
+
+/* ---------- Botones − y + ---------- */
+.money-actions {
+  flex: none;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  padding: 10px 24px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+.money-app .money-round {
+  --size: min(28vw, 15dvh, 118px);
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: #fff;
+  border: calc(var(--size) * 0.075) solid;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  transition: transform 0.12s var(--ease), box-shadow 0.12s;
+}
+
+.money-app .money-round:active {
+  transform: scale(0.93);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.money-app .money-round.is-expense {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.money-app .money-round.is-income {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+/* El − y el + dibujados con barras, para que queden centrados con cualquier fuente. */
+.money-round span,
+.money-round span::after {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 30%;
+  height: 7%;
+  border-radius: 2px;
+  background: currentColor;
+  transform: translate(-50%, -50%);
+}
+
+.money-round.is-income span::after {
+  content: "";
+  width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+/* ---------- Hoja de añadir ---------- */
+.money-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: money-sheet-in 0.26s var(--ease);
+}
+
+.money-sheet.closing {
+  animation: money-sheet-out 0.24s ease-in forwards;
+}
+
+.money-sheet-header {
+  flex: none;
+  background: var(--green);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px;
+  padding-top: max(8px, env(safe-area-inset-top));
+  color: #fff;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.money-sheet-title {
+  margin-left: 18px;
+}
+
+/* Pantalla de añadir */
+.money-add {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px max(10px, env(safe-area-inset-bottom));
+}
+
+.money-app .money-add-date {
+  position: relative;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: clamp(10px, 3dvh, 28px) 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: clamp(18px, 5.4vw, 22px);
+  color: #333;
+}
+
+.money-add-date svg {
+  color: #555;
+}
+
+.money-add-date input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.money-add-amount {
+  display: flex;
+  align-items: stretch;
+  min-height: clamp(76px, 11dvh, 96px);
+  margin: 0 8px;
+  border-radius: 4px;
+  color: #fff;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.18);
+}
+
+.money-add-amount.is-expense {
+  background: var(--red);
+}
+
+.money-add-amount.is-income {
+  background: var(--green);
+}
+
+.money-add-currency {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  max-width: 96px;
+  padding: 8px 12px 6px 8px;
+  border-right: 2px solid rgba(255, 255, 255, 0.7);
+  margin: 6px 0;
+  font-size: 15px;
+  color: rgba(0, 0, 0, 0.55);
+}
+
+.money-add-currency svg {
+  color: #fff;
+}
+
+.money-add-currency span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 84px;
+}
+
+.money-add-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+}
+
+.money-add-expr {
+  max-width: 100%;
+  font-size: clamp(34px, 11vw, 52px);
+  font-weight: 300;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  direction: rtl; /* si no cabe, se recorta por la izquierda y se ve el final de la operación */
+}
+
+.money-add-expr bdi {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.money-add-result {
+  font-size: 15px;
+  opacity: 0.9;
+}
+
+.money-app .money-add-back {
+  flex: none;
+  width: 64px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.money-app .money-add-back:active {
+  opacity: 0.7;
+}
+
+.money-add-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: clamp(16px, 4dvh, 40px) 8px 0;
+  padding-bottom: 6px;
+  border-bottom: 1.5px solid #b9c7be;
+  color: var(--green-dark);
+}
+
+.money-add-note:focus-within {
+  border-bottom-color: var(--green);
+}
+
+.money-add-note input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  font-size: 19px;
+  color: var(--ink);
+}
+
+.money-add-note input::placeholder {
+  color: #8a978f;
+}
+
+.money-calc {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: clamp(52px, 8.2dvh, 76px);
+  gap: 6px;
+  padding-top: 12px;
+}
+
+.money-app .money-calc button,
+.money-app .money-calc-confirm {
+  border: 1.5px solid #b7d9c2;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.35);
+  color: #444;
+  transition: background 0.1s, transform 0.08s;
+}
+
+.money-app .money-calc button {
+  font-size: clamp(28px, 5.4dvh, 44px);
+  font-weight: 300;
+}
+
+.money-app .money-calc button:active,
+.money-app .money-calc-confirm:active {
+  background: #dff1e5;
+  transform: scale(0.97);
+}
+
+.money-app .money-calc-confirm {
+  margin-top: 6px;
+  min-height: clamp(54px, 8.2dvh, 76px);
+  font-size: 18px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.money-app .money-calc-confirm:disabled {
+  opacity: 0.45;
+}
+
+.money-pick {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.money-pick-title {
+  margin: 4px 0 16px;
+  text-align: center;
+  font-size: 17px;
+}
+
+.money-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.money-app .money-pick-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 2px;
+  border-radius: 12px;
+  font-size: 13px;
+  transition: transform 0.12s;
+}
+
+.money-app .money-pick-item:active {
+  transform: scale(0.92);
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.money-fade-in {
+  animation: money-fade 0.25s ease-out;
+}
+
+.money-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(min(28vw, 15dvh, 118px) + 40px);
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 10px 18px;
+  border-radius: 20px;
+  background: rgba(40, 50, 45, 0.88);
+  color: #fff;
+  font-size: 15px;
+  white-space: nowrap;
+  animation: money-rise 0.25s var(--ease);
+}
+
+/* ---------- Animaciones ---------- */
+@keyframes money-slide-from-right {
+  from {
+    transform: translateX(28%);
+    opacity: 0;
+  }
+}
+
+@keyframes money-slide-from-left {
+  from {
+    transform: translateX(-28%);
+    opacity: 0;
+  }
+}
+
+@keyframes money-sweep {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -503;
+  }
+}
+
+@keyframes money-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes money-rise {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+
+@keyframes money-pop {
+  from {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}
+
+@keyframes money-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes money-sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .money-app *,
+  .money-app *::before,
+  .money-app *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

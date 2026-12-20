@@ -1,0 +1,166 @@
+import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconWallet } from "@tabler/icons-react";
+import { useRef, useState } from "react";
+import { type Category, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "./categories";
+import { splitEuros, todayIso, type Txn } from "./store";
+
+const OPS = ["+", "−", "×", "÷"];
+const KEYS = ["1", "2", "3", "+", "4", "5", "6", "−", "7", "8", "9", "×", ",", "0", "=", "÷"];
+
+// Calcula "12,5+3×2" con la precedencia habitual. Devuelve céntimos (null si no es válido).
+export function evaluate(expr: string): number | null {
+  const tokens = expr.match(/\d+(?:,\d*)?|[+−×÷]/g);
+  if (!tokens) return null;
+  if (OPS.includes(tokens[tokens.length - 1])) tokens.pop();
+  const nums: number[] = [];
+  const ops: string[] = [];
+  for (const t of tokens) {
+    if (OPS.includes(t)) ops.push(t);
+    else nums.push(Number(t.replace(",", ".")));
+  }
+  if (nums.length !== ops.length + 1) return null;
+  // Primero × y ÷, luego + y −.
+  const n = [nums[0]];
+  const o: string[] = [];
+  ops.forEach((op, i) => {
+    const next = nums[i + 1];
+    if (op === "×") n[n.length - 1] *= next;
+    else if (op === "÷") n[n.length - 1] = next === 0 ? NaN : n[n.length - 1] / next;
+    else {
+      o.push(op);
+      n.push(next);
+    }
+  });
+  const result = o.reduce((acc, op, i) => (op === "+" ? acc + n[i + 1] : acc - n[i + 1]), n[0]);
+  return Number.isFinite(result) ? Math.round(result * 100) : null;
+}
+
+const longDate = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" });
+
+// Pantalla de añadir: fecha, importe con calculadora, nota y categoría.
+export default function AddSheet({ type, preset, closing, onSave, onClose }: {
+  type: Txn["type"];
+  preset?: Category;
+  closing?: boolean;
+  onSave: (t: Omit<Txn, "id">) => void;
+  onClose: () => void;
+}) {
+  const [expr, setExpr] = useState("");
+  const [note, setNote] = useState("");
+  const [date, setDate] = useState(todayIso());
+  const [picking, setPicking] = useState(false);
+  const dateRef = useRef<HTMLInputElement>(null);
+
+  const isExpense = type === "expense";
+  const categories = isExpense ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+  const hasOps = /[+−×÷]/.test(expr);
+  const cents = evaluate(expr) ?? 0;
+
+  const press = (key: string) => {
+    setExpr((prev) => {
+      const last = prev.slice(-1);
+      const current = prev.split(/[+−×÷]/).pop() ?? "";
+      if (key === "=") {
+        const r = evaluate(prev);
+        return r == null || r <= 0 ? "" : formatEntry(r);
+      }
+      if (OPS.includes(key)) {
+        if (!prev) return prev;
+        return OPS.includes(last) ? prev.slice(0, -1) + key : prev + key;
+      }
+      if (key === ",") return current.includes(",") ? prev : prev + (current ? "," : "0,");
+      const [whole, dec] = current.split(",");
+      if (dec !== undefined && dec.length >= 2) return prev;
+      if (dec === undefined && whole.length >= 7) return prev;
+      if (current === "0") return prev.slice(0, -1) + key;
+      return prev + key;
+    });
+  };
+
+  const save = (category: Category) => {
+    if (cents <= 0) return;
+    onSave({ date, type, category: category.id, cents, note: note.trim() });
+  };
+
+  const [y, m, d] = date.split("-").map(Number);
+  const dateText = longDate.format(new Date(y, m - 1, d));
+  const result = splitEuros(cents);
+
+  return (
+    <div className={`money-sheet ${closing ? "closing" : ""}`}>
+      <header className="money-sheet-header">
+        <button className="money-icon-btn" onClick={picking ? () => setPicking(false) : onClose} aria-label="Volver">
+          <IconArrowLeft size={26} stroke={1.8} />
+        </button>
+        <span className="money-sheet-title">{isExpense ? "Nuevo gasto" : "Nuevo ingreso"}</span>
+      </header>
+
+      {picking ? (
+        <div className="money-pick money-fade-in">
+          <p className="money-pick-title">
+            {isExpense ? "Gasto de" : "Ingreso de"} <strong>{result.whole}{result.decimals}</strong>
+          </p>
+          <div className="money-pick-grid">
+            {categories.map((c) => (
+              <button key={c.id} className="money-pick-item" onClick={() => save(c)}>
+                <c.icon size={48} stroke={1.25} color={c.color} />
+                <span>{c.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="money-add">
+          <button className="money-add-date" onClick={() => dateRef.current?.showPicker?.()}>
+            <IconCalendarEvent size={24} stroke={1.6} />
+            <span>{dateText.charAt(0).toUpperCase() + dateText.slice(1)}</span>
+            <input ref={dateRef} type="date" value={date} max={todayIso()} tabIndex={-1}
+              onChange={(e) => setDate(e.currentTarget.value || todayIso())} />
+          </button>
+
+          <div className={`money-add-amount ${isExpense ? "is-expense" : "is-income"}`}>
+            <div className="money-add-currency">
+              {preset ? <preset.icon size={36} stroke={1.3} /> : <IconWallet size={36} stroke={1.3} />}
+              <span>{preset ? preset.name : "EUR"}</span>
+            </div>
+            <div className="money-add-value">
+              <span className="money-add-expr"><bdi>{expr ? expr : "0"}</bdi></span>
+              {hasOps && <span className="money-add-result">= {result.whole}{result.decimals}</span>}
+            </div>
+            <button className="money-add-back" onClick={() => setExpr((p) => p.slice(0, -1))}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setExpr("");
+              }} aria-label="Borrar">
+              <IconBackspaceFilled size={34} />
+            </button>
+          </div>
+
+          <label className="money-add-note">
+            <IconPencil size={26} stroke={1.3} />
+            <input placeholder="Nota" value={note} maxLength={120} onChange={(e) => setNote(e.currentTarget.value)} />
+          </label>
+
+          <div className="money-calc">
+            {KEYS.map((k) => (
+              <button key={k} className={OPS.includes(k) || k === "=" ? "op" : ""} onClick={() => press(k)}>
+                {k}
+              </button>
+            ))}
+          </div>
+          <button className="money-calc-confirm" disabled={cents <= 0}
+            onClick={() => (preset ? save(preset) : setPicking(true))}>
+            {preset ? `Añadir a ${preset.name}` : "Elegir categoría"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 1250 céntimos -> "12,5"; 1200 -> "12"
+function formatEntry(cents: number): string {
+  const whole = Math.floor(cents / 100);
+  const dec = cents % 100;
+  if (!dec) return String(whole);
+  return `${whole},${String(dec).padStart(2, "0").replace(/0$/, "")}`;
+}
