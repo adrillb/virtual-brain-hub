@@ -8,7 +8,7 @@ import { useDisclosure } from "@mantine/hooks";
 import {
   IconCalendarEvent, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash, IconTrophy,
 } from "@tabler/icons-react";
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { LoadState } from "../components";
 import { useApi } from "../useApi";
@@ -186,44 +186,70 @@ function TodosView() {
 }
 
 function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Promise<void> }) {
+  // Primero solo el botón; al pulsarlo se despliega el formulario, empezando por el título.
+  const [opened, setOpened] = useState(false);
   const [title, setTitle] = useState("");
   const [horizon, setHorizon] = useState<Horizon>("today");
   const [chosen, setChosen] = useState<string[]>([]);
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+
+  const reset = () => {
+    setTitle("");
+    setHorizon("today");
+    setChosen([]);
+    setNote("");
+  };
+  const close = () => {
+    setOpened(false);
+    reset();
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     setBusy(true);
-    await onAdd({ title, horizon, tags: chosen });
+    await onAdd({ title, horizon, tags: chosen, note });
     setBusy(false);
-    setTitle("");
-    setChosen([]);
+    reset();
+    titleRef.current?.focus(); // listo para apuntar otro
   };
 
   return (
-    <Card withBorder padding="sm">
-      <form onSubmit={submit}>
-        <Stack gap="xs">
-          <Group gap="xs" wrap="nowrap">
-            <TextInput style={{ flex: 1 }} placeholder="Nuevo ToDo…" value={title} aria-label="Nuevo ToDo"
-              onChange={(e) => setTitle(e.currentTarget.value)} />
-            <ActionIcon type="submit" size={36} color="teal" loading={busy} aria-label="Añadir" disabled={!title.trim()}>
-              <IconPlus size={20} />
-            </ActionIcon>
-          </Group>
-          <Group gap="xs" align="flex-start" wrap="wrap">
-            <Chip.Group multiple={false} value={horizon} onChange={(v) => setHorizon(v as Horizon)}>
-              <Group gap={4}>
-                {HORIZONS.map((h) => <Chip key={h.value} value={h.value} size="xs">{h.label}</Chip>)}
+    <>
+      <Group justify="space-between">
+        <Text c="dimmed" size="sm">Cosas que tienes que hacer, con cuándo y etiquetas.</Text>
+        {!opened && (
+          <Button leftSection={<IconPlus size={16} />} color="teal" onClick={() => setOpened(true)}>Nuevo ToDo</Button>
+        )}
+      </Group>
+      <Collapse expanded={opened} onTransitionEnd={() => opened && titleRef.current?.focus()}>
+        <Card withBorder padding="md">
+          <form onSubmit={submit}>
+            <Stack gap="sm">
+              <TextInput ref={titleRef} label="Qué hay que hacer" placeholder="Llamar al banco" value={title}
+                onChange={(e) => setTitle(e.currentTarget.value)} />
+              <div>
+                <Text size="sm" fw={500} mb={6}>Cuándo</Text>
+                <Chip.Group multiple={false} value={horizon} onChange={(v) => setHorizon(v as Horizon)}>
+                  <Group gap={6}>
+                    {HORIZONS.map((h) => <Chip key={h.value} value={h.value} color="teal">{h.label}</Chip>)}
+                  </Group>
+                </Chip.Group>
+              </div>
+              <TagsInput label="Etiquetas (opcional)" placeholder="Escribe y pulsa Enter" data={tags} value={chosen}
+                onChange={setChosen} clearable acceptValueOnBlur splitChars={[","]} />
+              <Textarea label="Nota (opcional)" autosize minRows={1} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+              <Group justify="flex-end">
+                <Button variant="default" onClick={close}>Cerrar</Button>
+                <Button type="submit" color="teal" loading={busy} disabled={!title.trim()}>Añadir</Button>
               </Group>
-            </Chip.Group>
-          </Group>
-          <TagsInput size="xs" placeholder="Etiquetas (Enter para añadir)" data={tags} value={chosen} onChange={setChosen}
-            clearable acceptValueOnBlur splitChars={[",", " "]} />
-        </Stack>
-      </form>
-    </Card>
+            </Stack>
+          </form>
+        </Card>
+      </Collapse>
+    </>
   );
 }
 
