@@ -176,6 +176,14 @@ async def get_dashboard(month: str = Query("", description="YYYY-MM; vacío = me
     return await run_in_threadpool(planning.dashboard, month, months)
 
 
+@api.get("/history")
+async def get_history(month_from: str = Query("", alias="from", description="YYYY-MM; vacío = desde el primer movimiento"),
+                      month_to: str = Query("", alias="to", description="YYYY-MM; vacío = mes actual"),
+                      categories: str = Query("", description="IDs separados por comas"),
+                      group: str = Query("type", description="type | category")) -> dict:
+    return await run_in_threadpool(planning.history, month_from, month_to, categories.split(","), group)
+
+
 @api.get("/summary")
 async def get_summary(month: str = Query("", description="YYYY-MM; vacío = mes actual")) -> dict:
     return await run_in_threadpool(fin.summary, month)

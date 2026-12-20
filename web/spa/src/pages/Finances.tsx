@@ -5,6 +5,7 @@ import { useState } from "react";
 import { LoadState, StatCard } from "../components";
 import { formatEur } from "../format";
 import { useApi } from "../useApi";
+import FinanceHistory from "./FinanceHistory";
 
 interface MonthTotals {
   month: string;
@@ -186,6 +187,8 @@ function FinanceView({ data }: { data: FinanceDashboard }) {
           <Text size="xs" c="dimmed" mt={4}>Ingresos − gastos − lo apartado a ahorro o inversión.</Text>
         </Card>
       </SimpleGrid>
+
+      <FinanceHistory />
 
       <Card withBorder>
         <Text fw={600} mb="sm">Apartado por mes</Text>

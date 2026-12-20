@@ -220,3 +220,28 @@ def test_migration_from_v0(tmp_path):
     s.upsert([{"id": str(uuid.uuid4()), "date": "2026-01-03", "type": "set_aside", "category": "to_savings", "cents": 5}])
     assert s.count() == 2
     assert Store(path).count() == 2     # reabrir no vuelve a migrar
+
+
+def test_history_filters():
+    client.post("/api/transactions", json={"transactions": [
+        txn(date="2026-09-03", cents=1000),
+        txn(date="2026-10-03", cents=2000), txn(date="2026-10-04", category="horus", cents=500),
+        txn(date="2026-10-01", type="income", category="salary", cents=300000),
+        txn(date="2026-11-01", type="set_aside", category="to_investment", cents=40000),
+    ]}, headers=h())
+    r = client.get("/api/history?from=2026-10&to=2026-12", headers=h()).json()
+    assert r["months"] == ["2026-10", "2026-11", "2026-12"] and r["first_month"] == "2026-09"
+    s = {x["key"]: x["cents"] for x in r["series"]}
+    assert s == {"income": [300000, 0, 0], "expense": [2500, 0, 0], "investment": [0, 40000, 0], "savings": [0, 0, 0]}
+
+    r = client.get("/api/history?from=2026-09&to=2026-10&categories=groceries", headers=h()).json()
+    assert {x["key"]: x["cents"] for x in r["series"]}["expense"] == [1000, 2000]
+
+    r = client.get("/api/history?from=2026-09&to=2026-10&group=category&categories=groceries,horus", headers=h()).json()
+    assert [(x["key"], x["name"], x["cents"], x["total"]) for x in r["series"]] == [
+        ("groceries", "Supermercado", [1000, 2000], 3000), ("horus", "Horus", [0, 500], 500)]
+
+    assert client.get("/api/history?group=category", headers=h()).status_code == 422
+    assert client.get("/api/history?categories=nada", headers=h()).status_code == 422
+    assert client.get("/api/history?from=2026-13", headers=h()).status_code == 422
+    assert client.get("/api/history", headers=h(OTHER)).status_code == 403

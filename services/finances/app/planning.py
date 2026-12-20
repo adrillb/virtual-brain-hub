@@ -197,3 +197,59 @@ def dashboard(month: str = "", months: int = 12) -> dict:
                   for d in get_debts()],
         "categories": [{"id": c, "name": n} for c, n, _ in categories.EXPENSE],
     }
+
+
+# --- Histórico con filtros ---------------------------------------------------------------------
+
+TYPE_SERIES = ("income", "expense", "investment", "savings")
+
+
+def history(month_from: str = "", month_to: str = "", categories_filter: list[str] | None = None,
+            group: str = "type") -> dict:
+    """Totales por mes entre dos meses (incluidos).
+
+    group = "type": una serie por tipo (ingresos, gastos, inversión, ahorro); si hay categorías,
+    solo cuentan los movimientos de esas categorías. group = "category": una serie por categoría.
+    """
+    if group not in ("type", "category"):
+        raise ServiceError("invalid_arguments", "group debe ser type o category", 422)
+    cats = [c for c in (categories_filter or []) if c]
+    unknown = [c for c in cats if c not in categories.KINDS]
+    if unknown:
+        raise ServiceError("invalid_arguments", f"Categorías desconocidas: {', '.join(unknown)}", 422)
+    if group == "category" and not cats:
+        raise ServiceError("invalid_arguments", "Elige al menos una categoría", 422)
+
+    oldest = store.list(limit=None)
+    first_month = min((t["date"][:7] for t in oldest), default=fin.today().strftime("%Y-%m"))
+    month_to = fin.check_month(month_to or fin.today().strftime("%Y-%m"))
+    month_from = fin.check_month(month_from or first_month)
+    if month_from > month_to:
+        month_from, month_to = month_to, month_from
+    months = []
+    m = month_from
+    while m <= month_to and len(months) < 240:
+        months.append(m)
+        m = fin.shift_month(m, 1)
+
+    keys = cats if group == "category" else list(TYPE_SERIES)
+    index = {m: i for i, m in enumerate(months)}
+    series = {k: [0] * len(months) for k in keys}
+    _, _, last_day = fin.month_range(month_to)
+    for t in store.list(f"{month_from}-01", last_day):
+        i = index.get(t["date"][:7])
+        if i is None or (cats and t["category"] not in cats):
+            continue
+        if group == "category":
+            series[t["category"]][i] += t["cents"]
+        else:
+            key = {"to_investment": "investment", "to_savings": "savings"}.get(t["category"], t["type"])
+            series[key][i] += t["cents"]
+
+    return {
+        "months": months,
+        "first_month": first_month,
+        "group": group,
+        "series": [{"key": k, "name": categories.NAMES.get(k, k), "type": categories.KINDS.get(k, k),
+                    "cents": v, "total": sum(v)} for k, v in series.items()],
+    }
