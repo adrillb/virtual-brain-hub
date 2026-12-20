@@ -28,5 +28,59 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Apuntar gasto",
+      "short_name": "Gastos",
+      "description": "Apuntar gastos e ingresos",
+      "url": "/dinero",
+      "icons": [
+        {
+          "src": "/shortcuts/shortcut-gastos.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Finanzas",
+      "short_name": "Finanzas",
+      "description": "Dashboard de finanzas",
+      "url": "/finanzas",
+      "icons": [
+        {
+          "src": "/shortcuts/shortcut-finanzas.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "ToDos",
+      "short_name": "ToDos",
+      "description": "ToDos y Objetivos",
+      "url": "/todos",
+      "icons": [
+        {
+          "src": "/shortcuts/shortcut-todos.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Tareas",
+      "short_name": "Tareas",
+      "description": "Tareas de MeisterTask",
+      "url": "/tareas",
+      "icons": [
+        {
+          "src": "/shortcuts/shortcut-tareas.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }
