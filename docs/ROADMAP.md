@@ -115,17 +115,24 @@ Reglas:
 - Nuevo: snapshot diario de tareas abiertas/completadas en SQLite para gráficas de productividad.
 - Endpoints de dashboard: tareas de hoy, vencidas, completadas por semana.
 
-### finances-svc
-- Trae `data_loader.py`, `insights.py`, `monefy_sync.py` y `cloud_connector.py`.
-- **Fuente de datos: pendiente** (ver §9). Mientras tanto se sigue el sistema actual tal cual.
-- Endpoints de dashboard equivalentes al `dashboard.html` actual.
-- Tools de solo lectura al principio ("¿cuánto he gastado en X este mes?").
+### finances-svc (construido el 2026-12-20)
+- **Decisión:** la base de datos del servicio es la fuente de verdad. Los movimientos se apuntan en la app
+  propia (`/dinero`, PWA estilo Monefy) o por Telegram; Monefy y el Google Sheet se abandonan poco a poco.
+- SQLite con los movimientos (ID UUID generado por la app, borrado lógico). Sin pandas.
+- API: `GET/POST /api/transactions`, `POST /api/transactions/delete`, `POST /api/import/monefy`
+  (reimportable, no duplica), `GET /api/summary?month=`, `GET /api/categories`.
+- Tools del bot: `get_month_summary`, `list_transactions`, `add_transaction` (escritura).
+- Personal: solo los IDs de `FINANCES_USER_IDS` ven las tools y la API.
+- La app guarda una copia y una cola de cambios en el móvil: funciona sin conexión y envía al volver.
+- Pendiente: dashboard de finanzas en la web; revisar qué partes de `personal-finances-insights`
+  (informes, presupuesto) merece la pena traer.
 
 ### web-svc + SPA (decidido y construido el 2026-12-19)
 - Login con una contraseña (hash en `.env`), sesión en cookie firmada `HttpOnly` que dura **30 días**.
 - Proxy `/api/<svc>/*` → servicio, añadiendo el token interno y el ID de Telegram del admin
   (la web consulta como admin). La SPA nunca ve el token.
 - **Solo lectura** en la v1: como mucho botones seguros, como "enviar el resumen ahora".
+  Excepción: la app de gastos escribe movimientos en `finances-svc` (lista cerrada en `ALLOWED_POSTS`).
 - SPA con **React + Vite + Mantine** y tres pantallas:
   - **Estado del sistema:** `/health` de cada servicio (vivo y memoria), temperatura y RAM de la Pi.
   - **Tareas:** de hoy, de la semana y atrasadas, recuento por proyecto y vista previa del resumen diario.
@@ -168,5 +175,5 @@ Reglas:
 | **1. tasks-svc + bot nuevo** ✅ | Portar MeisterTask y permisos a `tasks-svc`; bot genérico que descubre tools; `/notify`; resumen diario | El bot nuevo (token de pruebas) hace todo lo que hace el actual |
 | **2. Sustitución** 🟡 (en producción desde el 2026-12-19; archivar el viejo el 26) | Cambiar el token de producción al bot nuevo (`scripts/switch-bot.sh`), parar virtual-brain y archivarlo | Una semana sin incidencias |
 | **3. Web** ✅ (2026-12-19) | `web-svc` con contraseña y proxy; SPA con inicio (salud de servicios) y dashboard de tareas | Acceso desde el móvil por Tailscale |
-| **4. finances-svc** | Tras decidir la fuente de datos: portar la lógica, dashboard en la SPA, tools de lectura en el bot | Dashboard de finanzas en la web y preguntas por Telegram |
+| **4. finances-svc** 🟡 | Servicio, app de gastos sincronizada y tools del bot hechos (2026-12-20). Falta el dashboard de finanzas en la web | Dashboard de finanzas en la web y preguntas por Telegram |
 | **5+** | Escritura de gastos por Telegram, alertas, informe semanal, nuevos módulos (sistema, hábitos…) | — |

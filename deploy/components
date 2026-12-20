@@ -2,5 +2,6 @@
 # deploy.sh crea su venv si cambia requirements.txt y reinicia la unit si cambia la carpeta.
 services/hello vbh-svc@hello
 services/tasks vbh-svc@tasks
+services/finances vbh-svc@finances
 bot vbh-bot
 web/gateway vbh-web

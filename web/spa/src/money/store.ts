@@ -1,8 +1,10 @@
-// Prototipo: los movimientos se guardan solo en este dispositivo (localStorage).
-// En la versión real irán a finances-svc en la Pi.
+// Movimientos: la fuente de verdad es finances-svc en la Pi (a través de web-svc).
+// El móvil guarda una copia y una cola de cambios para funcionar sin conexión:
+// cada cambio se aplica al momento en pantalla y se envía en cuanto hay red.
+// Los IDs (UUID) los genera la app, así que reenviar un cambio no lo duplica.
 
-import { useCallback, useEffect, useState } from "react";
-import { categoryFromMonefy } from "./categories";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError } from "../api";
 
 export interface Txn {
   id: string;
@@ -13,99 +15,173 @@ export interface Txn {
   note: string;
 }
 
-const KEY = "vbh-money-v1";
+type Op = { op: "upsert"; txn: Txn } | { op: "delete"; id: string };
 
-function load(): Txn[] {
+const CACHE_KEY = "vbh-money-v1"; // copia de lo último recibido del servidor (y antes, del prototipo)
+const QUEUE_KEY = "vbh-money-queue";
+const MIGRATED_KEY = "vbh-money-migrated";
+
+function read<T>(key: string, fallback: T): T {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return JSON.parse(localStorage.getItem(key) ?? "") as T;
   } catch {
-    return [];
+    return fallback;
   }
 }
+const write = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
 
-function save(txns: Txn[]) {
-  localStorage.setItem(KEY, JSON.stringify(txns));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// crypto.randomUUID solo existe con HTTPS; por la IP de casa (http) se usa getRandomValues.
+export function newId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+// Los movimientos del prototipo (solo en el móvil) se suben una vez a la Pi.
+function migratePrototype() {
+  if (localStorage.getItem(MIGRATED_KEY)) return;
+  const old = read<Txn[]>(CACHE_KEY, []);
+  if (old.length) {
+    const queue = read<Op[]>(QUEUE_KEY, []);
+    for (const t of old) queue.push({ op: "upsert", txn: { ...t, id: UUID_RE.test(t.id) ? t.id : newId() } });
+    write(QUEUE_KEY, queue);
+  }
+  localStorage.setItem(MIGRATED_KEY, "1");
+}
 
-export function useTxns() {
-  const [txns, setTxns] = useState<Txn[]>(load);
+function applyQueue(base: Txn[], queue: Op[]): Txn[] {
+  const byId = new Map(base.map((t) => [t.id, t]));
+  for (const q of queue) {
+    if (q.op === "upsert") byId.set(q.txn.id, q.txn);
+    else byId.delete(q.id);
+  }
+  return [...byId.values()];
+}
+
+export type SyncState = "ok" | "syncing" | "offline" | "error";
+
+const BATCH = 500;
+
+export function useTxns(onError?: (msg: string) => void) {
+  const [txns, setTxns] = useState<Txn[]>(() => {
+    migratePrototype();
+    return applyQueue(read<Txn[]>(CACHE_KEY, []), read<Op[]>(QUEUE_KEY, []));
+  });
+  const [pending, setPending] = useState(() => read<Op[]>(QUEUE_KEY, []).length);
+  const [sync, setSync] = useState<SyncState>("syncing");
+  const running = useRef<Promise<void> | null>(null);
+  const again = useRef(false);
+  const errorRef = useRef(onError);
+  errorRef.current = onError;
+
+  const refreshView = useCallback(() => {
+    const queue = read<Op[]>(QUEUE_KEY, []);
+    setPending(queue.length);
+    setTxns(applyQueue(read<Txn[]>(CACHE_KEY, []), queue));
+  }, []);
+
+  // Envía la cola en orden y luego descarga todo. Si ya hay una sincronización en marcha,
+  // se repite al acabar para recoger los cambios hechos mientras tanto.
+  const syncNow = useCallback((): Promise<void> => {
+    if (running.current) {
+      again.current = true;
+      return running.current;
+    }
+    const run = async () => {
+      setSync("syncing");
+      try {
+        for (;;) {
+          const queue = read<Op[]>(QUEUE_KEY, []);
+          if (!queue.length) break;
+          // Tramo de operaciones del mismo tipo, para mantener el orden.
+          const kind = queue[0].op;
+          let n = 0;
+          while (n < queue.length && n < BATCH && queue[n].op === kind) n++;
+          const chunk = queue.slice(0, n);
+          try {
+            if (kind === "upsert")
+              await api.post("/api/finances/transactions", { transactions: chunk.map((q) => (q as { txn: Txn }).txn) });
+            else await api.post("/api/finances/transactions/delete", { ids: chunk.map((q) => (q as { id: string }).id) });
+          } catch (e) {
+            // Un cambio que el servidor rechaza (datos no válidos) se descarta para no atascar la cola.
+            if (!(e instanceof ApiError) || e.status === 401 || e.status >= 500 || e.status === 405) throw e;
+            errorRef.current?.(`No se pudo guardar un cambio: ${e.message}`);
+          }
+          write(QUEUE_KEY, read<Op[]>(QUEUE_KEY, []).slice(n));
+        }
+        const data = await api.get<{ transactions: Txn[] }>("/api/finances/transactions");
+        write(
+          CACHE_KEY,
+          data.transactions.map(({ id, date, type, category, cents, note }) => ({ id, date, type, category, cents, note })),
+        );
+        refreshView();
+        setSync("ok");
+      } catch (e) {
+        refreshView();
+        setSync(e instanceof ApiError && e.status !== 502 ? "error" : "offline");
+      }
+    };
+    running.current = (async () => {
+      do {
+        again.current = false;
+        await run();
+      } while (again.current);
+      running.current = null;
+    })();
+    return running.current;
+  }, [refreshView]);
 
   useEffect(() => {
+    syncNow();
+    const onVisible = () => document.visibilityState === "visible" && syncNow();
+    const onOnline = () => syncNow();
     // Otra pestaña o la app instalada pueden cambiar los datos.
-    const onStorage = (e: StorageEvent) => e.key === KEY && setTxns(load());
+    const onStorage = (e: StorageEvent) => (e.key === CACHE_KEY || e.key === QUEUE_KEY) && refreshView();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+    const timer = window.setInterval(() => read<Op[]>(QUEUE_KEY, []).length && syncNow(), 30_000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("storage", onStorage);
+      window.clearInterval(timer);
+    };
+  }, [syncNow, refreshView]);
 
-  const update = useCallback((fn: (prev: Txn[]) => Txn[]) => {
-    setTxns((prev) => {
-      const next = fn(prev);
-      save(next);
-      return next;
-    });
-  }, []);
+  const enqueue = useCallback(
+    (op: Op) => {
+      write(QUEUE_KEY, [...read<Op[]>(QUEUE_KEY, []), op]);
+      refreshView();
+      syncNow();
+    },
+    [refreshView, syncNow],
+  );
+
+  // Importa en la Pi (sin duplicar lo que ya esté) y descarga el resultado.
+  const importMonefy = useCallback(
+    async (csv: string) => {
+      const r = await api.post<{ read: number; imported: number; skipped: number }>("/api/finances/import/monefy", { csv });
+      await syncNow();
+      return r;
+    },
+    [syncNow],
+  );
 
   return {
     txns,
-    add: (t: Omit<Txn, "id">) => update((prev) => [...prev, { ...t, id: newId() }]),
-    remove: (id: string) => update((prev) => prev.filter((t) => t.id !== id)),
-    replaceAll: (next: Txn[]) => update(() => next),
+    pending,
+    sync,
+    syncNow,
+    importMonefy,
+    add: (t: Omit<Txn, "id">) => enqueue({ op: "upsert", txn: { ...t, id: newId() } }),
+    remove: (id: string) => enqueue({ op: "delete", id }),
   };
-}
-
-// --- Importar el CSV exportado de Monefy -------------------------------------------------------
-
-function parseCsvLine(line: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') {
-        cur += '"';
-        i++;
-      } else if (ch === '"') quoted = false;
-      else cur += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
-      out.push(cur);
-      cur = "";
-    } else cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-
-// Monefy: date,account,category,amount,currency,converted amount,currency,description
-// Fechas dd/mm/yyyy; importes con punto decimal y negativos para gastos.
-// Los importes se toman tal cual como euros (el prototipo no convierte divisas).
-export function parseMonefyCsv(text: string): Txn[] {
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
-  const header = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
-  const col = (name: string) => header.indexOf(name);
-  const [iDate, iCat, iAmount, iDesc] = [col("date"), col("category"), col("amount"), col("description")];
-  if (iDate < 0 || iCat < 0 || iAmount < 0) throw new Error("No parece un CSV de Monefy (faltan date, category o amount)");
-
-  const txns: Txn[] = [];
-  for (const line of lines.slice(1)) {
-    const cells = parseCsvLine(line);
-    const m = cells[iDate]?.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-    const amount = Number(cells[iAmount]?.replace(/[^\d.-]/g, ""));
-    if (!m || !Number.isFinite(amount) || amount === 0) continue;
-    const isIncome = amount > 0;
-    txns.push({
-      id: newId(),
-      date: `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`,
-      type: isIncome ? "income" : "expense",
-      category: categoryFromMonefy(cells[iCat] ?? "", isIncome).id,
-      cents: Math.round(Math.abs(amount) * 100),
-      note: iDesc >= 0 ? (cells[iDesc] ?? "").trim() : "",
-    });
-  }
-  return txns;
 }
 
 // --- Utilidades ---------------------------------------------------------------------------------

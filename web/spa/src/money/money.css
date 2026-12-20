@@ -81,6 +81,10 @@
   font-size: 14px;
   opacity: 0.9;
 }
+.money-title span.is-warn {
+  color: #fff3c4;
+  font-weight: 600;
+}
 
 .money-menu-backdrop {
   position: fixed;

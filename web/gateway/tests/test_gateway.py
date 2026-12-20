@@ -17,7 +17,7 @@ os.environ.update({
     "WEB_PASSWORD_HASH": hash_password("correcta-123"),
     "WEB_SESSION_SECRET": "secreto",
     "WEB_USER_ID": "42",
-    "SERVICES": "tasks=http://tasks.test,bot=http://bot.test",
+    "SERVICES": "tasks=http://tasks.test,finances=http://finances.test,bot=http://bot.test",
     "WEB_SPA_DIR": str(_spa),
     "WEB_LOGIN_MAX_FAILURES": "3",
 })
@@ -110,6 +110,9 @@ def test_proxy_is_read_only(client):
     headers = {"X-Requested-With": "vbh"}
     assert client.post("/api/tasks/dashboard", headers=headers).status_code == 405
     assert client.post("/api/tasks/daily-summary/send", headers=headers).status_code == 200
+    # La app de gastos sí puede escribir movimientos, pero nada más de finanzas.
+    assert client.post("/api/finances/transactions", headers=headers, json={}).status_code == 200
+    assert client.post("/api/finances/summary", headers=headers).status_code == 405
     # Sin la cabecera anti-CSRF, ni siquiera el POST permitido pasa.
     assert client.post("/api/tasks/daily-summary/send").status_code == 403
     assert client.get("/api/otro/x").status_code == 404
@@ -119,7 +122,7 @@ def test_system_reports_services(client):
     login(client)
     data = client.get("/api/system").json()
     names = [s["name"] for s in data["services"]]
-    assert names == ["web", "tasks", "bot"]
+    assert names == ["web", "tasks", "finances", "bot"]
     assert all(s["ok"] for s in data["services"])
     assert "memory_mb" in data["pi"]
 

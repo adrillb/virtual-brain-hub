@@ -3,7 +3,7 @@
 - /auth/*: login con contraseña, logout y estado de la sesión.
 - /api/system: estado de la Pi y /health de cada servicio.
 - /api/<servicio>/<ruta>: reenvía al /api/<ruta> del servicio con el token interno y el usuario de la
-  web. Solo GET, salvo los POST de config.ALLOWED_POSTS (la web es de solo lectura).
+  web. Solo GET, salvo los POST de config.ALLOWED_POSTS (solo lectura, salvo la app de gastos).
 - Todo lo demás: la SPA compilada (index.html para las rutas del cliente).
 
 A diferencia de los servicios, esta app sí escucha fuera de localhost; por eso no usa create_service

@@ -1,4 +1,4 @@
-import { IconCalendarEvent, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconTag, IconTrash } from "@tabler/icons-react";
+import { IconCalendarEvent, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconRefresh, IconTag } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AddSheet from "./AddSheet";
@@ -7,7 +7,7 @@ import Donut from "./Donut";
 import "./money.css";
 import Money from "./MoneyText";
 import TxnList, { type ListMode } from "./TxnList";
-import { monthKey, monthLabel, parseMonefyCsv, shiftMonth, todayIso, type Txn, useTxns } from "./store";
+import { monthKey, monthLabel, shiftMonth, todayIso, type Txn, useTxns } from "./store";
 
 // Posición (fila, columna) de cada categoría en la rejilla de 4x5; el anillo ocupa el centro.
 const SLOTS: [number, number][] = [
@@ -42,7 +42,7 @@ function useExit<T>(value: T | null): [T | null, boolean] {
 
 export default function MoneyApp() {
   const navigate = useNavigate();
-  const { txns, add, remove, replaceAll } = useTxns();
+  const { txns, add, remove, pending, sync, syncNow, importMonefy } = useTxns((msg) => flash(msg));
   const [month, setMonth] = useState(monthKey(todayIso()));
   const [direction, setDirection] = useState<"next" | "prev" | null>(null);
   const [adding, setAdding] = useState<{ type: Txn["type"]; preset?: Category } | null>(null);
@@ -104,19 +104,22 @@ export default function MoneyApp() {
     setTimeout(() => setToast(null), 2200);
   };
 
+  // El CSV se importa en la Pi, que se salta lo que ya tenga: se puede reimportar sin duplicar.
   const importCsv = async (file: File) => {
     try {
-      const imported = parseMonefyCsv(await file.text());
-      if (!imported.length) throw new Error("El CSV no tiene movimientos válidos");
-      if (txns.length && !confirm(`Se sustituirán los ${txns.length} movimientos guardados por ${imported.length} del CSV. ¿Continuar?`)) return;
-      replaceAll(imported);
-      setDirection(null);
-      setMonth(monthKey(imported.map((t) => t.date).sort().at(-1)!));
-      flash(`${imported.length} movimientos importados`);
+      const r = await importMonefy(await file.text());
+      flash(r.imported ? `${r.imported} movimientos importados` : "No había movimientos nuevos");
+      if (r.skipped) setTimeout(() => flash(`${r.skipped} ya estaban guardados`), 2300);
     } catch (e) {
-      alert(e instanceof Error ? e.message : String(e));
+      alert(`No se pudo importar: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
+
+  const status =
+    sync === "offline" ? (pending ? `Sin conexión · ${pending} sin enviar` : "Sin conexión")
+    : sync === "error" ? "Error al sincronizar"
+    : pending ? `${pending} sin enviar`
+    : "Todas las cuentas";
 
   return (
     <div className="money-app"
@@ -142,7 +145,7 @@ export default function MoneyApp() {
         </button>
         <div className="money-title">
           <strong>Mis finanzas</strong>
-          <span>Todas las cuentas</span>
+          <span className={status === "Todas las cuentas" ? "" : "is-warn"}>{status}</span>
         </div>
         <button className="money-icon-btn" onClick={() => setMenu((v) => !v)} aria-label="Más opciones">
           <IconDotsVertical size={26} stroke={1.6} />
@@ -154,10 +157,8 @@ export default function MoneyApp() {
               <button onClick={() => fileRef.current?.click()}>
                 <IconFileImport size={18} /> Importar CSV de Monefy
               </button>
-              <button onClick={() => {
-                if (confirm("¿Borrar todos los movimientos guardados en este dispositivo?")) replaceAll([]);
-              }}>
-                <IconTrash size={18} /> Borrar todo
+              <button onClick={() => syncNow()}>
+                <IconRefresh size={18} /> Sincronizar ahora
               </button>
             </div>
           </>
