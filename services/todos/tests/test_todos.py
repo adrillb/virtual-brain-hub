@@ -1,0 +1,138 @@
+from datetime import date, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import logic as lg
+from app.main import app
+
+OWNER, OTHER = "1", "2"
+client = TestClient(app)
+
+
+def h(user=OWNER):
+    return {"X-Internal-Token": "test-token", "X-User-Id": user}
+
+
+@pytest.fixture(autouse=True)
+def clean_db():
+    c = lg.store._conn
+    for table in ("todo_tags", "tags", "todos", "milestones", "goals"):
+        c.execute(f"DELETE FROM {table}")
+    c.commit()
+
+
+def post(path, body, user=OWNER):
+    return client.post(f"/api/{path}", json=body, headers=h(user))
+
+
+def call(tool, args):
+    return client.post(f"/tools/{tool}", json=args, headers=h())
+
+
+def test_only_owner():
+    assert client.get("/api/todos").status_code == 401
+    assert client.get("/api/todos", headers=h(OTHER)).status_code == 403
+    assert client.get("/tools", headers=h(OTHER)).json()["tools"] == []
+    assert len(client.get("/tools", headers=h()).json()["tools"]) == 5
+
+
+def test_due_dates():
+    wed = date(2026, 12, 16)
+    assert lg.due_for("today", wed) == "2026-12-16"
+    assert lg.due_for("next_3_days", wed) == "2026-12-19"
+    assert lg.due_for("week", wed) == "2026-12-20"            # domingo
+    assert lg.due_for("week", date(2026, 12, 20)) == "2026-12-20"  # en domingo, ese mismo día
+    assert lg.due_for("month", wed) == "2026-12-31"
+    assert lg.due_for("month", date(2027, 2, 3)) == "2027-02-28"
+    assert lg.due_for("long_term", wed) is None
+
+
+def test_create_tags_and_list():
+    r = post("todos", {"title": "  Comprar   pilas ", "horizon": "hoy", "tags": ["Casa", "#compras", "casa"]})
+    assert r.status_code == 200, r.text
+    t = r.json()["todo"]
+    assert t["title"] == "Comprar pilas" and t["horizon"] == "today"
+    assert t["due_date"] == lg.today().isoformat() and t["days_left"] == 0 and not t["overdue"]
+    assert t["tags"] == ["Casa", "compras"]
+    post("todos", {"title": "Renovar DNI", "horizon": "long_term", "tags": ["casa"]})
+    data = client.get("/api/todos", headers=h()).json()
+    assert [x["title"] for x in data["todos"]] == ["Comprar pilas", "Renovar DNI"]  # sin fecha al final
+    assert data["tags"] == [{"name": "Casa", "open": 2}, {"name": "compras", "open": 1}]
+    assert post("todos", {"title": "", "horizon": "today"}).status_code == 422
+    assert post("todos", {"title": "x", "horizon": "nunca"}).status_code == 422
+    assert post("todos", {"title": "x"}).status_code == 422
+
+
+def test_update_done_and_delete():
+    tid = post("todos", {"title": "Llamar al banco", "horizon": "week", "tags": ["papeleo"]}).json()["todo"]["id"]
+    t = post("todos", {"id": tid, "horizon": "month", "note": "antes del viernes"}).json()["todo"]
+    assert t["due_date"] == lg.due_for("month") and t["tags"] == ["papeleo"] and t["note"] == "antes del viernes"
+    assert post("todos", {"id": tid, "tags": []}).json()["todo"]["tags"] == []
+    assert post("todos/done", {"id": tid}).json()["todo"]["done_at"]
+    assert client.get("/api/todos?done_days=0", headers=h()).json()["todos"] == []
+    assert len(client.get("/api/todos", headers=h()).json()["todos"]) == 1  # hecho hoy: sale con done_days=7
+    assert post("todos/done", {"id": tid, "done": False}).json()["todo"]["done_at"] is None
+    assert post("todos/delete", {"id": tid}).status_code == 200
+    assert client.get("/api/todos", headers=h()).json()["todos"] == []
+    assert post("todos/done", {"id": tid}).status_code == 404
+
+
+def test_overdue_and_digest():
+    today = lg.today()
+    ids = {name: post("todos", {"title": name, "horizon": hz}).json()["todo"]["id"]
+           for name, hz in [("A hoy", "today"), ("B tres", "next_3_days"), ("C mes", "month"), ("D largo", "long_term")]}
+    # Simula un ToDo de ayer que no se hizo.
+    old = (today - timedelta(days=2)).isoformat()
+    lg.store._conn.execute("UPDATE todos SET due_date = ? WHERE id = ?", (old, ids["C mes"]))
+    lg.store._conn.commit()
+    d = client.get("/api/digest", headers=h()).json()
+    assert [t["title"] for t in d["overdue"]] == ["C mes"]
+    assert [t["title"] for t in d["today"]] == ["A hoy"]
+    assert [t["title"] for t in d["soon"]] == ["B tres"]
+    assert "Atrasados" in d["text"] and "D largo" not in d["text"]
+    post("todos/done", {"id": ids["A hoy"]})
+    post("todos/done", {"id": ids["B tres"]})
+    post("todos/done", {"id": ids["C mes"]})
+    assert client.get("/api/digest", headers=h()).json()["text"] == ""
+
+
+def test_goals_progress_and_milestones():
+    g = post("goals", {"title": "Media maratón"}).json()["goal"]
+    assert g["progress_value"] is None and g["milestones"] == [] and g["target_date"] is None
+    g = post("goals", {"id": g["id"], "target_date": "2027-04-01",
+                       "milestones": [{"title": "10 km"}, {"title": "15 km"}, {"title": "21 km"}, {"title": "Inscripción"}]}).json()["goal"]
+    assert g["progress_value"] == 0 and g["target_date"] == "2027-04-01"
+    ms = g["milestones"]
+    ms[0]["done"] = True
+    g = post("goals", {"id": g["id"], "milestones": ms}).json()["goal"]
+    assert g["progress_value"] == 25 and g["milestones"][0]["id"] == ms[0]["id"]
+    g = post("goals", {"id": g["id"], "progress": 60}).json()["goal"]
+    assert g["progress_value"] == 60                      # el manual manda
+    g = post("goals", {"id": g["id"], "progress": None, "target_date": None}).json()["goal"]
+    assert g["progress_value"] == 25 and g["target_date"] is None
+    assert post("goals/done", {"id": g["id"]}).json()["goal"]["progress_value"] == 100
+    assert post("goals", {"id": g["id"], "progress": 150}).status_code == 422
+    assert post("goals", {"note": "sin título"}).status_code == 422
+    post("goals/delete", {"id": g["id"]})
+    assert client.get("/api/goals", headers=h()).json()["goals"] == []
+
+
+def test_tools():
+    r = call("add_todo", {"title": "Pedir cita médico", "horizon": "next_3_days", "tags": ["salud"]})
+    assert r.status_code == 200, r.text
+    tid = r.json()["result"]["id"]
+    out = call("list_todos", {"tag": "#Salud"}).json()["result"]
+    assert [t["id"] for t in out["todos"]] == [tid] and out["todos"][0]["when"] == "Próximos 3 días"
+    assert call("list_todos", {"horizon": "today"}).json()["result"]["todos"] == []
+    assert "salud" in client.get("/prompt-context", headers=h()).json()["text"]
+    assert call("update_todo", {"todo_id": tid, "done": True}).json()["result"]["done"] is True
+    assert call("update_todo", {"todo_id": tid, "delete": True}).json()["result"] == {"deleted": tid}
+
+    g = call("save_goal", {"title": "Aprender a hacer pan", "add_milestones": ["Masa madre", "Primer pan"]}).json()["result"]
+    assert g["progress"] == 0 and len(g["milestones"]) == 2
+    g = call("save_goal", {"goal_id": g["id"], "complete_milestones": [g["milestones"][0]["id"]],
+                           "add_milestones": ["Pan de centeno"]}).json()["result"]
+    assert g["progress"] == 33 and [m["title"] for m in g["milestones"]][-1] == "Pan de centeno"
+    assert call("list_goals", {}).json()["result"]["goals"][0]["id"] == g["id"]
+    assert client.get("/prompt-context", headers=h(OTHER)).json()["text"] == ""

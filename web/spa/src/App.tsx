@@ -1,6 +1,6 @@
 import { ActionIcon, AppShell, Burger, Center, Drawer, Group, Loader, NavLink, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconBrain, IconChecklist, IconCoin, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
+import { IconBrain, IconChecklist, IconCoin, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError, setUnauthorizedHandler } from "./api";
@@ -11,6 +11,7 @@ import TasksPage from "./pages/Tasks";
 // Las gráficas (recharts) solo se descargan al abrir la pantalla del bot.
 const BotPage = lazy(() => import("./pages/Bot"));
 const FinancesPage = lazy(() => import("./pages/Finances"));
+const TodosPage = lazy(() => import("./pages/Todos"));
 // Prototipo de la app de gastos: pantalla completa, sin la cabecera del panel.
 const MoneyApp = lazy(() => import("./money/MoneyApp"));
 
@@ -20,6 +21,7 @@ const AUTH_FLAG = "vbh-authed";
 const PAGES = [
   { path: "/finanzas", label: "Finanzas", icon: IconWallet },
   { path: "/tareas", label: "Tareas", icon: IconChecklist },
+  { path: "/todos", label: "ToDos", icon: IconListCheck },
   { path: "/bot", label: "Bot", icon: IconMessageChatbot },
   { path: "/sistema", label: "Sistema", icon: IconServer },
 ];
@@ -145,6 +147,14 @@ export default function App() {
         <Routes>
           <Route path="/sistema" element={<SystemPage />} />
           <Route path="/tareas" element={<TasksPage />} />
+          <Route
+            path="/todos"
+            element={
+              <Suspense fallback={<Center p="xl"><Loader /></Center>}>
+                <TodosPage />
+              </Suspense>
+            }
+          />
           <Route
             path="/bot"
             element={

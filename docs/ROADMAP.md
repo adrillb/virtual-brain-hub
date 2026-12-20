@@ -149,7 +149,7 @@ y cómo crece el patrimonio. Se revisa más o menos una vez por semana.
   El dashboard de la web los muestra.
 - Higiene cuenta como cualquier categoría (en el Sheet se perdía).
 
-### todos-svc (analizado el 2026-12-20, sin construir)
+### todos-svc ✅ (construido el 2026-12-20)
 Servicio nuevo, personal (solo Adri). Dos cosas:
 
 - **ToDos:** una sola lista de cosas que hay que hacer. Título, nota opcional, etiquetas (0-N,
@@ -162,6 +162,9 @@ Servicio nuevo, personal (solo Adri). Dos cosas:
 - Se apuntan y marcan desde la **web** (sección nueva en el menú) y por **Telegram** (tools del bot).
 - El **resumen diario de las 06:30** incluye los ToDos atrasados, los de hoy y los de los próximos 3 días.
 - La bucket list de finanzas sigue aparte.
+- Hecho: servicio en el puerto 8103 (`TODOS_USER_IDS`), sección ToDos en el menú de la web, tools
+  `list_todos`, `add_todo`, `update_todo`, `list_goals` y `save_goal`, y `/api/digest`, que tasks-svc
+  añade al resumen diario si tiene `TODOS_URL`. Si todos-svc falla, el resumen sale sin ToDos.
 
 **Permisos de la plataforma (decisión del 2026-12-20):** Mery solo debe poder ver y modificar la lista
 de la compra; nada más (ni finanzas ni ToDos).

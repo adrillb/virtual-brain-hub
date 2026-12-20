@@ -35,6 +35,7 @@ usuario) y `prompt_context(user_id)`.
 | `hello` | 8190 | plantilla |
 | `tasks` | 8101 | MeisterTask: 27 tools, permisos por proyecto/sección (`users.json`), resumen diario, `/api/daily-summary`, `/api/dashboard` |
 | `finances` | 8102 | Gastos, ingresos y apartados (SQLite), presupuestos y fijos con historial, deudas, bucket list. API para la app `/dinero` y `/api/dashboard` para la web, importador de CSV de Monefy, 3 tools. Solo para `FINANCES_USER_IDS` |
+| `todos` | 8103 | ToDos con etiqueta temporal (hoy, 3 días, semana, mes, largo plazo) y etiquetas, y Objetivos con fecha, hitos y progreso opcionales. Sección ToDos de la web, 5 tools y bloque en el resumen diario. Solo para `TODOS_USER_IDS` |
 | `bot` | 8100 | Telegram (texto y voz) + OpenAI. Descubre tools y contexto de los servicios de `SERVICES` en cada mensaje. `POST /notify`, `/api/interactions`, `/api/activity` (uso y coste estimado) |
 | `web` | 80 | La web: contraseña, sesión de 30 días, proxy de solo lectura a `/api/<servicio>/…`, `/api/system` y la SPA. Único componente que escucha fuera de localhost |
 

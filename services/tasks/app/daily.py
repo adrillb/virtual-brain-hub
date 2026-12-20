@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from svc_common import INTERNAL_TOKEN_HEADER
+from svc_common import INTERNAL_TOKEN_HEADER, USER_ID_HEADER
 
 from . import config
 from . import meistertask as mt
@@ -20,8 +20,28 @@ from .permissions import UserConfig, users
 logger = logging.getLogger(__name__)
 
 
+def todos_block(user_id: str) -> str:
+    """Bloque de ToDos de todos-svc ("" si no hay, si no tiene acceso o si el servicio no responde)."""
+    if not config.TODOS_URL:
+        return ""
+    try:
+        resp = requests.get(
+            f"{config.TODOS_URL}/api/digest",
+            headers={INTERNAL_TOKEN_HEADER: config.INTERNAL_TOKEN, USER_ID_HEADER: user_id},
+            timeout=10,
+        )
+        if resp.status_code == 403:
+            return ""
+        resp.raise_for_status()
+        return resp.json().get("text", "")
+    except Exception:
+        # Sin ToDos el resumen de tareas debe salir igual.
+        logger.exception("[Resumen diario] no se pudieron leer los ToDos de %s", user_id)
+        return ""
+
+
 def build_summary(user: UserConfig) -> dict:
-    """Devuelve {"text", "tasks", "health_tasks"} para el usuario."""
+    """Devuelve {"text", "tasks", "health_tasks", "todos_text"} para el usuario."""
     tz = ZoneInfo(config.TIMEZONE)
     now = datetime.now(tz)
     daily = user.daily_summary
@@ -37,8 +57,13 @@ def build_summary(user: UserConfig) -> dict:
         if not health_ids or set(user.projects) & health_ids:
             health_tasks = mt.get_health_day_tasks(projects, config.TIMEZONE)
 
+    todos_text = todos_block(user.telegram_id)
+
     if not tasks and not health_tasks:
-        return {"text": "Buenos días!😁\n🗓️🚫No hay tareas pendientes para hoy.", "tasks": [], "health_tasks": []}
+        text = "Buenos días!😁\n🗓️🚫No hay tareas pendientes para hoy."
+        if todos_text:
+            text += f"\n\n{todos_text}"
+        return {"text": text, "tasks": [], "health_tasks": [], "todos_text": todos_text}
 
     lines = [f"📋 Tareas para hoy ({now.strftime('%d/%m/%Y')}):\n"]
     if tasks:
@@ -56,7 +81,10 @@ def build_summary(user: UserConfig) -> dict:
         lines.append(f"🏃🏼‍➡️🥗 ({now.strftime('%A')})")
         lines.extend(f"  • {t['name']}" for t in health_tasks)
 
-    return {"text": "\n".join(lines).rstrip(), "tasks": tasks, "health_tasks": health_tasks}
+    text = "\n".join(lines).rstrip()
+    if todos_text:
+        text += f"\n\n{todos_text}"
+    return {"text": text, "tasks": tasks, "health_tasks": health_tasks, "todos_text": todos_text}
 
 
 def notify(user_id: str, text: str) -> None:

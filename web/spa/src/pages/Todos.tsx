@@ -1,0 +1,499 @@
+// ToDos (con etiqueta temporal) y Objetivos. Datos de todos-svc.
+
+import {
+  ActionIcon, Badge, Button, Card, Checkbox, Chip, Collapse, Group, Menu, Modal, NumberInput, Progress,
+  SegmentedControl, Select, SimpleGrid, Stack, Switch, TagsInput, Text, Textarea, TextInput, Title,
+} from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import {
+  IconCalendarEvent, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash, IconTrophy,
+} from "@tabler/icons-react";
+import { type FormEvent, useMemo, useState } from "react";
+import { api } from "../api";
+import { LoadState } from "../components";
+import { useApi } from "../useApi";
+
+type Horizon = "today" | "next_3_days" | "week" | "month" | "long_term";
+
+interface Todo {
+  id: number;
+  title: string;
+  note: string;
+  horizon: Horizon;
+  due_date: string | null;
+  done_at: string | null;
+  tags: string[];
+  overdue: boolean;
+  days_left: number | null;
+}
+
+interface TodosData {
+  today: string;
+  horizons: Record<Horizon, string>;
+  todos: Todo[];
+  tags: { name: string; open: number }[];
+}
+
+interface Milestone {
+  id?: number;
+  title: string;
+  done: boolean;
+}
+
+interface Goal {
+  id: number;
+  title: string;
+  note: string;
+  target_date: string | null;
+  progress: number | null;
+  progress_value: number | null;
+  done_at: string | null;
+  milestones: Milestone[];
+}
+
+const HORIZONS: { value: Horizon; label: string }[] = [
+  { value: "today", label: "Hoy" },
+  { value: "next_3_days", label: "Próximos 3 días" },
+  { value: "week", label: "Esta semana" },
+  { value: "month", label: "Este mes" },
+  { value: "long_term", label: "Largo plazo" },
+];
+const LABEL = Object.fromEntries(HORIZONS.map((h) => [h.value, h.label])) as Record<Horizon, string>;
+
+const asDate = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+const dayFmt = new Intl.DateTimeFormat("es-ES", { weekday: "short", day: "numeric", month: "short" });
+const longFmt = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long", year: "numeric" });
+
+function dueText(t: Todo): string | null {
+  if (t.days_left === null || t.due_date === null) return null;
+  if (t.days_left < 0) return t.days_left === -1 ? "venció ayer" : `venció hace ${-t.days_left} días`;
+  if (t.days_left === 0) return "hoy";
+  if (t.days_left === 1) return "mañana";
+  return `hasta el ${dayFmt.format(asDate(t.due_date))}`;
+}
+
+export default function TodosPage() {
+  const [tab, setTab] = useState<"todos" | "goals">("todos");
+  return (
+    <Stack>
+      <Group justify="space-between">
+        <Title order={3}>{tab === "todos" ? "ToDos" : "Objetivos"}</Title>
+        <SegmentedControl value={tab} onChange={(v) => setTab(v as "todos" | "goals")}
+          data={[{ value: "todos", label: "ToDos" }, { value: "goals", label: "Objetivos" }]} />
+      </Group>
+      {tab === "todos" ? <TodosView /> : <GoalsView />}
+    </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+// ToDos
+// ---------------------------------------------------------------------------------------
+
+function TodosView() {
+  const { data, error, loading, reload } = useApi<TodosData>("/api/todos/todos?done_days=7");
+  const [tag, setTag] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Todo | null>(null);
+  const [showDone, { toggle: toggleDone }] = useDisclosure(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      setActionError(null);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+    reload();
+  };
+
+  const todos = useMemo(
+    () => (data?.todos ?? []).filter((t) => !tag || t.tags.some((g) => g.toLowerCase() === tag.toLowerCase())),
+    [data, tag],
+  );
+  const open = todos.filter((t) => !t.done_at);
+  const done = todos.filter((t) => t.done_at).sort((a, b) => (a.done_at! < b.done_at! ? 1 : -1));
+  const sections = [
+    { key: "overdue", label: "Atrasados", color: "red", items: open.filter((t) => t.overdue) },
+    ...HORIZONS.map((h) => ({ key: h.value, label: h.label, color: undefined,
+      items: open.filter((t) => !t.overdue && t.horizon === h.value) })),
+  ];
+  const tagNames = (data?.tags ?? []).map((t) => t.name);
+
+  return (
+    <>
+      <QuickAdd tags={tagNames} onAdd={(body) => run(() => api.post("/api/todos/todos", body))} />
+      {actionError && <Text c="red" size="sm">{actionError}</Text>}
+      <LoadState loading={loading} error={error} hasData={!!data} />
+
+      {tagNames.length > 0 && (
+        <Chip.Group multiple={false} value={tag ?? ""} onChange={(v) => setTag(v || null)}>
+          <Group gap={6}>
+            <Chip value="" size="xs" variant="light">Todas</Chip>
+            {data!.tags.map((t) => (
+              <Chip key={t.name} value={t.name} size="xs" variant="light">
+                #{t.name}{t.open ? ` · ${t.open}` : ""}
+              </Chip>
+            ))}
+          </Group>
+        </Chip.Group>
+      )}
+
+      {data && open.length === 0 && (
+        <Text c="dimmed" ta="center" py="lg">{tag ? `Nada pendiente con #${tag}.` : "Nada pendiente. 🎉"}</Text>
+      )}
+
+      {sections.filter((s) => s.items.length).map((s) => (
+        <Card key={s.key} withBorder padding="sm" style={s.color ? { borderColor: "var(--mantine-color-red-6)" } : undefined}>
+          <Group gap={8} mb={6}>
+            <Text fw={700} c={s.color}>{s.label}</Text>
+            <Badge size="sm" variant="light" color={s.color ?? "gray"}>{s.items.length}</Badge>
+          </Group>
+          <Stack gap={2}>
+            {s.items.map((t) => (
+              <TodoRow key={t.id} todo={t} onTag={setTag}
+                onDone={(v) => run(() => api.post("/api/todos/todos/done", { id: t.id, done: v }))}
+                onMove={(h) => run(() => api.post("/api/todos/todos", { id: t.id, horizon: h }))}
+                onEdit={() => setEditing(t)}
+                onDelete={() => confirm(`¿Borrar «${t.title}»?`) && run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
+            ))}
+          </Stack>
+        </Card>
+      ))}
+
+      {done.length > 0 && (
+        <div>
+          <Button variant="subtle" color="gray" size="compact-sm" onClick={toggleDone}
+            leftSection={showDone ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}>
+            Hechos en los últimos 7 días ({done.length})
+          </Button>
+          <Collapse expanded={showDone}>
+            <Stack gap={2} mt={4}>
+              {done.map((t) => (
+                <TodoRow key={t.id} todo={t} onTag={setTag}
+                  onDone={(v) => run(() => api.post("/api/todos/todos/done", { id: t.id, done: v }))}
+                  onDelete={() => run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
+              ))}
+            </Stack>
+          </Collapse>
+        </div>
+      )}
+
+      <TodoEditor todo={editing} tags={tagNames} onClose={() => setEditing(null)}
+        onSave={(body) => run(() => api.post("/api/todos/todos", body)).then(() => setEditing(null))} />
+    </>
+  );
+}
+
+function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Promise<void> }) {
+  const [title, setTitle] = useState("");
+  const [horizon, setHorizon] = useState<Horizon>("today");
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    setBusy(true);
+    await onAdd({ title, horizon, tags: chosen });
+    setBusy(false);
+    setTitle("");
+    setChosen([]);
+  };
+
+  return (
+    <Card withBorder padding="sm">
+      <form onSubmit={submit}>
+        <Stack gap="xs">
+          <Group gap="xs" wrap="nowrap">
+            <TextInput style={{ flex: 1 }} placeholder="Nuevo ToDo…" value={title} aria-label="Nuevo ToDo"
+              onChange={(e) => setTitle(e.currentTarget.value)} />
+            <ActionIcon type="submit" size={36} color="teal" loading={busy} aria-label="Añadir" disabled={!title.trim()}>
+              <IconPlus size={20} />
+            </ActionIcon>
+          </Group>
+          <Group gap="xs" align="flex-start" wrap="wrap">
+            <Chip.Group multiple={false} value={horizon} onChange={(v) => setHorizon(v as Horizon)}>
+              <Group gap={4}>
+                {HORIZONS.map((h) => <Chip key={h.value} value={h.value} size="xs">{h.label}</Chip>)}
+              </Group>
+            </Chip.Group>
+          </Group>
+          <TagsInput size="xs" placeholder="Etiquetas (Enter para añadir)" data={tags} value={chosen} onChange={setChosen}
+            clearable acceptValueOnBlur splitChars={[",", " "]} />
+        </Stack>
+      </form>
+    </Card>
+  );
+}
+
+function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag }: {
+  todo: Todo;
+  onDone: (done: boolean) => void;
+  onMove?: (h: Horizon) => void;
+  onEdit?: () => void;
+  onDelete: () => void;
+  onTag: (tag: string) => void;
+}) {
+  const due = dueText(t);
+  return (
+    <Group gap="sm" wrap="nowrap" align="flex-start" py={6} style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
+      <Checkbox mt={2} radius="xl" color="teal" checked={!!t.done_at} onChange={(e) => onDone(e.currentTarget.checked)}
+        aria-label={`Marcar «${t.title}»`} />
+      <div style={{ flex: 1, minWidth: 0 }} onClick={onEdit} role={onEdit ? "button" : undefined}>
+        <Text size="sm" fw={500} td={t.done_at ? "line-through" : undefined} c={t.done_at ? "dimmed" : undefined}
+          style={{ cursor: onEdit ? "pointer" : undefined, overflowWrap: "anywhere" }}>
+          {t.title}
+        </Text>
+        {t.note && <Text size="xs" c="dimmed" lineClamp={2}>{t.note}</Text>}
+        {(t.tags.length > 0 || (due && !t.done_at)) && (
+          <Group gap={4} mt={2}>
+            {due && !t.done_at && (
+              <Text size="xs" c={t.overdue ? "red" : "dimmed"} fw={t.overdue ? 600 : undefined}>{due}</Text>
+            )}
+            {t.tags.map((g) => (
+              <Badge key={g} size="xs" variant="light" color="gray" style={{ textTransform: "none", cursor: "pointer" }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTag(g);
+                }}>#{g}</Badge>
+            ))}
+          </Group>
+        )}
+      </div>
+      <Menu position="bottom-end" withinPortal shadow="md">
+        <Menu.Target>
+          <ActionIcon variant="subtle" color="gray" aria-label="Opciones"><IconDots size={16} /></ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {onMove && (
+            <>
+              <Menu.Label>Mover a</Menu.Label>
+              {HORIZONS.map((h) => (
+                <Menu.Item key={h.value} onClick={() => onMove(h.value)} disabled={h.value === t.horizon && !t.overdue}>
+                  {h.label}
+                </Menu.Item>
+              ))}
+              <Menu.Divider />
+            </>
+          )}
+          {onEdit && <Menu.Item leftSection={<IconPencil size={14} />} onClick={onEdit}>Editar</Menu.Item>}
+          <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={onDelete}>Borrar</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    </Group>
+  );
+}
+
+function TodoEditor({ todo, tags, onClose, onSave }: {
+  todo: Todo | null;
+  tags: string[];
+  onClose: () => void;
+  onSave: (body: object) => void;
+}) {
+  const [form, setForm] = useState<{ title: string; note: string; horizon: Horizon; tags: string[] } | null>(null);
+  const [lastId, setLastId] = useState<number | null>(null);
+  if (todo && todo.id !== lastId) {
+    setLastId(todo.id);
+    setForm({ title: todo.title, note: todo.note, horizon: todo.horizon, tags: todo.tags });
+  }
+  if (!todo && lastId !== null) setLastId(null);
+
+  return (
+    <Modal opened={!!todo} onClose={onClose} title="Editar ToDo" centered>
+      {form && todo && (
+        <Stack>
+          <TextInput label="Qué hay que hacer" value={form.title} onChange={(e) => setForm({ ...form, title: e.currentTarget.value })} />
+          <Select label="Cuándo" data={HORIZONS} value={form.horizon} allowDeselect={false}
+            description={form.horizon !== todo.horizon ? "La fecha límite se recalcula desde hoy." : undefined}
+            onChange={(v) => v && setForm({ ...form, horizon: v as Horizon })} />
+          <TagsInput label="Etiquetas" data={tags} value={form.tags} onChange={(v) => setForm({ ...form, tags: v })}
+            clearable acceptValueOnBlur splitChars={[","]} />
+          <Textarea label="Nota" autosize minRows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={onClose}>Cancelar</Button>
+            <Button disabled={!form.title.trim()} onClick={() => onSave({
+              id: todo.id, title: form.title, note: form.note, tags: form.tags,
+              ...(form.horizon !== todo.horizon ? { horizon: form.horizon } : {}),
+            })}>Guardar</Button>
+          </Group>
+        </Stack>
+      )}
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+// Objetivos
+// ---------------------------------------------------------------------------------------
+
+function GoalsView() {
+  const { data, error, loading, reload } = useApi<{ goals: Goal[] }>("/api/todos/goals");
+  const [editing, setEditing] = useState<Goal | "new" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      setActionError(null);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+    reload();
+  };
+
+  const goals = data?.goals ?? [];
+  const active = goals.filter((g) => !g.done_at);
+  const achieved = goals.filter((g) => g.done_at);
+
+  return (
+    <>
+      <Group justify="space-between">
+        <Text c="dimmed" size="sm">Cosas que quieres hacer, sin obligación. Fecha, hitos y progreso son opcionales.</Text>
+        <Button leftSection={<IconPlus size={16} />} color="teal" onClick={() => setEditing("new")}>Nuevo objetivo</Button>
+      </Group>
+      {actionError && <Text c="red" size="sm">{actionError}</Text>}
+      <LoadState loading={loading} error={error} hasData={!!data} />
+      {data && goals.length === 0 && <Text c="dimmed" ta="center" py="lg">Aún no hay objetivos.</Text>}
+
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
+        {active.map((g) => <GoalCard key={g.id} goal={g} run={run} onEdit={() => setEditing(g)} />)}
+      </SimpleGrid>
+
+      {achieved.length > 0 && (
+        <>
+          <Group gap={6} mt="md"><IconTrophy size={18} /><Text fw={700}>Cumplidos</Text></Group>
+          <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
+            {achieved.map((g) => <GoalCard key={g.id} goal={g} run={run} onEdit={() => setEditing(g)} />)}
+          </SimpleGrid>
+        </>
+      )}
+
+      <GoalEditor goal={editing} onClose={() => setEditing(null)}
+        onSave={(body) => run(() => api.post("/api/todos/goals", body)).then(() => setEditing(null))} />
+    </>
+  );
+}
+
+function GoalCard({ goal: g, run, onEdit }: {
+  goal: Goal;
+  run: (fn: () => Promise<unknown>) => Promise<void>;
+  onEdit: () => void;
+}) {
+  const [newMilestone, setNewMilestone] = useState("");
+  const saveMilestones = (milestones: Milestone[]) => run(() => api.post("/api/todos/goals", { id: g.id, milestones }));
+  const past = g.target_date && !g.done_at && asDate(g.target_date) < new Date(new Date().toDateString());
+
+  return (
+    <Card withBorder padding="md" style={{ opacity: g.done_at ? 0.75 : 1 }}>
+      <Group justify="space-between" wrap="nowrap" align="flex-start">
+        <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
+          {g.done_at ? <IconTrophy size={20} color="var(--mantine-color-yellow-6)" /> : <IconTarget size={20} />}
+          <Text fw={700} style={{ overflowWrap: "anywhere" }}>{g.title}</Text>
+        </Group>
+        <Menu position="bottom-end" shadow="md">
+          <Menu.Target>
+            <ActionIcon variant="subtle" color="gray" aria-label="Opciones"><IconDots size={16} /></ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item leftSection={<IconPencil size={14} />} onClick={onEdit}>Editar</Menu.Item>
+            <Menu.Item leftSection={<IconTrophy size={14} />}
+              onClick={() => run(() => api.post("/api/todos/goals/done", { id: g.id, done: !g.done_at }))}>
+              {g.done_at ? "Marcar como no cumplido" : "Marcar como cumplido"}
+            </Menu.Item>
+            <Menu.Item leftSection={<IconTrash size={14} />} color="red"
+              onClick={() => confirm(`¿Borrar el objetivo «${g.title}»?`) && run(() => api.post("/api/todos/goals/delete", { id: g.id }))}>
+              Borrar
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      </Group>
+
+      {g.target_date && (
+        <Group gap={4} mt={4}>
+          <IconCalendarEvent size={14} color={past ? "var(--mantine-color-red-6)" : undefined} />
+          <Text size="xs" c={past ? "red" : "dimmed"}>Para el {longFmt.format(asDate(g.target_date))}</Text>
+        </Group>
+      )}
+      {g.note && <Text size="sm" c="dimmed" mt={6} style={{ whiteSpace: "pre-wrap" }}>{g.note}</Text>}
+
+      {g.progress_value !== null && (
+        <Group gap="xs" mt="sm" wrap="nowrap">
+          <Progress value={g.progress_value} color={g.done_at ? "yellow" : "teal"} style={{ flex: 1 }} radius="xl" />
+          <Text size="xs" fw={600} w={36} ta="right">{g.progress_value}%</Text>
+        </Group>
+      )}
+
+      {(g.milestones.length > 0 || !g.done_at) && (
+        <Stack gap={4} mt="sm">
+          {g.milestones.map((m, i) => (
+            <Group key={m.id ?? i} gap={6} wrap="nowrap">
+              <Checkbox size="xs" color="teal" checked={m.done} label={m.title}
+                styles={{ label: { textDecoration: m.done ? "line-through" : undefined } }}
+                onChange={(e) => saveMilestones(g.milestones.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
+            </Group>
+          ))}
+          {!g.done_at && (
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              if (!newMilestone.trim()) return;
+              saveMilestones([...g.milestones, { title: newMilestone, done: false }]);
+              setNewMilestone("");
+            }}>
+              <TextInput size="xs" variant="unstyled" placeholder="+ Añadir hito" value={newMilestone}
+                onChange={(e) => setNewMilestone(e.currentTarget.value)} aria-label="Añadir hito" />
+            </form>
+          )}
+        </Stack>
+      )}
+    </Card>
+  );
+}
+
+function GoalEditor({ goal, onClose, onSave }: {
+  goal: Goal | "new" | null;
+  onClose: () => void;
+  onSave: (body: object) => void;
+}) {
+  type Form = { title: string; note: string; target_date: string; manual: boolean; progress: number };
+  const [form, setForm] = useState<Form | null>(null);
+  const [lastKey, setLastKey] = useState<string | null>(null);
+  const key = goal === null ? null : goal === "new" ? "new" : String(goal.id);
+  if (key !== lastKey) {
+    setLastKey(key);
+    if (goal === "new") setForm({ title: "", note: "", target_date: "", manual: false, progress: 0 });
+    else if (goal) setForm({ title: goal.title, note: goal.note, target_date: goal.target_date ?? "",
+      manual: goal.progress !== null, progress: goal.progress ?? goal.progress_value ?? 0 });
+  }
+  const existing = goal && goal !== "new" ? goal : null;
+
+  return (
+    <Modal opened={goal !== null} onClose={onClose} title={existing ? "Editar objetivo" : "Nuevo objetivo"} centered>
+      {form && (
+        <Stack>
+          <TextInput label="Objetivo" placeholder="Correr una media maratón" value={form.title}
+            onChange={(e) => setForm({ ...form, title: e.currentTarget.value })} />
+          <TextInput label="Fecha objetivo (opcional)" type="date" value={form.target_date}
+            onChange={(e) => setForm({ ...form, target_date: e.currentTarget.value })} />
+          <Textarea label="Nota (opcional)" autosize minRows={2} value={form.note}
+            onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} />
+          <Switch label="Progreso manual" description="Si no, se calcula con los hitos (si los tiene)." checked={form.manual}
+            onChange={(e) => setForm({ ...form, manual: e.currentTarget.checked })} />
+          {form.manual && (
+            <NumberInput label="Progreso" suffix=" %" min={0} max={100} clampBehavior="strict" value={form.progress}
+              onChange={(v) => setForm({ ...form, progress: Number(v) || 0 })} />
+          )}
+          {!existing && <Text size="xs" c="dimmed">Los hitos se añaden después, en la tarjeta del objetivo.</Text>}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={onClose}>Cancelar</Button>
+            <Button disabled={!form.title.trim()} onClick={() => onSave({
+              ...(existing ? { id: existing.id } : {}),
+              title: form.title, note: form.note, target_date: form.target_date || null,
+              progress: form.manual ? form.progress : null,
+            })}>Guardar</Button>
+          </Group>
+        </Stack>
+      )}
+    </Modal>
+  );
+}

@@ -18,3 +18,7 @@ DAILY_SUMMARY_TIME = os.environ.get("DAILY_SUMMARY_TIME", "06:30")
 # El bot expone POST /notify para enviar mensajes de Telegram.
 BOT_URL = os.environ.get("BOT_URL", "http://127.0.0.1:8100")
 INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "")
+
+# todos-svc: sus ToDos atrasados, de hoy y de los próximos 3 días se añaden al resumen diario.
+# Vacío = el resumen solo lleva tareas de MeisterTask.
+TODOS_URL = os.environ.get("TODOS_URL", "").rstrip("/")

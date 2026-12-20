@@ -150,3 +150,36 @@ def test_dashboard_respects_permissions(client, fake_mt):
     assert {t["name"] for t in guest["due_today"]} == {"Comprar pan"}
     assert [p["project_id"] for p in guest["by_project"]] == [100]
     assert dash(NOBODY)["totals"]["open"] == 0
+
+
+def test_daily_summary_includes_todos(client, monkeypatch):
+    from app import config, daily
+
+    class Resp:
+        def __init__(self, status, body):
+            self.status_code, self._body = status, body
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(self.status_code)
+
+        def json(self):
+            return self._body
+
+    seen = {}
+
+    def fake_get(url, headers, timeout):
+        seen.update(url=url, user=headers["X-User-Id"])
+        return Resp(200, {"text": "✅ ToDos\n📌 Hoy\n  • Comprar pilas"})
+
+    monkeypatch.setattr(config, "TODOS_URL", "http://todos")
+    monkeypatch.setattr(daily.requests, "get", fake_get)
+    body = client.get("/api/daily-summary", headers=headers(ADMIN)).json()
+    assert body["text"].endswith("✅ ToDos\n📌 Hoy\n  • Comprar pilas") and "📁 Casa" in body["text"]
+    assert seen == {"url": "http://todos/api/digest", "user": ADMIN}
+
+    # Si todos-svc falla o no da acceso, el resumen sale igual, sin ToDos.
+    monkeypatch.setattr(daily.requests, "get", lambda *a, **k: Resp(500, {}))
+    assert "ToDos" not in client.get("/api/daily-summary", headers=headers(ADMIN)).json()["text"]
+    monkeypatch.setattr(daily.requests, "get", lambda *a, **k: Resp(403, {}))
+    assert "ToDos" not in client.get("/api/daily-summary", headers=headers(ADMIN)).json()["text"]

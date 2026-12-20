@@ -1,0 +1,184 @@
+"""Tools del bot para ToDos y Objetivos, y contexto para su prompt."""
+
+from typing import Any
+
+from svc_common import Tool, ToolRegistry
+
+from . import config
+from . import logic as lg
+
+registry = ToolRegistry()
+
+_HORIZON_PARAM = {
+    "type": "string",
+    "enum": list(lg.HORIZONS),
+    "description": "Etiqueta temporal: today (hoy), next_3_days (próximos 3 días), week (esta semana, hasta el "
+                   "domingo), month (este mes) o long_term (largo plazo, sin fecha).",
+}
+
+
+def _todo_out(t: dict) -> dict:
+    return {"id": t["id"], "title": t["title"], "when": lg.HORIZONS[t["horizon"]], "due_date": t["due_date"],
+            "overdue": t["overdue"], "tags": t["tags"], "note": t["note"] or None,
+            "done": t["done_at"] is not None}
+
+
+def _goal_out(g: dict) -> dict:
+    return {"id": g["id"], "title": g["title"], "note": g["note"] or None, "target_date": g["target_date"],
+            "progress": g["progress_value"], "done": g["done_at"] is not None,
+            "milestones": g["milestones"]}
+
+
+@registry.tool(
+    name="list_todos",
+    description="Lista los ToDos pendientes del usuario (cosas pequeñas que tiene que hacer), con su etiqueta "
+                "temporal, fecha límite, si están atrasados y sus etiquetas. Filtra opcionalmente por etiqueta "
+                "temporal o por etiqueta. Úsalo para '¿qué tengo pendiente hoy?' o antes de marcar o cambiar uno.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "horizon": {**_HORIZON_PARAM, "enum": ["", *lg.HORIZONS, "overdue"],
+                        "description": "Solo esta etiqueta temporal, u overdue para los atrasados. Vacío = todos."},
+            "tag": {"type": "string", "description": "Solo los que tengan esta etiqueta (opcional)."},
+        },
+    },
+)
+def list_todos(user_id: str, horizon: str = "", tag: str = "") -> dict:
+    todos = lg.list_todos()
+    if horizon == "overdue":
+        todos = [t for t in todos if t["overdue"]]
+    elif horizon:
+        key = lg.resolve_horizon(horizon)
+        todos = [t for t in todos if t["horizon"] == key and not t["overdue"]]
+    if tag:
+        todos = [t for t in todos if tag.lstrip("#").lower() in (g.lower() for g in t["tags"])]
+    return {"today": lg.today().isoformat(), "todos": [_todo_out(t) for t in todos]}
+
+
+@registry.tool(
+    name="add_todo",
+    description="Apunta un ToDo: algo que el usuario tiene que hacer y que no es una tarea de MeisterTask. "
+                "Si no dice cuándo, pregunta o usa long_term si no corre prisa. Etiquetas libres (0 o más), "
+                "reutiliza las que ya existen si encajan.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "description": "Qué hay que hacer, breve."},
+            "horizon": _HORIZON_PARAM,
+            "tags": {"type": "array", "items": {"type": "string"}, "description": "Etiquetas (opcional)."},
+            "note": {"type": "string", "description": "Detalles (opcional)."},
+        },
+        "required": ["title", "horizon"],
+    },
+    access="write",
+)
+def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = None, note: str = "") -> dict:
+    return _todo_out(lg.save_todo(None, title=title, horizon=horizon, tags=tags or [], note=note, source="telegram"))
+
+
+@registry.tool(
+    name="update_todo",
+    description="Cambia un ToDo por su id: marcarlo como hecho (o deshacerlo), cambiar título, nota, etiquetas o "
+                "etiqueta temporal (recalcula la fecha límite desde hoy), o borrarlo. Busca el id con list_todos.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "todo_id": {"type": "integer"},
+            "done": {"type": "boolean", "description": "true = hecho, false = pendiente otra vez."},
+            "title": {"type": "string"},
+            "horizon": _HORIZON_PARAM,
+            "tags": {"type": "array", "items": {"type": "string"}, "description": "Sustituye todas las etiquetas."},
+            "note": {"type": "string"},
+            "delete": {"type": "boolean", "description": "true = borrarlo."},
+        },
+        "required": ["todo_id"],
+    },
+    access="write",
+)
+def update_todo(user_id: str, todo_id: int, done: bool | None = None, title: str | None = None,
+                horizon: str | None = None, tags: list[str] | None = None, note: str | None = None,
+                delete: bool = False) -> dict:
+    if delete:
+        lg.delete_todo(todo_id)
+        return {"deleted": todo_id}
+    todo = lg.get_todo(todo_id)
+    if any(v is not None for v in (title, horizon, tags, note)):
+        todo = lg.save_todo(todo_id, title=title, horizon=horizon, tags=tags, note=note)
+    if done is not None:
+        todo = lg.set_done(todo_id, done)
+    return _todo_out(todo)
+
+
+@registry.tool(
+    name="list_goals",
+    description="Lista los Objetivos del usuario (cosas que quiere hacer, no obligatorias), con fecha objetivo, "
+                "progreso e hitos si los tienen.",
+)
+def list_goals(user_id: str) -> dict:
+    return {"goals": [_goal_out(g) for g in lg.list_goals()]}
+
+
+@registry.tool(
+    name="save_goal",
+    description="Crea un Objetivo (sin goal_id) o cambia uno existente. Todo es opcional salvo el título al crear. "
+                "Para hitos: add_milestones añade al final; complete_milestones marca hechos por id. "
+                "progress es un porcentaje manual 0-100 (si no se pone, se calcula con los hitos).",
+    parameters={
+        "type": "object",
+        "properties": {
+            "goal_id": {"type": "integer", "description": "Vacío = crear uno nuevo."},
+            "title": {"type": "string"},
+            "note": {"type": "string"},
+            "target_date": {"type": "string", "description": "Fecha objetivo YYYY-MM-DD (opcional)."},
+            "progress": {"type": "integer", "minimum": 0, "maximum": 100},
+            "add_milestones": {"type": "array", "items": {"type": "string"}},
+            "complete_milestones": {"type": "array", "items": {"type": "integer"}},
+            "done": {"type": "boolean", "description": "true = objetivo cumplido."},
+            "delete": {"type": "boolean"},
+        },
+    },
+    access="write",
+)
+def save_goal(user_id: str, goal_id: int | None = None, title: str | None = None, note: str | None = None,
+              target_date: str | None = None, progress: int | None = None, add_milestones: list[str] | None = None,
+              complete_milestones: list[int] | None = None, done: bool | None = None, delete: bool = False) -> dict:
+    if goal_id is not None and delete:
+        lg.delete_goal(goal_id)
+        return {"deleted": goal_id}
+    milestones = None
+    if add_milestones or complete_milestones:
+        current = lg.get_goal(goal_id)["milestones"] if goal_id is not None else []
+        finished = set(complete_milestones or [])
+        milestones = [{**m, "done": m["done"] or m["id"] in finished} for m in current]
+        milestones += [{"title": t, "done": False} for t in add_milestones or []]
+    kwargs: dict[str, Any] = {"title": title, "note": note, "milestones": milestones}
+    if target_date is not None:
+        kwargs["target_date"] = target_date
+    if progress is not None:
+        kwargs["progress"] = progress
+    goal = lg.save_goal(goal_id, **kwargs)
+    if done is not None:
+        goal = lg.set_goal_done(goal["id"], done)
+    return _goal_out(goal)
+
+
+def authorize(user_id: str, tool: Tool, args: dict[str, Any]) -> None:
+    lg.require_user(user_id)
+
+
+def visible(user_id: str, tool: Tool) -> bool:
+    return user_id in config.USER_IDS
+
+
+def prompt_context(user_id: str) -> str:
+    if user_id not in config.USER_IDS:
+        return ""
+    tags = [t["name"] for t in lg.store.tags()]
+    return (
+        "Además de MeisterTask, el usuario lleva ToDos y Objetivos propios. "
+        "ToDos: cosas que tiene que hacer, pequeñas o sin prisa, que no merecen una tarea de MeisterTask; cada uno "
+        "tiene una etiqueta temporal (hoy, próximos 3 días, esta semana, este mes o largo plazo) y etiquetas libres. "
+        "Objetivos: cosas que quiere hacer pero no está obligado. "
+        "Si pide 'apunta / recuérdame X' sin mencionar MeisterTask ni un proyecto, usa add_todo. "
+        + (f"Etiquetas que ya usa: {', '.join(tags)}." if tags else "")
+    )
