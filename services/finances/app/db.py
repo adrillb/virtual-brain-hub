@@ -5,6 +5,10 @@
 - Borrar es un borrado lógico (deleted_at): un borrado que llega tarde no se pierde.
 """
 
+# Python 3.13 (la Pi) evalúa las anotaciones al definir la clase, y el método Store.list
+# taparía el list[...] de las anotaciones siguientes. Con esto se evalúan más tarde, como en 3.14.
+from __future__ import annotations
+
 import sqlite3
 import threading
 import uuid
