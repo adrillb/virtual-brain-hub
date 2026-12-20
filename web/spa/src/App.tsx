@@ -20,8 +20,8 @@ const AUTH_FLAG = "vbh-authed";
 // Orden del menú; la primera es la de inicio.
 const PAGES = [
   { path: "/finanzas", label: "Finanzas", icon: IconWallet },
-  { path: "/tareas", label: "Tareas", icon: IconChecklist },
   { path: "/todos", label: "ToDos", icon: IconListCheck },
+  { path: "/tareas", label: "Tareas", icon: IconChecklist },
   { path: "/bot", label: "Bot", icon: IconMessageChatbot },
   { path: "/sistema", label: "Sistema", icon: IconServer },
 ];
