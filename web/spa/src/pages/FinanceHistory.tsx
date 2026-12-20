@@ -4,7 +4,7 @@ import { AreaChart, BarChart, LineChart } from "@mantine/charts";
 import { Card, Chip, Group, MultiSelect, SegmentedControl, Select, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { useMemo, useState } from "react";
 import { LoadState } from "../components";
-import { formatEur } from "../format";
+import { formatMoney, formatMoney0 } from "../format";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, SET_ASIDE_CATEGORIES, categoryById } from "../money/categories";
 import { useApi } from "../useApi";
 
@@ -44,9 +44,8 @@ export const longMonth = (m: string) => {
   const t = longMonthFmt.format(asDate(m));
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
-const eur = (cents: number) => formatEur(cents / 100);
-const eur0 = (euros: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(euros);
+const eur = (cents: number) => formatMoney(cents / 100);
+const eur0 = formatMoney0;
 
 export function shiftMonth(m: string, delta: number) {
   const d = asDate(m);
@@ -208,6 +207,14 @@ export function HistoryLines({ range, typeData }: { range: Range; typeData: Hist
     [data, series],
   );
   const nMonths = data?.months.length ?? 0;
+  const stats = series.map((s) => {
+    const max = Math.max(0, ...s.data.cents);
+    return {
+      key: s.key, label: s.label, color: s.color, total: s.data.total, max,
+      avg: nMonths ? Math.round(s.data.total / nMonths) : 0,
+      maxMonth: data ? shortMonth(data.months[s.data.cents.indexOf(max)] ?? data.months[0]) : "",
+    };
+  });
 
   return (
     <Card withBorder>
@@ -242,7 +249,8 @@ export function HistoryLines({ range, typeData }: { range: Range; typeData: Hist
               withDots={nMonths <= 18} valueFormatter={eur0} tickLine="none" gridAxis="y"
               series={series.map((s) => ({ name: s.label, color: s.color }))}
               withLegend legendProps={{ verticalAlign: "top", height: 36 }} tooltipAnimationDuration={150} />
-            <Table verticalSpacing={4} fz="sm" striped>
+            {/* Escritorio: tabla. Móvil: una fila por serie, con los datos debajo del nombre. */}
+            <Table verticalSpacing={4} fz="sm" striped visibleFrom="sm">
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th />
@@ -252,25 +260,37 @@ export function HistoryLines({ range, typeData }: { range: Range; typeData: Hist
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {series.map((s) => {
-                  const max = Math.max(...s.data.cents);
-                  const maxMonth = data.months[s.data.cents.indexOf(max)];
-                  return (
-                    <Table.Tr key={s.key}>
-                      <Table.Td>
-                        <Group gap={6} wrap="nowrap">
-                          <span style={{ width: 10, height: 10, borderRadius: 5, flex: "none", background: cssColor(s.color) }} />
-                          {s.label}
-                        </Group>
-                      </Table.Td>
-                      <Table.Td ta="right">{eur(s.data.total)}</Table.Td>
-                      <Table.Td ta="right">{eur(nMonths ? Math.round(s.data.total / nMonths) : 0)}</Table.Td>
-                      <Table.Td ta="right">{max > 0 ? `${eur(max)} (${shortMonth(maxMonth)})` : "—"}</Table.Td>
-                    </Table.Tr>
-                  );
-                })}
+                {stats.map((s) => (
+                  <Table.Tr key={s.key}>
+                    <Table.Td>
+                      <Group gap={6} wrap="nowrap">
+                        <span style={{ width: 10, height: 10, borderRadius: 5, flex: "none", background: cssColor(s.color) }} />
+                        {s.label}
+                      </Group>
+                    </Table.Td>
+                    <Table.Td ta="right">{eur(s.total)}</Table.Td>
+                    <Table.Td ta="right">{eur(s.avg)}</Table.Td>
+                    <Table.Td ta="right">{s.max > 0 ? `${eur(s.max)} (${s.maxMonth})` : "—"}</Table.Td>
+                  </Table.Tr>
+                ))}
               </Table.Tbody>
             </Table>
+            <Stack gap={0} hiddenFrom="sm">
+              {stats.map((s, i) => (
+                <div key={s.key} style={{ padding: "8px 2px", borderTop: i ? "1px solid var(--mantine-color-default-border)" : undefined }}>
+                  <Group justify="space-between" wrap="nowrap">
+                    <Group gap={8} wrap="nowrap">
+                      <span style={{ width: 10, height: 10, borderRadius: 5, flex: "none", background: cssColor(s.color) }} />
+                      <Text size="sm" fw={600}>{s.label}</Text>
+                    </Group>
+                    <Text size="sm" fw={600}>{eur(s.total)}</Text>
+                  </Group>
+                  <Text size="xs" c="dimmed" pl={18}>
+                    Media {eur(s.avg)}/mes{s.max > 0 ? ` · máx. ${eur(s.max)} (${s.maxMonth})` : ""}
+                  </Text>
+                </div>
+              ))}
+            </Stack>
           </>
         )}
       </Stack>

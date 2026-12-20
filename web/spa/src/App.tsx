@@ -1,4 +1,4 @@
-import { ActionIcon, AppShell, Burger, Center, Group, Loader, Menu, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, AppShell, Burger, Center, Drawer, Group, Loader, NavLink, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { IconBrain, IconChecklist, IconCoin, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -79,27 +79,53 @@ export default function App() {
 
   return (
     <AppShell header={{ height: 56 }} padding="md">
+      {/* Menú lateral: ocupa todo el alto y sale desde la izquierda. */}
+      <Drawer opened={menuOpen} onClose={closeMenu} position="left" size="min(82vw, 320px)" padding={0}
+        withCloseButton={false} overlayProps={{ backgroundOpacity: 0.45, blur: 2 }}
+        transitionProps={{ transition: "slide-right", duration: 220, timingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)" }}
+        styles={{ body: { height: "100%", padding: 0 }, content: { display: "flex", flexDirection: "column" } }}>
+        <Stack gap={0} h="100%">
+          <Group justify="space-between" px="lg" py="md" style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
+            <Group gap="sm">
+              <IconBrain size={26} />
+              <Text fw={800} fz="xl">Virtual Brain</Text>
+            </Group>
+            <Burger opened onClick={closeMenu} size="sm" aria-label="Cerrar menú" />
+          </Group>
+          <Stack gap={6} p="sm" style={{ flex: 1 }}>
+            {PAGES.map(({ path, label, icon: Icon }) => (
+              <NavLink key={path} label={label} active={path === current.path} variant="light" color="teal"
+                leftSection={<Icon size={26} stroke={1.6} />}
+                onClick={() => {
+                  navigate(path);
+                  closeMenu();
+                }}
+                styles={{ root: { borderRadius: 12, padding: "16px 18px" }, label: { fontSize: 19, fontWeight: 600 } }} />
+            ))}
+          </Stack>
+          <Stack gap={6} p="sm" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
+            <NavLink label="App de gastos" leftSection={<IconCoin size={22} stroke={1.6} />}
+              onClick={() => navigate("/dinero")}
+              styles={{ root: { borderRadius: 12, padding: "12px 18px" }, label: { fontSize: 16 } }} />
+            <NavLink label="Cerrar sesión" leftSection={<IconLogout size={22} stroke={1.6} />} c="dimmed"
+              onClick={() => {
+                closeMenu();
+                logout();
+              }}
+              styles={{ root: { borderRadius: 12, padding: "12px 18px" }, label: { fontSize: 16 } }} />
+          </Stack>
+        </Stack>
+      </Drawer>
       <AppShell.Header px="md">
         <Group justify="space-between" h="100%">
           <Group gap="xs">
-            <Menu opened={menuOpen} onChange={(o) => (o ? openMenu() : closeMenu())} position="bottom-start" shadow="md" width={200}>
-              <Menu.Target>
-                <Burger opened={menuOpen} size="sm" aria-label="Menú" />
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label>
-                  <Group gap={6}><IconBrain size={14} /> Virtual Brain</Group>
-                </Menu.Label>
-                {PAGES.map(({ path, label, icon: Icon }) => (
-                  <Menu.Item key={path} leftSection={<Icon size={16} />} onClick={() => navigate(path)}
-                    color={path === current.path ? "teal" : undefined} fw={path === current.path ? 700 : undefined}>
-                    {label}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
-            <current.icon size={20} />
-            <Text fw={700}>{current.label}</Text>
+            <Burger opened={menuOpen} onClick={openMenu} size="sm" aria-label="Abrir menú" />
+            <UnstyledButton onClick={openMenu} aria-label="Abrir menú">
+              <Group gap="xs">
+                <current.icon size={20} />
+                <Text fw={700}>{current.label}</Text>
+              </Group>
+            </UnstyledButton>
           </Group>
           <Group gap={4}>
           <Tooltip label="Gastos">

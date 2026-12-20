@@ -5,7 +5,7 @@ import { useDebouncedValue } from "@mantine/hooks";
 import { IconSearch } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import { LoadState } from "../components";
-import { formatEur } from "../format";
+import { formatMoney } from "../format";
 import { categoryById } from "../money/categories";
 import { SEARCH_EXAMPLES, searchTxns } from "../money/search";
 import type { Txn } from "../money/store";
@@ -14,7 +14,7 @@ import { useApi } from "../useApi";
 const PAGE = 50;
 const dayFmt = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric" });
 const asDate = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
-const eur = (cents: number) => formatEur(cents / 100);
+const eur = (cents: number) => formatMoney(cents / 100);
 const TYPE_COLOR = { expense: "red.7", income: "teal.7", set_aside: "blue.7" } as const;
 
 export default function FinanceSearch() {

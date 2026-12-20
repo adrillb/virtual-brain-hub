@@ -33,3 +33,13 @@ export function formatDuration(seconds: number | null | undefined): string {
   if (h) return `${h} h ${m} min`;
   return `${m} min`;
 }
+
+// Importes de finanzas: siempre 2 decimales y separador de miles ("2.199,48 €", no "2199,48 €").
+const moneyFmt = new Intl.NumberFormat("es-ES", {
+  style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always",
+} as unknown as Intl.NumberFormatOptions);
+const moneyFmt0 = new Intl.NumberFormat("es-ES", {
+  style: "currency", currency: "EUR", maximumFractionDigits: 0, useGrouping: "always",
+} as unknown as Intl.NumberFormatOptions);
+export const formatMoney = (euros: number) => moneyFmt.format(euros);
+export const formatMoney0 = (euros: number) => moneyFmt0.format(euros);

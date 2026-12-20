@@ -2,7 +2,7 @@ import { ActionIcon, Card, Divider, Group, Progress, SimpleGrid, Stack, Text, Ti
 import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { LoadState, StatCard } from "../components";
-import { formatEur } from "../format";
+import { formatMoney } from "../format";
 import { useApi } from "../useApi";
 import {
   EvolutionCharts, type History, HistoryLines, longMonth, RangeFilter, shiftMonth, thisMonth, useRange,
@@ -30,7 +30,7 @@ interface FinanceDashboard {
   debts: { id: string; creditor: string; initial_cents: number; paid_cents: number; remaining_cents: number; progress: number }[];
 }
 
-const eur = (cents: number) => formatEur(cents / 100);
+const eur = (cents: number) => formatMoney(cents / 100);
 
 export default function FinancesPage() {
   // Arriba: evolución, con un único filtro de tiempo. Abajo: el detalle de un mes.
