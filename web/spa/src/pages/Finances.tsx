@@ -1,11 +1,12 @@
-import { AreaChart, BarChart } from "@mantine/charts";
-import { ActionIcon, Badge, Card, Group, Progress, SegmentedControl, SimpleGrid, Stack, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Card, Divider, Group, Progress, SimpleGrid, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { LoadState, StatCard } from "../components";
 import { formatEur } from "../format";
 import { useApi } from "../useApi";
-import FinanceHistory from "./FinanceHistory";
+import {
+  EvolutionCharts, type History, HistoryLines, longMonth, RangeFilter, shiftMonth, thisMonth, useRange,
+} from "./FinanceHistory";
 
 interface MonthTotals {
   month: string;
@@ -24,79 +25,69 @@ interface FinanceDashboard {
   budget_total: number;
   targets: { savings: { target: number; actual: number }; investment: { target: number; actual: number } };
   by_category: { category: string; name: string; spent: number; budget: number; avg_6m: number }[];
-  series: MonthTotals[];
-  wealth: { month: string; savings: number; investment: number }[];
   wealth_total: { savings: number; investment: number };
   debts: { id: string; creditor: string; initial_cents: number; paid_cents: number; remaining_cents: number; progress: number }[];
 }
 
 const eur = (cents: number) => formatEur(cents / 100);
-const eur0 = (euros: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(euros);
-
-const monthFmt = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" });
-const shortMonthFmt = new Intl.DateTimeFormat("es-ES", { month: "short", year: "2-digit" });
-const asDate = (m: string) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1);
-const monthLabel = (m: string) => {
-  const t = monthFmt.format(asDate(m));
-  return t.charAt(0).toUpperCase() + t.slice(1);
-};
-const shortMonth = (m: string) => shortMonthFmt.format(asDate(m)).replace(".", "");
-
-function shiftMonth(m: string, delta: number) {
-  const d = asDate(m);
-  d.setMonth(d.getMonth() + delta);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-const thisMonth = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-};
 
 export default function FinancesPage() {
-  const [month, setMonth] = useState(thisMonth());
-  const [range, setRange] = useState("12");
-  const { data, error, loading } = useApi<FinanceDashboard>(`/api/finances/dashboard?month=${month}&months=${range}`);
+  // Arriba: evolución, con un único filtro de tiempo. Abajo: el detalle de un mes.
+  const rangeState = useRange();
+  const { range } = rangeState;
+  const history = useApi<History>(`/api/finances/history?${new URLSearchParams({ from: range.from, to: range.to, group: "type" })}`);
 
   return (
     <Stack>
       <Group justify="space-between" wrap="wrap">
-        <Group gap={4}>
-          <ActionIcon variant="subtle" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mes anterior">
-            <IconChevronLeft size={18} />
-          </ActionIcon>
-          <Title order={3} miw={170} ta="center">{monthLabel(month)}</Title>
-          <ActionIcon variant="subtle" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= thisMonth()}
-            aria-label="Mes siguiente">
-            <IconChevronRight size={18} />
-          </ActionIcon>
-        </Group>
-        <SegmentedControl size="xs" value={range} onChange={setRange}
-          data={[{ value: "12", label: "12 meses" }, { value: "24", label: "24 meses" }, { value: "36", label: "36 meses" }]} />
+        <Title order={3}>Evolución</Title>
+        <RangeFilter state={rangeState} firstMonth={history.data?.first_month} />
       </Group>
-      <LoadState loading={loading} error={error} hasData={!!data} />
-      {data && <FinanceView data={data} />}
+      <LoadState loading={history.loading} error={history.error} hasData={!!history.data} />
+      {history.data && (
+        <>
+          <Text size="xs" c="dimmed" mt={-8}>
+            {longMonth(history.data.months[0])} – {longMonth(history.data.months[history.data.months.length - 1])} ·{" "}
+            {history.data.months.length} meses
+          </Text>
+          <HistoryLines range={range} typeData={history.data} />
+          <EvolutionCharts data={history.data} />
+        </>
+      )}
+
+      <Divider my="md" />
+      <MonthSection />
     </Stack>
   );
 }
 
-function FinanceView({ data }: { data: FinanceDashboard }) {
+function MonthSection() {
+  const [month, setMonth] = useState(thisMonth());
+  const { data, error, loading } = useApi<FinanceDashboard>(`/api/finances/dashboard?month=${month}`);
+  return (
+    <Stack>
+      <Group gap={4}>
+        <ActionIcon variant="subtle" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mes anterior">
+          <IconChevronLeft size={18} />
+        </ActionIcon>
+        <Title order={3} miw={170} ta="center">{longMonth(month)}</Title>
+        <ActionIcon variant="subtle" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= thisMonth()}
+          aria-label="Mes siguiente">
+          <IconChevronRight size={18} />
+        </ActionIcon>
+      </Group>
+      <LoadState loading={loading} error={error} hasData={!!data} />
+      {data && <MonthView data={data} />}
+    </Stack>
+  );
+}
+
+function MonthView({ data }: { data: FinanceDashboard }) {
   const { current: c, targets } = data;
   const setAside = c.savings + c.investment;
   const targetTotal = targets.savings.target + targets.investment.target;
   // Ritmo: qué parte del mes ha pasado, para saber si el gasto va adelantado.
   const pace = data.days_in_month ? data.day / data.days_in_month : 0;
-
-  const series = data.series.map((s) => ({
-    label: shortMonth(s.month),
-    Ingresos: s.income / 100,
-    Gastos: s.expense / 100,
-    Inversión: s.investment / 100,
-    Ahorro: s.savings / 100,
-    Sobra: s.free / 100,
-  }));
-  const wealth = data.wealth.map((w) => ({ label: shortMonth(w.month), Inversión: w.investment / 100, Ahorro: w.savings / 100 }));
 
   return (
     <>
@@ -137,20 +128,10 @@ function FinanceView({ data }: { data: FinanceDashboard }) {
             <Text fw={600} mb="xs">Apartado este mes</Text>
             <TargetBar name="Inversión" {...targets.investment} />
             <TargetBar name="Ahorro" {...targets.savings} />
-          </Card>
-          <Card withBorder>
-            <Group justify="space-between" mb="xs">
-              <Text fw={600}>Patrimonio</Text>
-              <Text fw={700}>{eur(data.wealth_total.investment + data.wealth_total.savings)}</Text>
+            <Group justify="space-between" mt="xs">
+              <Text size="sm" c="dimmed">Patrimonio a final de mes</Text>
+              <Text size="sm" fw={600}>{eur(data.wealth_total.investment + data.wealth_total.savings)}</Text>
             </Group>
-            <Group gap="lg" mb="sm">
-              <Text size="sm"><Badge color="blue.8" size="xs" circle mr={6} /> Inversión {eur(data.wealth_total.investment)}</Text>
-              <Text size="sm"><Badge color="cyan.5" size="xs" circle mr={6} /> Ahorro {eur(data.wealth_total.savings)}</Text>
-            </Group>
-            <AreaChart h={170} data={wealth} dataKey="label" type="stacked" withDots={false} curveType="step"
-              series={[{ name: "Inversión", color: "blue.8" }, { name: "Ahorro", color: "cyan.5" }]}
-              valueFormatter={eur0} tickLine="none" gridAxis="y" withLegend={false} />
-            <Text size="xs" c="dimmed" mt={4}>Suma de lo apartado. No incluye la revalorización de las inversiones.</Text>
           </Card>
           {data.debts.length > 0 && (
             <Card withBorder>
@@ -170,32 +151,6 @@ function FinanceView({ data }: { data: FinanceDashboard }) {
           )}
         </Stack>
       </SimpleGrid>
-
-      {/* Mismas unidades (€) en las dos, pero preguntas distintas: dos gráficas, nunca doble eje. */}
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Card withBorder>
-          <Text fw={600} mb="sm">Ingresos y gastos por mes</Text>
-          <BarChart h={240} data={series} dataKey="label" valueFormatter={eur0} tickLine="none" gridAxis="y"
-            series={[{ name: "Ingresos", color: "teal.6" }, { name: "Gastos", color: "red.5" }]}
-            withLegend legendProps={{ verticalAlign: "top", height: 36 }} barProps={{ radius: [4, 4, 0, 0] }} />
-        </Card>
-        <Card withBorder>
-          <Text fw={600} mb="sm">Cuánto sobra cada mes</Text>
-          <BarChart h={240} data={series} dataKey="label" valueFormatter={eur0} tickLine="none" gridAxis="y"
-            series={[{ name: "Sobra", color: "gray.6" }]}
-            getBarColor={(v) => (v < 0 ? "red.5" : "teal.6")} barProps={{ radius: 4 }} />
-          <Text size="xs" c="dimmed" mt={4}>Ingresos − gastos − lo apartado a ahorro o inversión.</Text>
-        </Card>
-      </SimpleGrid>
-
-      <FinanceHistory />
-
-      <Card withBorder>
-        <Text fw={600} mb="sm">Apartado por mes</Text>
-        <BarChart h={200} data={series} dataKey="label" type="stacked" valueFormatter={eur0} tickLine="none" gridAxis="y"
-          series={[{ name: "Inversión", color: "blue.8" }, { name: "Ahorro", color: "cyan.5" }]}
-          withLegend legendProps={{ verticalAlign: "top", height: 36 }} />
-      </Card>
     </>
   );
 }

@@ -234,6 +234,10 @@ def test_history_filters():
     s = {x["key"]: x["cents"] for x in r["series"]}
     assert s == {"income": [300000, 0, 0], "expense": [2500, 0, 0], "investment": [0, 40000, 0], "savings": [0, 0, 0]}
 
+    assert {x["key"]: x["before"] for x in r["series"]} == {"income": 0, "expense": 1000, "investment": 0, "savings": 0}
+    r12 = client.get("/api/history?from=2026-12&to=2026-12", headers=h()).json()
+    assert {x["key"]: x["before"] for x in r12["series"]}["investment"] == 40000
+
     r = client.get("/api/history?from=2026-09&to=2026-10&categories=groceries", headers=h()).json()
     assert {x["key"]: x["cents"] for x in r["series"]}["expense"] == [1000, 2000]
 

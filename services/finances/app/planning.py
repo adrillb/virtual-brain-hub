@@ -236,9 +236,17 @@ def history(month_from: str = "", month_to: str = "", categories_filter: list[st
     index = {m: i for i, m in enumerate(months)}
     series = {k: [0] * len(months) for k in keys}
     _, _, last_day = fin.month_range(month_to)
-    for t in store.list(f"{month_from}-01", last_day):
+    # Lo acumulado antes del rango, para poder dibujar el patrimonio desde cualquier mes.
+    before = {k: 0 for k in keys}
+    for t in store.list(date_to=last_day):
+        if cats and t["category"] not in cats:
+            continue
         i = index.get(t["date"][:7])
-        if i is None or (cats and t["category"] not in cats):
+        if i is None:
+            if t["date"][:7] < month_from:
+                key = t["category"] if group == "category" else \
+                    {"to_investment": "investment", "to_savings": "savings"}.get(t["category"], t["type"])
+                before[key] += t["cents"]
             continue
         if group == "category":
             series[t["category"]][i] += t["cents"]
@@ -251,5 +259,5 @@ def history(month_from: str = "", month_to: str = "", categories_filter: list[st
         "first_month": first_month,
         "group": group,
         "series": [{"key": k, "name": categories.NAMES.get(k, k), "type": categories.KINDS.get(k, k),
-                    "cents": v, "total": sum(v)} for k, v in series.items()],
+                    "cents": v, "total": sum(v), "before": before[k]} for k, v in series.items()],
     }
