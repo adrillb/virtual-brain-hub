@@ -2,6 +2,7 @@ import {
   IconBallFootball,
   IconBasket,
   IconBriefcase,
+  IconChartLine,
   IconCar,
   IconCoin,
   IconDog,
@@ -9,6 +10,7 @@ import {
   IconGift,
   IconGlassCocktail,
   IconHome,
+  IconParking,
   IconPigMoney,
   IconPlane,
   IconReceiptTax,
@@ -48,12 +50,18 @@ export const EXPENSE_CATEGORIES: Category[] = [
 ];
 
 export const INCOME_CATEGORIES: Category[] = [
-  { id: "salary", name: "Salario", icon: IconBriefcase, color: "#4caf7a", aliases: ["Salary"] },
-  { id: "savings", name: "Ahorros", icon: IconPigMoney, color: "#66bb8f", aliases: ["Savings", "Deposits"] },
+  { id: "salary", name: "Nómina", icon: IconBriefcase, color: "#4caf7a", aliases: ["Salary", "Paycheck"] },
+  { id: "parking", name: "Parking", icon: IconParking, color: "#66bb8f", aliases: ["Parking"] },
   { id: "other_income", name: "Otros", icon: IconCoin, color: "#8fcfa9", aliases: ["Other"] },
 ];
 
-const ALL = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
+// Apartar: dinero que va a Ahorro o a Inversión. No es gasto, pero sale de lo que sobra en el mes.
+export const SET_ASIDE_CATEGORIES: Category[] = [
+  { id: "to_savings", name: "Ahorro", icon: IconPigMoney, color: "#5a9bd8", aliases: [] },
+  { id: "to_investment", name: "Inversión", icon: IconChartLine, color: "#3f74b8", aliases: [] },
+];
+
+const ALL = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, ...SET_ASIDE_CATEGORIES];
 
 export const categoryById = (id: string): Category | undefined => ALL.find((c) => c.id === id);
 

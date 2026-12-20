@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from svc_common import create_service
 from svc_common.auth import require_user_id
 
-from . import categories, monefy
+from . import categories, monefy, planning
 from . import finance as fin
 from .tools import authorize, prompt_context, registry, visible
 
@@ -80,6 +80,100 @@ async def import_monefy(body: ImportBody) -> dict:
     items = monefy.parse(body.csv)
     imported, skipped = await run_in_threadpool(fin.store.import_dedup, items, "monefy")
     return {"read": len(items), "imported": imported, "skipped": skipped}
+
+
+class PlanBody(BaseModel):
+    kind: str
+    key: str
+    cents: int
+    valid_from: str = ""
+
+
+class IdBody(BaseModel):
+    id: str
+
+
+class DebtBody(BaseModel):
+    id: str | None = None
+    creditor: str
+    initial_cents: int
+    note: str = ""
+
+
+class PaymentBody(BaseModel):
+    id: str | None = None
+    debt_id: str
+    date: str
+    cents: int
+    note: str = ""
+
+
+class GoalBody(BaseModel):
+    id: str | None = None
+    name: str
+    price_cents: int = 0
+    saved_cents: int = 0
+    done: bool = False
+
+
+@api.get("/plan")
+async def get_plan() -> dict:
+    return await run_in_threadpool(planning.get_plan)
+
+
+@api.post("/plan")
+async def set_plan(body: PlanBody) -> dict:
+    """Cambia un presupuesto, gasto fijo u objetivo desde un mes (por defecto el actual)."""
+    return await run_in_threadpool(planning.set_plan, body.kind, body.key, body.cents, body.valid_from)
+
+
+@api.get("/debts")
+async def get_debts() -> dict:
+    return {"debts": await run_in_threadpool(planning.get_debts)}
+
+
+@api.post("/debts")
+async def save_debt(body: DebtBody) -> dict:
+    return {"debts": await run_in_threadpool(planning.save_debt, body.model_dump())}
+
+
+@api.post("/debts/delete")
+async def delete_debt(body: IdBody) -> dict:
+    await run_in_threadpool(planning.store.delete_debt, body.id)
+    return {"debts": await run_in_threadpool(planning.get_debts)}
+
+
+@api.post("/debts/payments")
+async def save_payment(body: PaymentBody) -> dict:
+    return {"debts": await run_in_threadpool(planning.save_payment, body.model_dump())}
+
+
+@api.post("/debts/payments/delete")
+async def delete_payment(body: IdBody) -> dict:
+    await run_in_threadpool(planning.store.delete_payment, body.id)
+    return {"debts": await run_in_threadpool(planning.get_debts)}
+
+
+@api.get("/goals")
+async def get_goals() -> dict:
+    return {"goals": await run_in_threadpool(planning.store.goals)}
+
+
+@api.post("/goals")
+async def save_goal(body: GoalBody) -> dict:
+    return {"goals": await run_in_threadpool(planning.save_goal, body.model_dump())}
+
+
+@api.post("/goals/delete")
+async def delete_goal(body: IdBody) -> dict:
+    await run_in_threadpool(planning.store.delete_goal, body.id)
+    return {"goals": await run_in_threadpool(planning.store.goals)}
+
+
+@api.get("/dashboard")
+async def get_dashboard(month: str = Query("", description="YYYY-MM; vacío = mes actual"),
+                        months: int = Query(12, ge=3, le=60)) -> dict:
+    return await run_in_threadpool(planning.dashboard, month, months)
 
 
 @api.get("/summary")

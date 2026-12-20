@@ -27,10 +27,18 @@ SPA_DIR = Path(os.environ.get("WEB_SPA_DIR", GATEWAY_DIR.parent / "spa" / "dist"
 LOGIN_MAX_FAILURES = int(os.environ.get("WEB_LOGIN_MAX_FAILURES", "5"))
 LOGIN_LOCK_S = int(os.environ.get("WEB_LOGIN_LOCK_S", "900"))
 
-# La web es de solo lectura salvo estos POST: el resumen diario y los movimientos de la app de gastos.
+# La web es de solo lectura salvo estos POST: el resumen diario y lo que edita la app de gastos
+# (movimientos, presupuestos, fijos, objetivos, deudas y bucket list).
 ALLOWED_POSTS = {
     ("tasks", "daily-summary/send"),
     ("finances", "transactions"),
     ("finances", "transactions/delete"),
     ("finances", "import/monefy"),
+    ("finances", "plan"),
+    ("finances", "debts"),
+    ("finances", "debts/delete"),
+    ("finances", "debts/payments"),
+    ("finances", "debts/payments/delete"),
+    ("finances", "goals"),
+    ("finances", "goals/delete"),
 }

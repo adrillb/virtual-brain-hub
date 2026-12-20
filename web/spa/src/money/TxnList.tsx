@@ -12,7 +12,7 @@ const asDate = (iso: string) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
-const signed = (t: Txn) => (t.type === "expense" ? -t.cents : t.cents);
+const signed = (t: Txn) => (t.type === "income" ? t.cents : -t.cents);
 
 interface Group {
   key: string;
@@ -77,7 +77,7 @@ export default function TxnList({ mode, txns, onDelete }: {
                   const cat = categoryById(t.category);
                   return (
                     <button key={t.id} className="money-item" onClick={() => onDelete(t)}>
-                      <span className={`money-dot ${t.type === "expense" ? "is-expense" : "is-income"}`} />
+                      <span className={`money-dot is-${t.type.replace("_", "-")}`} />
                       {mode === "category" ? (
                         <>
                           <Money value={t.cents} className="money-item-amount" />

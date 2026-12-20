@@ -19,16 +19,26 @@ EXPENSE = [
 ]
 
 INCOME = [
-    ("salary", "Salario", ["Salary"]),
-    ("savings", "Ahorros", ["Savings", "Deposits"]),
-    ("other_income", "Otros", ["Other"]),
+    ("salary", "Nómina", ["Salary", "Paycheck", "Nomina"]),
+    ("parking", "Parking", ["Parking"]),
+    ("other_income", "Otros", ["Other", "Data collector", "Savings", "Deposits", "Edenred"]),
 ]
 
-ALL = [(cid, name, aliases, "expense") for cid, name, aliases in EXPENSE] + [
-    (cid, name, aliases, "income") for cid, name, aliases in INCOME
+# Dinero que se aparta: no es gasto, pero sale de lo que sobra en el mes.
+SET_ASIDE = [
+    ("to_savings", "Ahorro", ["Savings", "Ahorro"]),
+    ("to_investment", "Inversión", ["Investments", "Investment", "Inversion"]),
 ]
+
+ALL = (
+    [(cid, name, aliases, "expense") for cid, name, aliases in EXPENSE]
+    + [(cid, name, aliases, "income") for cid, name, aliases in INCOME]
+    + [(cid, name, aliases, "set_aside") for cid, name, aliases in SET_ASIDE]
+)
 NAMES = {cid: name for cid, name, _, _ in ALL}
 KINDS = {cid: kind for cid, _, _, kind in ALL}
+# Objetivos de apartado: clave del plan -> categoría
+TARGETS = {"savings": "to_savings", "investment": "to_investment"}
 
 
 def resolve(value: str, kind: str | None = None) -> str | None:
@@ -43,4 +53,4 @@ def resolve(value: str, kind: str | None = None) -> str | None:
 
 
 def fallback(kind: str) -> str:
-    return EXPENSE[-1][0] if kind == "expense" else INCOME[-1][0]
+    return {"expense": EXPENSE[-1][0], "income": INCOME[-1][0], "set_aside": SET_ASIDE[0][0]}[kind]

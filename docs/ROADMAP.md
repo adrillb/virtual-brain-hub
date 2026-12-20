@@ -124,8 +124,30 @@ Reglas:
 - Tools del bot: `get_month_summary`, `list_transactions`, `add_transaction` (escritura).
 - Personal: solo los IDs de `FINANCES_USER_IDS` ven las tools y la API.
 - La app guarda una copia y una cola de cambios en el móvil: funciona sin conexión y envía al volver.
-- Pendiente: dashboard de finanzas en la web; revisar qué partes de `personal-finances-insights`
-  (informes, presupuesto) merece la pena traer.
+- Construido además (2026-12-20): apartados, plan con historial (`GET/POST /api/plan`), deudas, bucket list,
+  `GET /api/dashboard` y la pestaña **Finanzas** de la web. Los ajustes se editan en la app (menú ⋮).
+- Histórico cargado desde el Sheet con `python -m app.import_bundle datos.json` (gastos de Monefy, ingresos
+  por fuente, inversión mes a mes, presupuestos, fijos por año y deudas).
+
+#### Diseño acordado para sustituir el Google Sheet (2026-12-20)
+Preguntas que debe responder: en qué se va el dinero, si el mes va bien frente a lo previsto, cuánto sobra
+y cómo crece el patrimonio. Se revisa más o menos una vez por semana.
+
+- **Tres tipos de movimiento:** gasto, ingreso y **apartado** (destino Ahorro o Inversión). El apartado se
+  apunta desde la app como los demás; no cuenta como gasto, pero sí resta de lo que sobra en el mes.
+- **Ingresos:** categorías Nómina, Parking y Otros (Data Collector ya no existe). Siempre a mano.
+- **Objetivo de apartado:** una cifra vigente para Ahorro y otra para Inversión, que se cambian cuando
+  se quiera; cada mes usa la que estaba vigente entonces (cambiarla no reescribe el pasado).
+- **Presupuesto por categoría:** igual, uno vigente por categoría con historial. El total es la suma.
+- **Gastos fijos:** lista (alquiler, internet, agua, luz, gas…) cuya suma es el presupuesto de Casa.
+  El gasto real se apunta a mano cuando se paga. Se elimina el "+540 €" del Sheet.
+- **Patrimonio:** total acumulado de Ahorro e Inversión. Se conserva el histórico de inversión
+  (del Sheet actual, no de la plantilla compartida); el de ahorro no.
+- **Deudas:** aparte de los gastos: acreedor, importe inicial y pagos; queda lo pendiente y el %.
+- **Bucket list:** la función existe pero empieza vacía.
+- **Dónde se edita:** presupuestos, fijos, objetivos, deudas y bucket list en la app `/dinero`.
+  El dashboard de la web los muestra.
+- Higiene cuenta como cualquier categoría (en el Sheet se perdía).
 
 ### web-svc + SPA (decidido y construido el 2026-12-19)
 - Login con una contraseña (hash en `.env`), sesión en cookie firmada `HttpOnly` que dura **30 días**.
@@ -175,5 +197,5 @@ Reglas:
 | **1. tasks-svc + bot nuevo** ✅ | Portar MeisterTask y permisos a `tasks-svc`; bot genérico que descubre tools; `/notify`; resumen diario | El bot nuevo (token de pruebas) hace todo lo que hace el actual |
 | **2. Sustitución** 🟡 (en producción desde el 2026-12-19; archivar el viejo el 26) | Cambiar el token de producción al bot nuevo (`scripts/switch-bot.sh`), parar virtual-brain y archivarlo | Una semana sin incidencias |
 | **3. Web** ✅ (2026-12-19) | `web-svc` con contraseña y proxy; SPA con inicio (salud de servicios) y dashboard de tareas | Acceso desde el móvil por Tailscale |
-| **4. finances-svc** 🟡 | Servicio, app de gastos sincronizada y tools del bot hechos (2026-12-20). Falta el dashboard de finanzas en la web | Dashboard de finanzas en la web y preguntas por Telegram |
+| **4. finances-svc** ✅ | Servicio, app de gastos sincronizada, tools del bot, ajustes y pestaña Finanzas (2026-12-20) | Dashboard de finanzas en la web y preguntas por Telegram |
 | **5+** | Escritura de gastos por Telegram, alertas, informe semanal, nuevos módulos (sistema, hábitos…) | — |

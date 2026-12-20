@@ -9,7 +9,7 @@ import { api, ApiError } from "../api";
 export interface Txn {
   id: string;
   date: string; // YYYY-MM-DD (fecha local)
-  type: "expense" | "income";
+  type: "expense" | "income" | "set_aside";
   category: string;
   cents: number; // siempre positivo
   note: string;
@@ -218,3 +218,14 @@ export function splitEuros(cents: number): { whole: string; decimals: string } {
   );
   return { whole: `${sign}${whole}`, decimals: `,${String(abs % 100).padStart(2, "0")} €` };
 }
+
+// "12,5" -> 1250; vacío o no válido -> null
+export function parseEuros(text: string): number | null {
+  const t = text.trim().replace(/\./g, "").replace(",", ".");
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
+}
+
+// 1250 -> "12,50"
+export const centsToInput = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");

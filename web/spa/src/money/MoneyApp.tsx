@@ -1,4 +1,7 @@
-import { IconCalendarEvent, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconRefresh, IconTag } from "@tabler/icons-react";
+import {
+  IconCalendarEvent, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconListCheck, IconPigMoney, IconRefresh,
+  IconReportMoney, IconScale, IconTag, IconHome,
+} from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AddSheet from "./AddSheet";
@@ -6,6 +9,7 @@ import { type Category, EXPENSE_CATEGORIES } from "./categories";
 import Donut from "./Donut";
 import "./money.css";
 import Money from "./MoneyText";
+import Settings, { type SettingsTab } from "./Settings";
 import TxnList, { type ListMode } from "./TxnList";
 import { monthKey, monthLabel, shiftMonth, todayIso, type Txn, useTxns } from "./store";
 
@@ -50,6 +54,7 @@ export default function MoneyApp() {
   const [listOpen, setListOpen] = useState(false);
   const [listMode, setListMode] = useState<ListMode>(() => (localStorage.getItem("vbh-money-list") as ListMode) || "category");
   const [menu, setMenu] = useState(false);
+  const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -84,7 +89,9 @@ export default function MoneyApp() {
   }, [monthTxns]);
   const expense = monthTxns.filter((t) => t.type === "expense").reduce((s, t) => s + t.cents, 0);
   const income = monthTxns.filter((t) => t.type === "income").reduce((s, t) => s + t.cents, 0);
-  const balance = income - expense;
+  const setAside = monthTxns.filter((t) => t.type === "set_aside").reduce((s, t) => s + t.cents, 0);
+  // Lo que sobra: lo apartado a ahorro o inversión no es gasto, pero tampoco queda libre.
+  const balance = income - expense - setAside;
   const slices = EXPENSE_CATEGORIES.map((c) => ({ color: c.color, cents: byCategory.get(c.id) ?? 0 }));
   const currentYear = todayIso().slice(0, 4);
 
@@ -127,7 +134,7 @@ export default function MoneyApp() {
       onTouchEnd={(e) => {
         const start = touch.current;
         touch.current = null;
-        if (!start || sheet || held) return;
+        if (!start || sheet || held || settings) return;
         const dx = e.changedTouches[0].clientX - start.x;
         const dy = e.changedTouches[0].clientY - start.y;
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.2) {
@@ -156,6 +163,18 @@ export default function MoneyApp() {
             <div className="money-menu" onClick={() => setMenu(false)}>
               <button onClick={() => fileRef.current?.click()}>
                 <IconFileImport size={18} /> Importar CSV de Monefy
+              </button>
+              <button onClick={() => setSettings("plan")}>
+                <IconReportMoney size={18} /> Presupuesto y objetivos
+              </button>
+              <button onClick={() => setSettings("fixed")}>
+                <IconHome size={18} /> Gastos fijos
+              </button>
+              <button onClick={() => setSettings("debts")}>
+                <IconScale size={18} /> Deudas
+              </button>
+              <button onClick={() => setSettings("goals")}>
+                <IconListCheck size={18} /> Bucket list
               </button>
               <button onClick={() => syncNow()}>
                 <IconRefresh size={18} /> Sincronizar ahora
@@ -248,6 +267,10 @@ export default function MoneyApp() {
         <button className="money-round is-expense" onClick={() => setAdding({ type: "expense" })} aria-label="Añadir gasto">
           <span />
         </button>
+        <button className="money-round-small" onClick={() => setAdding({ type: "set_aside" })} aria-label="Apartar a ahorro o inversión">
+          <IconPigMoney size={30} stroke={1.6} />
+          {setAside > 0 && <Money value={setAside} className="money-round-small-total" />}
+        </button>
         <button className="money-round is-income" onClick={() => setAdding({ type: "income" })} aria-label="Añadir ingreso">
           <span />
         </button>
@@ -266,10 +289,12 @@ export default function MoneyApp() {
               setDirection(null);
               setMonth(monthKey(t.date));
             }
-            flash(t.type === "expense" ? "Gasto añadido" : "Ingreso añadido");
+            flash({ expense: "Gasto añadido", income: "Ingreso añadido", set_aside: "Apartado añadido" }[t.type]);
           }}
         />
       )}
+
+      {settings && <Settings initialTab={settings} onClose={() => setSettings(null)} flash={flash} />}
 
       {toast && <div className="money-toast">{toast}</div>}
     </div>

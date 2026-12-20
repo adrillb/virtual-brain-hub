@@ -1,5 +1,5 @@
 import { ActionIcon, AppShell, Center, Group, Loader, Tabs, Text, Tooltip } from "@mantine/core";
-import { IconBrain, IconChecklist, IconCoin, IconLogout, IconMessageChatbot, IconServer } from "@tabler/icons-react";
+import { IconBrain, IconChecklist, IconCoin, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError, setUnauthorizedHandler } from "./api";
@@ -9,6 +9,7 @@ import TasksPage from "./pages/Tasks";
 
 // Las gráficas (recharts) solo se descargan al abrir la pantalla del bot.
 const BotPage = lazy(() => import("./pages/Bot"));
+const FinancesPage = lazy(() => import("./pages/Finances"));
 // Prototipo de la app de gastos: pantalla completa, sin la cabecera del panel.
 const MoneyApp = lazy(() => import("./money/MoneyApp"));
 
@@ -17,6 +18,7 @@ const AUTH_FLAG = "vbh-authed";
 const PAGES = [
   { path: "/sistema", label: "Sistema", icon: IconServer },
   { path: "/tareas", label: "Tareas", icon: IconChecklist },
+  { path: "/finanzas", label: "Finanzas", icon: IconWallet },
   { path: "/bot", label: "Bot", icon: IconMessageChatbot },
 ];
 
@@ -112,6 +114,14 @@ export default function App() {
             element={
               <Suspense fallback={<Center p="xl"><Loader /></Center>}>
                 <BotPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/finanzas"
+            element={
+              <Suspense fallback={<Center p="xl"><Loader /></Center>}>
+                <FinancesPage />
               </Suspense>
             }
           />

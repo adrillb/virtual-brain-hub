@@ -11,6 +11,7 @@ registry = ToolRegistry()
 
 _EXPENSE_NAMES = [name for _, name, _ in categories.EXPENSE]
 _INCOME_NAMES = [name for _, name, _ in categories.INCOME]
+_SET_ASIDE_NAMES = [name for _, name, _ in categories.SET_ASIDE]
 
 
 def _euros(cents: int) -> str:
@@ -19,21 +20,30 @@ def _euros(cents: int) -> str:
 
 @registry.tool(
     name="get_month_summary",
-    description="Resumen de finanzas de un mes: ingresos, gastos, balance y total por categoría. "
-                "Úsalo para preguntas como '¿cuánto llevo gastado este mes?' o '¿cuánto gasté en comida en noviembre?'.",
+    description="Resumen de finanzas de un mes: ingresos, gastos, apartado (ahorro e inversión), lo que sobra, "
+                "total por categoría y presupuesto. Úsalo para '¿cuánto llevo gastado este mes?', "
+                "'¿voy bien con el presupuesto?' o '¿cuánto gasté en comida en noviembre?'.",
     parameters={
         "type": "object",
         "properties": {"month": {"type": "string", "description": "Mes en formato YYYY-MM. Vacío = mes actual."}},
     },
 )
 def get_month_summary(user_id: str, month: str = "") -> dict:
+    from . import planning
+
     s = fin.summary(month)
+    plan = planning.plan_at(s["month"])
     return {
         **s,
         "income": _euros(s["income_cents"]),
         "expense": _euros(s["expense_cents"]),
-        "balance": _euros(s["balance_cents"]),
-        "by_category": [{**r, "amount": _euros(r["cents"])} for r in s["by_category"]],
+        "set_aside": _euros(s["set_aside_cents"]),
+        "free_after_set_aside": _euros(s["balance_cents"]),
+        "budget_total": _euros(sum(plan["budgets"].values())),
+        "set_aside_targets": {k: _euros(v) for k, v in plan["targets"].items()},
+        "by_category": [{**r, "amount": _euros(r["cents"]),
+                         "budget": _euros(plan["budgets"][r["category"]]) if r["category"] in plan["budgets"] else None}
+                        for r in s["by_category"]],
     }
 
 
@@ -47,7 +57,7 @@ def get_month_summary(user_id: str, month: str = "") -> dict:
             "date_from": {"type": "string", "description": "Fecha inicial YYYY-MM-DD (incluida)"},
             "date_to": {"type": "string", "description": "Fecha final YYYY-MM-DD (incluida)"},
             "category": {"type": "string", "description": "Categoría (opcional)",
-                         "enum": [""] + _EXPENSE_NAMES + _INCOME_NAMES},
+                         "enum": [""] + _EXPENSE_NAMES + _INCOME_NAMES + _SET_ASIDE_NAMES},
         },
         "required": ["date_from", "date_to"],
     },
@@ -66,14 +76,15 @@ def list_transactions(user_id: str, date_from: str, date_to: str, category: str 
 
 @registry.tool(
     name="add_transaction",
-    description="Apunta un gasto o un ingreso. El importe es positivo, en euros. "
-                "Sin fecha, se apunta hoy. Elige la categoría que mejor encaje.",
+    description="Apunta un gasto, un ingreso o un apartado (dinero que se manda a Ahorro o Inversión). "
+                "El importe es positivo, en euros. Sin fecha, se apunta hoy. Elige la categoría que mejor encaje.",
     parameters={
         "type": "object",
         "properties": {
-            "type": {"type": "string", "enum": ["expense", "income"], "description": "expense = gasto, income = ingreso"},
-            "category": {"type": "string", "enum": _EXPENSE_NAMES + _INCOME_NAMES,
-                         "description": "Categoría (de gasto o de ingreso según el tipo)"},
+            "type": {"type": "string", "enum": ["expense", "income", "set_aside"],
+                     "description": "expense = gasto, income = ingreso, set_aside = apartar a ahorro o inversión"},
+            "category": {"type": "string", "enum": _EXPENSE_NAMES + _INCOME_NAMES + _SET_ASIDE_NAMES,
+                         "description": "Categoría acorde al tipo (Ahorro o Inversión si es set_aside)"},
             "amount": {"type": "number", "description": "Importe en euros, positivo (p. ej. 12.5)"},
             "note": {"type": "string", "description": "Nota breve: qué es o dónde (opcional)"},
             "date": {"type": "string", "description": "Fecha YYYY-MM-DD (opcional, por defecto hoy)"},
@@ -112,6 +123,8 @@ def prompt_context(user_id: str) -> str:
     return (
         "Llevas las finanzas personales del usuario, en euros. "
         f"Categorías de gasto: {', '.join(_EXPENSE_NAMES)}. Categorías de ingreso: {', '.join(_INCOME_NAMES)}. "
+        "Además existe el apartado (set_aside): dinero que manda a Ahorro o a Inversión; no es un gasto, "
+        "pero resta de lo que le sobra en el mes. "
         "Cuando el usuario cuente que ha gastado o cobrado algo, apúntalo con add_transaction y confirma "
         "importe, categoría y fecha en una frase. Horus es su perro. "
         "Para consultas usa get_month_summary o list_transactions."

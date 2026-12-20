@@ -1,6 +1,6 @@
 import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconWallet } from "@tabler/icons-react";
 import { useRef, useState } from "react";
-import { type Category, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "./categories";
+import { type Category, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SET_ASIDE_CATEGORIES } from "./categories";
 import { splitEuros, todayIso, type Txn } from "./store";
 
 const OPS = ["+", "−", "×", "÷"];
@@ -50,8 +50,12 @@ export default function AddSheet({ type, preset, closing, onSave, onClose }: {
   const [picking, setPicking] = useState(false);
   const dateRef = useRef<HTMLInputElement>(null);
 
-  const isExpense = type === "expense";
-  const categories = isExpense ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+  const categories = { expense: EXPENSE_CATEGORIES, income: INCOME_CATEGORIES, set_aside: SET_ASIDE_CATEGORIES }[type];
+  const text = {
+    expense: { title: "Nuevo gasto", pick: "Gasto de", cls: "is-expense" },
+    income: { title: "Nuevo ingreso", pick: "Ingreso de", cls: "is-income" },
+    set_aside: { title: "Apartar", pick: "Apartar", cls: "is-set-aside" },
+  }[type];
   const hasOps = /[+−×÷]/.test(expr);
   const cents = evaluate(expr) ?? 0;
 
@@ -91,13 +95,13 @@ export default function AddSheet({ type, preset, closing, onSave, onClose }: {
         <button className="money-icon-btn" onClick={picking ? () => setPicking(false) : onClose} aria-label="Volver">
           <IconArrowLeft size={26} stroke={1.8} />
         </button>
-        <span className="money-sheet-title">{isExpense ? "Nuevo gasto" : "Nuevo ingreso"}</span>
+        <span className="money-sheet-title">{text.title}</span>
       </header>
 
       {picking ? (
         <div className="money-pick money-fade-in">
           <p className="money-pick-title">
-            {isExpense ? "Gasto de" : "Ingreso de"} <strong>{result.whole}{result.decimals}</strong>
+            {text.pick} <strong>{result.whole}{result.decimals}</strong>
           </p>
           <div className="money-pick-grid">
             {categories.map((c) => (
@@ -117,7 +121,7 @@ export default function AddSheet({ type, preset, closing, onSave, onClose }: {
               onChange={(e) => setDate(e.currentTarget.value || todayIso())} />
           </button>
 
-          <div className={`money-add-amount ${isExpense ? "is-expense" : "is-income"}`}>
+          <div className={`money-add-amount ${text.cls}`}>
             <div className="money-add-currency">
               {preset ? <preset.icon size={36} stroke={1.3} /> : <IconWallet size={36} stroke={1.3} />}
               <span>{preset ? preset.name : "EUR"}</span>
@@ -149,7 +153,7 @@ export default function AddSheet({ type, preset, closing, onSave, onClose }: {
           </div>
           <button className="money-calc-confirm" disabled={cents <= 0}
             onClick={() => (preset ? save(preset) : setPicking(true))}>
-            {preset ? `Añadir a ${preset.name}` : "Elegir categoría"}
+            {preset ? `Añadir a ${preset.name}` : type === "set_aside" ? "¿Ahorro o inversión?" : "Elegir categoría"}
           </button>
         </div>
       )}

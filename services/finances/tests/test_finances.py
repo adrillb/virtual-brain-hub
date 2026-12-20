@@ -99,3 +99,124 @@ def test_tools_visibility_and_add():
     s = client.post("/tools/get_month_summary", json={}, headers=h()).json()
     body = s.get("result", s)
     assert body["expense_cents"] == 2340 and body["expense"] == "23,40 €"
+
+
+# --- Plan, apartados, deudas y dashboard -----------------------------------------------------
+
+from app import planning  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def clean_plan():
+    for t in ("plan", "debt_payments", "debts", "goals"):
+        fin.store._conn.execute(f"DELETE FROM {t}")
+    fin.store._conn.commit()
+
+
+def test_plan_keeps_history_and_house_comes_from_fixed():
+    for body in [
+        {"kind": "budget", "key": "groceries", "cents": 12000, "valid_from": "2026-01"},
+        {"kind": "budget", "key": "groceries", "cents": 15000, "valid_from": "2026-07"},
+        {"kind": "budget", "key": "house", "cents": 99900, "valid_from": "2026-01"},
+        {"kind": "fixed", "key": "Alquiler", "cents": 48925, "valid_from": "2026-01"},
+        {"kind": "fixed", "key": "Internet", "cents": 1350, "valid_from": "2026-01"},
+        {"kind": "fixed", "key": "Internet", "cents": 0, "valid_from": "2026-09"},  # se da de baja
+        {"kind": "target", "key": "investment", "cents": 40000, "valid_from": "2026-01"},
+    ]:
+        assert client.post("/api/plan", json=body, headers=h()).status_code == 200, body
+    june, july, oct_ = (planning.plan_at(m) for m in ("2026-06", "2026-07", "2026-10"))
+    assert june["budgets"]["groceries"] == 12000 and july["budgets"]["groceries"] == 15000
+    assert june["budgets"]["house"] == 48925 + 1350          # fijos mandan sobre el presupuesto propio
+    assert oct_["budgets"]["house"] == 48925 and oct_["fixed"] == {"Alquiler": 48925}
+    assert june["targets"] == {"savings": 0, "investment": 40000}
+    assert "2025-12" < "2026-01" and planning.plan_at("2025-12")["budgets"] == {}
+
+
+@pytest.mark.parametrize("body", [
+    {"kind": "budget", "key": "salary", "cents": 1},        # no es categoría de gasto
+    {"kind": "target", "key": "coche", "cents": 1},
+    {"kind": "fixed", "key": "", "cents": 1},
+    {"kind": "otro", "key": "x", "cents": 1},
+    {"kind": "budget", "key": "groceries", "cents": -1},
+    {"kind": "budget", "key": "groceries", "cents": 1, "valid_from": "2026-13"},
+])
+def test_plan_validation(body):
+    assert client.post("/api/plan", json=body, headers=h()).status_code == 422
+
+
+def test_set_aside_counts_out_of_free_money():
+    client.post("/api/transactions", json={"transactions": [
+        txn(type="income", category="salary", cents=200000),
+        txn(cents=50000),
+        txn(type="set_aside", category="to_investment", cents=40000),
+        txn(type="set_aside", category="to_savings", cents=30000),
+    ]}, headers=h())
+    s = client.get("/api/summary?month=2026-12", headers=h()).json()
+    assert s["expense_cents"] == 50000 and s["set_aside_cents"] == 70000 and s["balance_cents"] == 80000
+    assert client.post("/api/transactions", json={"transactions": [txn(type="set_aside", category="groceries")]},
+                       headers=h()).status_code == 422
+
+
+def test_debts_and_payments():
+    d = client.post("/api/debts", json={"creditor": "Papá", "initial_cents": 1100000}, headers=h()).json()["debts"][0]
+    client.post("/api/debts/payments", json={"debt_id": d["id"], "date": "2026-06-01", "cents": 100000}, headers=h())
+    r = client.post("/api/debts/payments", json={"debt_id": d["id"], "date": "2026-07-01", "cents": 50000}, headers=h())
+    debt = r.json()["debts"][0]
+    assert debt["remaining_cents"] == 950000 and debt["progress"] == round(150000 / 1100000, 4)
+    pid = debt["payments"][0]["id"]
+    debt = client.post("/api/debts/payments/delete", json={"id": pid}, headers=h()).json()["debts"][0]
+    assert debt["remaining_cents"] == 1000000
+    assert client.post("/api/debts/payments", json={"debt_id": str(uuid.uuid4()), "date": "2026-06-01", "cents": 1},
+                       headers=h()).status_code == 404
+    assert client.post("/api/debts/delete", json={"id": d["id"]}, headers=h()).json()["debts"] == []
+
+
+def test_goals_start_empty_and_save():
+    assert client.get("/api/goals", headers=h()).json() == {"goals": []}
+    g = client.post("/api/goals", json={"name": "Parapente", "price_cents": 120000}, headers=h()).json()["goals"]
+    assert g[0]["name"] == "Parapente" and g[0]["saved_cents"] == 0
+
+
+def test_dashboard():
+    client.post("/api/plan", json={"kind": "budget", "key": "groceries", "cents": 20000, "valid_from": "2026-01"}, headers=h())
+    client.post("/api/plan", json={"kind": "target", "key": "investment", "cents": 40000, "valid_from": "2026-01"}, headers=h())
+    client.post("/api/transactions", json={"transactions": [
+        txn(date="2026-10-03", cents=10000), txn(date="2026-11-03", cents=30000),
+        txn(date="2026-12-03", cents=15000),
+        txn(date="2026-12-01", type="income", category="salary", cents=200000),
+        txn(date="2025-10-01", type="set_aside", category="to_investment", cents=150000),  # histórico
+        txn(date="2026-12-01", type="set_aside", category="to_investment", cents=40000),
+    ]}, headers=h())
+    d = client.get("/api/dashboard?month=2026-12&months=6", headers=h()).json()
+    assert d["current"] == {"month": "2026-12", "income": 200000, "expense": 15000, "savings": 0,
+                            "investment": 40000, "free": 145000}
+    g = next(r for r in d["by_category"] if r["category"] == "groceries")
+    assert g == {"category": "groceries", "name": "Supermercado", "spent": 15000, "budget": 20000, "avg_6m": 20000}
+    assert d["targets"]["investment"] == {"target": 40000, "actual": 40000}
+    assert [s["month"] for s in d["series"]] == ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]
+    assert d["wealth_total"] == {"savings": 0, "investment": 190000}   # incluye lo anterior a la ventana
+    assert d["wealth"][-1] == {"month": "2026-12", "savings": 0, "investment": 190000}
+
+
+def test_migration_from_v0(tmp_path):
+    import sqlite3
+
+    from app.db import Store
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+    CREATE TABLE transactions (id TEXT PRIMARY KEY, date TEXT NOT NULL,
+      type TEXT NOT NULL CHECK (type IN ('expense', 'income')), category TEXT NOT NULL,
+      cents INTEGER NOT NULL CHECK (cents > 0), note TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'app',
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+    INSERT INTO transactions VALUES ('a', '2026-01-01', 'income', 'savings', 100, '', 'app', 'x', 'x', NULL);
+    INSERT INTO transactions VALUES ('b', '2026-01-02', 'expense', 'groceries', 200, 'pan', 'app', 'x', 'x', 'borrado');
+    """)
+    conn.commit()
+    conn.close()
+    s = Store(path)
+    assert [(t["id"], t["category"]) for t in s.list()] == [("a", "other_income")]
+    s.upsert([{"id": str(uuid.uuid4()), "date": "2026-01-03", "type": "set_aside", "category": "to_savings", "cents": 5}])
+    assert s.count() == 2
+    assert Store(path).count() == 2     # reabrir no vuelve a migrar
