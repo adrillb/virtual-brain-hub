@@ -2,12 +2,23 @@
    Todo se ajusta a la altura de la pantalla (dvh y container queries) para que nada se pise. */
 
 .money-app {
-  --green: #7cc794;
-  --green-dark: #5fb37b;
-  --red: #f08080;
-  --red-dark: #e06666;
+  /* Colores de la app: MoneyApp los pone según el estilo elegido en Ajustes (estos son los de Clásico). */
+  --primary: #7cc794;
+  --primary-dark: #5fb37b;
+  --income: #7cc794;
+  --income-dark: #5fb37b;
+  --expense: #f08080;
+  --expense-dark: #e06666;
+  --set-aside: #5a9bd8;
   --bg: #f1fbf4;
   --ink: #4a5a52;
+  /* Tonos derivados: superficies teñidas del principal y grises teñidos del texto. */
+  --tint-1: color-mix(in srgb, var(--primary) 6%, #fff);
+  --tint-2: color-mix(in srgb, var(--primary) 12%, #fff);
+  --tint-3: color-mix(in srgb, var(--primary) 22%, #fff);
+  --tint-4: color-mix(in srgb, var(--primary) 40%, #fff);
+  --muted: color-mix(in srgb, var(--ink) 52%, #fff);
+  --muted-2: color-mix(in srgb, var(--ink) 38%, #fff);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   position: fixed;
   inset: 0;
@@ -44,7 +55,7 @@
   gap: 8px;
   padding: 8px;
   padding-top: max(8px, env(safe-area-inset-top));
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
   z-index: 3;
@@ -117,7 +128,7 @@
 }
 
 .money-app .money-menu button:active {
-  background: #eef6f0;
+  background: var(--tint-2);
 }
 
 /* ---------- Meses ---------- */
@@ -129,7 +140,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  color: var(--green-dark);
+  color: var(--primary-dark);
   font-size: 19px;
   white-space: nowrap;
 }
@@ -140,7 +151,7 @@
 
 .money-app .money-months .side {
   position: absolute;
-  color: var(--green-dark);
+  color: var(--primary-dark);
   opacity: 0.7;
   white-space: nowrap;
 }
@@ -281,7 +292,7 @@
 }
 
 .money-held-fill {
-  fill: var(--green);
+  fill: var(--primary);
 }
 
 .money-held-name {
@@ -328,13 +339,13 @@
 }
 
 .money-donut-income {
-  fill: #4caf7a;
+  fill: var(--income-dark);
   font-size: 22px;
   font-weight: 500;
 }
 
 .money-donut-expense {
-  fill: #d9706f;
+  fill: var(--expense-dark);
   font-size: 24px;
   font-weight: 500;
 }
@@ -361,14 +372,14 @@
   height: 44px;
   display: grid;
   place-items: center;
-  color: var(--green-dark);
+  color: var(--primary-dark);
   border-radius: 8px;
 }
 
 .money-lines span {
   width: 52px;
   height: 18px;
-  background: repeating-linear-gradient(to bottom, var(--green) 0 2px, transparent 2px 8px);
+  background: repeating-linear-gradient(to bottom, var(--primary) 0 2px, transparent 2px 8px);
   opacity: 0.85;
 }
 
@@ -396,11 +407,11 @@
 }
 
 .money-app .money-balance.is-negative {
-  background: var(--red);
+  background: var(--expense);
 }
 
 .money-app .money-balance.is-positive {
-  background: var(--green);
+  background: var(--income);
 }
 
 /* ---------- Lista de movimientos ---------- */
@@ -428,7 +439,7 @@
 
 .money-chevron {
   flex: none;
-  color: #9aa9a0;
+  color: var(--muted);
   transition: transform 0.25s var(--ease);
 }
 
@@ -453,7 +464,7 @@
   height: 24px;
   padding: 0 7px;
   border-radius: 12px;
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   font-size: 14px;
   line-height: 24px;
@@ -506,11 +517,11 @@
 }
 
 .money-dot.is-expense {
-  background: #ef5b5b;
+  background: var(--expense-dark);
 }
 
 .money-dot.is-income {
-  background: #4caf7a;
+  background: var(--income-dark);
 }
 
 .money-item-amount {
@@ -557,11 +568,11 @@
 }
 
 .money-neg {
-  color: var(--red-dark);
+  color: var(--expense-dark);
 }
 
 .money-pos {
-  color: var(--green-dark);
+  color: var(--income-dark);
 }
 
 .money-empty {
@@ -599,13 +610,13 @@
 }
 
 .money-app .money-round.is-expense {
-  border-color: var(--red);
-  color: var(--red);
+  border-color: var(--expense);
+  color: var(--expense);
 }
 
 .money-app .money-round.is-income {
-  border-color: var(--green);
-  color: var(--green);
+  border-color: var(--income);
+  color: var(--income);
 }
 
 /* El − y el + dibujados con barras, para que queden centrados con cualquier fuente. */
@@ -645,7 +656,7 @@
 
 .money-sheet-header {
   flex: none;
-  background: var(--green);
+  background: var(--primary);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -704,11 +715,11 @@
 }
 
 .money-add-amount.is-expense {
-  background: var(--red);
+  background: var(--expense);
 }
 
 .money-add-amount.is-income {
-  background: var(--green);
+  background: var(--income);
 }
 
 .money-add-currency {
@@ -784,12 +795,12 @@
   gap: 12px;
   margin: clamp(16px, 4dvh, 40px) 8px 0;
   padding-bottom: 6px;
-  border-bottom: 1.5px solid #b9c7be;
-  color: var(--green-dark);
+  border-bottom: 1.5px solid var(--muted-2);
+  color: var(--primary-dark);
 }
 
 .money-add-note:focus-within {
-  border-bottom-color: var(--green);
+  border-bottom-color: var(--primary);
 }
 
 .money-add-note input {
@@ -803,7 +814,7 @@
 }
 
 .money-add-note input::placeholder {
-  color: #8a978f;
+  color: var(--muted);
 }
 
 .money-calc {
@@ -817,7 +828,7 @@
 
 .money-app .money-calc button,
 .money-app .money-calc-confirm {
-  border: 1.5px solid #b7d9c2;
+  border: 1.5px solid var(--tint-4);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.35);
   color: #444;
@@ -831,7 +842,7 @@
 
 .money-app .money-calc button:active,
 .money-app .money-calc-confirm:active {
-  background: #dff1e5;
+  background: var(--tint-3);
   transform: scale(0.97);
 }
 
@@ -893,7 +904,7 @@
   z-index: 20;
   padding: 10px 18px;
   border-radius: 20px;
-  background: rgba(40, 50, 45, 0.88);
+  background: color-mix(in srgb, var(--ink) 88%, transparent);
   color: #fff;
   font-size: 15px;
   white-space: nowrap;
@@ -966,16 +977,12 @@
 }
 
 /* ---------- Apartar (ahorro e inversión) ---------- */
-.money-app {
-  --blue: #5a9bd8;
-}
-
 .money-dot.is-set-aside {
-  background: var(--blue);
+  background: var(--set-aside);
 }
 
 .money-add-amount.is-set-aside {
-  background: var(--blue);
+  background: var(--set-aside);
 }
 
 .money-app .money-round-small {
@@ -987,8 +994,8 @@
   display: grid;
   place-items: center;
   background: #fff;
-  color: var(--blue);
-  border: calc(var(--size) * 0.07) solid var(--blue);
+  color: var(--set-aside);
+  border: calc(var(--size) * 0.07) solid var(--set-aside);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
   transition: transform 0.12s var(--ease), box-shadow 0.12s;
 }
@@ -1005,7 +1012,7 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  color: var(--blue);
+  color: var(--set-aside);
 }
 
 .money-round-small-total small {
@@ -1016,7 +1023,7 @@
 .money-tabs {
   flex: none;
   display: flex;
-  background: var(--green);
+  background: var(--primary);
   padding: 0 8px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -1053,7 +1060,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--green-dark);
+  color: var(--primary-dark);
 }
 
 .money-h3-total {
@@ -1138,9 +1145,9 @@
 .money-row-new > input {
   width: 92px;
   padding: 7px 8px;
-  border: 1px solid #d5e6da;
+  border: 1px solid var(--tint-3);
   border-radius: 6px;
-  background: #f7fcf8;
+  background: var(--tint-1);
   font: inherit;
   color: inherit;
   text-align: right;
@@ -1155,7 +1162,7 @@
 
 .money-euro input:focus,
 .money-row-new > input:focus {
-  outline: 2px solid var(--green);
+  outline: 2px solid var(--primary);
   border-color: transparent;
 }
 
@@ -1168,11 +1175,11 @@
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  color: #b8c2bc;
+  color: var(--muted-2);
 }
 
 .money-app .money-row-add {
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
 }
 
@@ -1180,7 +1187,7 @@
   width: auto;
   padding: 0 6px;
   font-size: 16px;
-  color: var(--green-dark);
+  color: var(--primary-dark);
   text-decoration: underline dotted;
 }
 
@@ -1213,14 +1220,14 @@
 .money-pct {
   font-size: 18px;
   font-weight: 700;
-  color: var(--green-dark);
+  color: var(--primary-dark);
 }
 
 .money-progress {
   height: 6px;
   margin: 2px 12px 4px;
   border-radius: 3px;
-  background: #e6f2ea;
+  background: var(--tint-2);
   overflow: hidden;
 }
 
@@ -1228,7 +1235,7 @@
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: var(--green);
+  background: var(--primary);
   transition: width 0.4s var(--ease);
 }
 
@@ -1238,7 +1245,7 @@
 }
 
 .money-card-body .money-row-new {
-  background: #f7fcf8;
+  background: var(--tint-1);
   margin: 0 8px 6px;
 }
 
@@ -1254,7 +1261,7 @@
 }
 
 .money-app .money-text-btn.danger {
-  color: var(--red-dark);
+  color: var(--expense-dark);
 }
 
 .money-app .money-check {
@@ -1264,12 +1271,12 @@
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  border: 2px solid var(--green);
+  border: 2px solid var(--primary);
   color: #fff;
 }
 
 .money-app .money-check.on {
-  background: var(--green);
+  background: var(--primary);
 }
 
 /* ---------- Buscador ---------- */
@@ -1300,7 +1307,7 @@
 .money-app .money-search-box button {
   display: grid;
   place-items: center;
-  color: #9aa8a0;
+  color: var(--muted);
 }
 
 .money-search-examples {
@@ -1314,7 +1321,7 @@
   padding: 6px 12px;
   border-radius: 16px;
   background: #fff;
-  border: 1px solid #d5e6da;
+  border: 1px solid var(--tint-3);
   font-size: 14px;
   color: var(--ink);
 }
@@ -1330,17 +1337,17 @@
 
 .money-search-totals .is-expense,
 .money-search-amount.is-expense {
-  color: var(--red-dark);
+  color: var(--expense-dark);
 }
 
 .money-search-totals .is-income,
 .money-search-amount.is-income {
-  color: var(--green-dark);
+  color: var(--income-dark);
 }
 
 .money-search-totals .is-set-aside,
 .money-search-amount.is-set-aside {
-  color: var(--blue);
+  color: var(--set-aside);
 }
 
 .money-app .money-search-row {
@@ -1374,13 +1381,13 @@
 }
 
 .money-app .money-pick-item.is-current {
-  background: rgba(124, 199, 148, 0.18);
-  box-shadow: inset 0 0 0 1.5px #b7d9c2;
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--tint-4);
 }
 
 /* ---------- Periodo: título pulsable y selector ---------- */
 .money-app .money-months .current {
-  color: var(--green-dark);
+  color: var(--primary-dark);
   font-size: inherit;
   padding: 6px 10px;
   border-radius: 8px;
@@ -1420,14 +1427,14 @@
 .money-app .money-period-grid button {
   padding: 14px 4px;
   border-radius: 10px;
-  border: 1.5px solid #d7eadd;
+  border: 1.5px solid var(--tint-3);
   font-size: 16px;
   color: var(--ink);
 }
 
 .money-app .money-period-grid button.is-active {
-  background: var(--green);
-  border-color: var(--green);
+  background: var(--primary);
+  border-color: var(--primary);
   color: #fff;
   font-weight: 500;
 }
@@ -1452,7 +1459,7 @@
   font-size: 16px;
   color: var(--ink);
   padding: 8px;
-  border: 1.5px solid #d7eadd;
+  border: 1.5px solid var(--tint-3);
   border-radius: 8px;
   background: #fff;
 }
@@ -1461,7 +1468,7 @@
   grid-column: 1 / -1;
   padding: 13px;
   border-radius: 10px;
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   font-size: 16px;
   font-weight: 500;
@@ -1469,4 +1476,72 @@
 
 .money-app .money-period-apply:disabled {
   opacity: 0.45;
+}
+
+/* ---------- Ajustes > Apariencia ---------- */
+.money-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.money-app .money-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  border: 2px solid transparent;
+  text-align: left;
+}
+
+.money-app .money-preset.is-active {
+  border-color: var(--primary);
+}
+
+.money-preset-swatches {
+  display: flex;
+  height: 34px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.money-preset-swatches span {
+  flex: 1;
+}
+
+.money-preset-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.money-color-dot {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.money-color-input {
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 32px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+
+.money-color-input input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }

@@ -3,12 +3,12 @@
   "short_name": "Virtual Brain",
   "description": "Centro de control personal: gastos, tareas y más",
   "lang": "es",
-  "start_url": "/dinero",
+  "start_url": "/inicio",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#000000",
-  "theme_color": "#7cc794",
+  "theme_color": "#685bc7",
   "icons": [
     {
       "src": "/icon-192.png",

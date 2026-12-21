@@ -1,9 +1,10 @@
-import { ActionIcon, AppShell, Burger, Center, Drawer, Group, Loader, NavLink, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, AppShell, Center, Drawer, Group, Loader, NavLink, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconBrain, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
+import { IconBrain, IconHome, IconSettings, IconLayoutSidebar, IconLayoutSidebarLeftCollapse, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
 import MoneyRingIcon from "./MoneyRingIcon";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { type SectionKey, sectionColor, sectionVar, useAppearance } from "./appearance";
 import { api, ApiError, setUnauthorizedHandler } from "./api";
 import LoginPage from "./pages/Login";
 import SystemPage from "./pages/System";
@@ -12,6 +13,8 @@ import TasksPage from "./pages/Tasks";
 // Las gráficas (recharts) solo se descargan al abrir la pantalla del bot.
 const BotPage = lazy(() => import("./pages/Bot"));
 const FinancesPage = lazy(() => import("./pages/Finances"));
+const HomePage = lazy(() => import("./pages/Home"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
 const TodosPage = lazy(() => import("./pages/Todos"));
 // Prototipo de la app de gastos: pantalla completa, sin la cabecera del panel.
 const MoneyApp = lazy(() => import("./money/MoneyApp"));
@@ -19,12 +22,15 @@ const MoneyApp = lazy(() => import("./money/MoneyApp"));
 const AUTH_FLAG = "vbh-authed";
 
 // Orden del menú; la primera es la de inicio.
-const PAGES = [
-  { path: "/todos", label: "ToDos", icon: IconListCheck },
-  { path: "/finanzas", label: "Finanzas", icon: IconWallet },
-  { path: "/tareas", label: "Tareas", icon: IconChecklist },
-  { path: "/bot", label: "Bot", icon: IconMessageChatbot },
-  { path: "/sistema", label: "Sistema", icon: IconServer },
+// Cada sección con su color, según el estilo elegido en Ajustes (appearance.tsx).
+const PAGES: { path: string; label: string; icon: typeof IconHome; section: SectionKey | null; menu: boolean }[] = [
+  { path: "/inicio", label: "Inicio", icon: IconHome, section: "inicio", menu: true },
+  { path: "/todos", label: "ToDos", icon: IconListCheck, section: "todos", menu: true },
+  { path: "/finanzas", label: "Finanzas", icon: IconWallet, section: "finanzas", menu: true },
+  { path: "/tareas", label: "Tareas", icon: IconChecklist, section: "tareas", menu: true },
+  { path: "/bot", label: "Bot", icon: IconMessageChatbot, section: "bot", menu: true },
+  { path: "/sistema", label: "Sistema", icon: IconServer, section: "sistema", menu: true },
+  { path: "/ajustes", label: "Ajustes", icon: IconSettings, section: null, menu: false },
 ];
 
 export default function App() {
@@ -32,6 +38,7 @@ export default function App() {
   const navigate = useNavigate();
   const [menuOpen, { open: openMenu, close: closeMenu }] = useDisclosure(false);
   const location = useLocation();
+  const { refresh: refreshAppearance } = useAppearance();
 
   useEffect(() => {
     const remember = (value: boolean) => {
@@ -60,6 +67,7 @@ export default function App() {
         onLogin={() => {
           localStorage.setItem(AUTH_FLAG, "1");
           setAuthed(true);
+          refreshAppearance(); // los colores guardados en la Pi
         }}
       />
     );
@@ -89,16 +97,24 @@ export default function App() {
         styles={{ body: { height: "100%", padding: 0 }, content: { display: "flex", flexDirection: "column" } }}>
         <Stack gap={0} h="100%">
           <Group justify="space-between" px="lg" py="md" style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
-            <Group gap="sm">
-              <IconBrain size={26} />
-              <Text fw={800} fz="xl">Virtual Brain</Text>
-            </Group>
-            <Burger opened onClick={closeMenu} size="sm" aria-label="Cerrar menú" />
+            <UnstyledButton aria-label="Ir al inicio" onClick={() => {
+              navigate("/inicio");
+              closeMenu();
+            }}>
+              <Group gap="sm">
+                <IconBrain size={26} />
+                <Text fw={800} fz="xl">Virtual Brain</Text>
+              </Group>
+            </UnstyledButton>
+            <ActionIcon variant="subtle" color="gray" size="lg" onClick={closeMenu} aria-label="Cerrar menú">
+              <IconLayoutSidebarLeftCollapse size={22} stroke={1.6} />
+            </ActionIcon>
           </Group>
           <Stack gap={6} p="sm" style={{ flex: 1 }}>
-            {PAGES.map(({ path, label, icon: Icon }) => (
-              <NavLink key={path} label={label} active={path === current.path} variant="light" color="teal"
-                leftSection={<Icon size={26} stroke={1.6} />}
+            {PAGES.filter((p) => p.menu).map(({ path, label, icon: Icon, section }) => (
+              <NavLink key={path} label={label} active={path === current.path} variant="light"
+                color={section ? sectionColor(section) : "gray"}
+                leftSection={<Icon size={26} stroke={1.7} color={section ? sectionVar(section) : undefined} />}
                 onClick={() => {
                   navigate(path);
                   closeMenu();
@@ -109,6 +125,13 @@ export default function App() {
           <Stack gap={6} p="sm" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
             <NavLink label="App de gastos" leftSection={<MoneyRingIcon size={22} />}
               onClick={() => navigate("/dinero")}
+              styles={{ root: { borderRadius: 12, padding: "12px 18px" }, label: { fontSize: 16 } }} />
+            <NavLink label="Ajustes" leftSection={<IconSettings size={22} stroke={1.6} />}
+              active={current.path === "/ajustes"} variant="light" color="gray"
+              onClick={() => {
+                navigate("/ajustes");
+                closeMenu();
+              }}
               styles={{ root: { borderRadius: 12, padding: "12px 18px" }, label: { fontSize: 16 } }} />
             <NavLink label="Cerrar sesión" leftSection={<IconLogout size={22} stroke={1.6} />} c="dimmed"
               onClick={() => {
@@ -122,10 +145,12 @@ export default function App() {
       <AppShell.Header px="md">
         <Group justify="space-between" h="100%">
           <Group gap="xs">
-            <Burger opened={menuOpen} onClick={openMenu} size="sm" aria-label="Abrir menú" />
+            <ActionIcon variant="subtle" color="gray" size="lg" onClick={openMenu} aria-label="Abrir menú">
+              <IconLayoutSidebar size={22} stroke={1.6} />
+            </ActionIcon>
             <UnstyledButton onClick={openMenu} aria-label="Abrir menú">
               <Group gap="xs">
-                <current.icon size={20} />
+                <current.icon size={20} color={current.section ? sectionVar(current.section) : undefined} />
                 <Text fw={700}>{current.label}</Text>
               </Group>
             </UnstyledButton>
@@ -146,7 +171,23 @@ export default function App() {
       </AppShell.Header>
       <AppShell.Main maw={1100} mx="auto">
         <Routes>
+          <Route
+            path="/inicio"
+            element={
+              <Suspense fallback={<Center p="xl"><Loader /></Center>}>
+                <HomePage />
+              </Suspense>
+            }
+          />
           <Route path="/sistema" element={<SystemPage />} />
+          <Route
+            path="/ajustes"
+            element={
+              <Suspense fallback={<Center p="xl"><Loader /></Center>}>
+                <SettingsPage />
+              </Suspense>
+            }
+          />
           <Route path="/tareas" element={<TasksPage />} />
           <Route
             path="/todos"

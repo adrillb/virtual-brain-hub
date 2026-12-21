@@ -19,6 +19,7 @@ os.environ.update({
     "WEB_USER_ID": "42",
     "SERVICES": "tasks=http://tasks.test,finances=http://finances.test,bot=http://bot.test",
     "WEB_SPA_DIR": str(_spa),
+    "WEB_APPEARANCE_FILE": str(_spa / "appearance.json"),
     "WEB_LOGIN_MAX_FAILURES": "3",
 })
 
@@ -133,3 +134,21 @@ def test_spa_fallback_and_assets(client):
     r = client.get("/assets/app.js")
     assert r.text == "console.log(1)" and "immutable" in r.headers["cache-control"]
     assert client.get("/../../etc/passwd").text == "<html>spa</html>"
+
+
+def test_appearance_roundtrip_and_validation(client):
+    headers = {"X-Requested-With": "vbh"}
+    assert client.get("/api/appearance").status_code == 401
+    login(client)
+    assert client.get("/api/appearance").json()["web"]["preset"] == "pantone"
+    body = {"web": {"preset": "classic", "sections": {"todos": "#05C3DE"}},
+            "money": {"preset": "pantone", "colors": {"primary": "#685bc7"}},
+            "categories": {"groceries": "#f08ab4"}}
+    saved = client.post("/api/appearance", headers=headers, json=body)
+    assert saved.status_code == 200 and saved.json()["web"]["sections"] == {"todos": "#05c3de"}
+    assert client.get("/api/appearance").json()["money"]["colors"] == {"primary": "#685bc7"}
+    # Claves, colores y estilos desconocidos se rechazan; sin cabecera anti-CSRF tampoco pasa.
+    for bad in ({"web": {"sections": {"otra": "#000000"}}}, {"money": {"colors": {"primary": "rojo"}}},
+                {"web": {"preset": "neon"}}, {"categories": {"../x": "#000000"}}, []):
+        assert client.post("/api/appearance", headers=headers, json=bad).status_code == 422
+    assert client.post("/api/appearance", json=body).status_code == 403

@@ -1,9 +1,10 @@
 import {
   IconCalendarEvent, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconListCheck, IconPigMoney, IconRefresh,
-  IconReportMoney, IconScale, IconSearch, IconTag, IconHome,
+  IconReportMoney, IconScale, IconSearch, IconTag, IconHome, IconPalette,
 } from "@tabler/icons-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { moneyVars, useAppearance } from "../appearance";
 import AddSheet from "./AddSheet";
 import { type Category, EXPENSE_CATEGORIES } from "./categories";
 import Donut from "./Donut";
@@ -49,6 +50,7 @@ function useExit<T>(value: T | null): [T | null, boolean] {
 
 export default function MoneyApp() {
   const navigate = useNavigate();
+  const { appearance } = useAppearance();
   const { txns, add, update, remove, pending, sync, syncNow, importMonefy } = useTxns((msg) => flash(msg));
   const [period, setPeriodState] = useState<Period>(initialPeriod);
   const [picking, setPicking] = useState(false);
@@ -146,7 +148,7 @@ export default function MoneyApp() {
     : "Todas las cuentas";
 
   return (
-    <div className="money-app"
+    <div className="money-app" style={moneyVars(appearance) as CSSProperties}
       onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
       onTouchEnd={(e) => {
         const start = touch.current;
@@ -195,6 +197,9 @@ export default function MoneyApp() {
               </button>
               <button onClick={() => setSettings("goals")}>
                 <IconListCheck size={18} /> Bucket list
+              </button>
+              <button onClick={() => setSettings("look")}>
+                <IconPalette size={18} /> Apariencia
               </button>
               <button onClick={() => syncNow()}>
                 <IconRefresh size={18} /> Sincronizar ahora

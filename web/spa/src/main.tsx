@@ -2,24 +2,28 @@ import "@mantine/core/styles.css";
 import "@mantine/charts/styles.css";
 import "./app.css";
 
-import { createTheme, MantineProvider } from "@mantine/core";
-import { StrictMode } from "react";
+import { MantineProvider } from "@mantine/core";
+import { StrictMode, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { type Appearance, AppearanceProvider, buildCssResolver, buildTheme } from "./appearance";
 
-const theme = createTheme({
-  primaryColor: "indigo",
-  defaultRadius: "md",
-});
+function Themed({ appearance }: { appearance: Appearance }) {
+  const theme = useMemo(() => buildTheme(appearance), [appearance]);
+  const resolver = useMemo(() => buildCssResolver(appearance), [appearance]);
+  return (
+    <MantineProvider theme={theme} cssVariablesResolver={resolver} defaultColorScheme="auto">
+      <App />
+    </MantineProvider>
+  );
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <MantineProvider theme={theme} defaultColorScheme="auto">
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </MantineProvider>
+    <BrowserRouter>
+      <AppearanceProvider>{(appearance) => <Themed appearance={appearance} />}</AppearanceProvider>
+    </BrowserRouter>
   </StrictMode>,
 );
 

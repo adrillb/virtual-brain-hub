@@ -62,6 +62,15 @@ export const SET_ASIDE_CATEGORIES: Category[] = [
 ];
 
 const ALL = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, ...SET_ASIDE_CATEGORIES];
+export const ALL_CATEGORIES = ALL;
+
+// Colores de serie de cada categoría; los que elijas en Ajustes los sustituyen (setCategoryColors).
+const DEFAULT_COLORS = new Map(ALL.map((c) => [c.id, c.color]));
+export const defaultCategoryColor = (id: string) => DEFAULT_COLORS.get(id) ?? "#868e96";
+
+export function setCategoryColors(overrides: Record<string, string>) {
+  for (const c of ALL) c.color = overrides[c.id] ?? DEFAULT_COLORS.get(c.id)!;
+}
 
 export const categoryById = (id: string): Category | undefined => ALL.find((c) => c.id === id);
 

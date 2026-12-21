@@ -17,3 +17,5 @@ services/*/prompt_rules.txt
 # Metadatos de Windows al copiar ficheros
 *:Zone.Identifier
 bot/users.json
+# Colores elegidos en Ajustes (los escribe la web en la Pi)
+web/gateway/appearance.json

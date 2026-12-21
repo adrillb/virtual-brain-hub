@@ -23,6 +23,9 @@ SERVICE_TIMEOUT_S = float(os.environ.get("SERVICE_TIMEOUT_S", "30"))
 # La SPA compilada (scripts/deploy-web.sh la copia aquí).
 SPA_DIR = Path(os.environ.get("WEB_SPA_DIR", GATEWAY_DIR.parent / "spa" / "dist"))
 
+# Apariencia de la web y la app de gastos (colores elegidos en Ajustes). La escribe la propia web.
+APPEARANCE_FILE = Path(os.environ.get("WEB_APPEARANCE_FILE", GATEWAY_DIR / "appearance.json"))
+
 # Intentos de login fallidos permitidos por IP antes de bloquearla un rato.
 LOGIN_MAX_FAILURES = int(os.environ.get("WEB_LOGIN_MAX_FAILURES", "5"))
 LOGIN_LOCK_S = int(os.environ.get("WEB_LOGIN_LOCK_S", "900"))

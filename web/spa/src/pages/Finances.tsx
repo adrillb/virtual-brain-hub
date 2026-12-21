@@ -96,7 +96,7 @@ function MonthView({ data }: { data: FinanceDashboard }) {
   return (
     <>
       <SimpleGrid cols={{ base: 2, sm: 4 }}>
-        <StatCard label="Ingresos" value={eur(c.income)} color="teal.7" />
+        <StatCard label="Ingresos" value={eur(c.income)} color="green.7" />
         <StatCard label="Gastos" value={eur(c.expense)}
           hint={data.budget_total ? `de ${eur(data.budget_total)} presupuestados` : "sin presupuesto"}
           color={data.budget_total && c.expense > data.budget_total ? "red.7" : undefined} />
@@ -148,7 +148,7 @@ function MonthView({ data }: { data: FinanceDashboard }) {
                       <Text size="sm" c="dimmed">quedan {eur(d.remaining_cents)} de {eur(d.initial_cents)}</Text>
                     </Group>
                     <Group gap="xs" wrap="nowrap" mt={4}>
-                      <Progress value={d.progress * 100} color="teal" size="md" style={{ flex: 1 }} />
+                      <Progress value={d.progress * 100} color="green" size="md" style={{ flex: 1 }} />
                       <Text size="xs" fw={600} w={36} ta="right">{Math.round(d.progress * 100)}%</Text>
                     </Group>
                   </div>
@@ -186,7 +186,7 @@ function BudgetBar({ name, spent, budget, pace, avg, strong }: {
         <Tooltip label={over ? `Te has pasado ${eur(spent - budget)}` : `Quedan ${eur(budget - spent)}`} withArrow>
           <div style={{ position: "relative" }}>
             <Progress value={Math.min(ratio, 1) * 100} size={strong ? "lg" : "sm"} mt={4}
-              color={over ? "red.6" : ahead ? "orange.5" : "teal.6"} />
+              color={over ? "red.6" : ahead ? "orange.5" : "green.6"} />
             {pace > 0 && pace < 1 && (
               <span aria-hidden style={{ position: "absolute", left: `${pace * 100}%`, top: 0, bottom: -2, width: 2,
                 background: "var(--mantine-color-dark-3)", borderRadius: 1 }} />
@@ -207,7 +207,7 @@ function TargetBar({ name, target, actual }: { name: string; target: number; act
     <div style={{ marginBottom: 10 }}>
       <Group justify="space-between" gap={4}>
         <Text size="sm">{name}</Text>
-        <Text size="sm" c={done ? "teal.7" : undefined}>
+        <Text size="sm" c={done ? "green.7" : undefined}>
           {eur(actual)}
           {target > 0 && <Text span c="dimmed" size="sm"> / {eur(target)}</Text>}
         </Text>

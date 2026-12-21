@@ -149,7 +149,7 @@ export function ReminderForm({ initial, todos, fixedTodo, submitLabel, onSubmit,
           <Text size="sm" fw={500} mb={4}>Repetir</Text>
           <Chip.Group multiple={false} value={repeat} onChange={(v) => setRepeat(v as Repeat)}>
             <Group gap={6}>
-              {REPEATS.map((r) => <Chip key={r.value} value={r.value} size="sm" color="teal">{r.label}</Chip>)}
+              {REPEATS.map((r) => <Chip key={r.value} value={r.value} size="sm" color="accent">{r.label}</Chip>)}
             </Group>
           </Chip.Group>
         </div>
@@ -161,13 +161,13 @@ export function ReminderForm({ initial, todos, fixedTodo, submitLabel, onSubmit,
         )}
         <UrgentCheckbox checked={urgent} onChange={setUrgent} />
         {canAddTodo && (
-          <Checkbox color="teal" label="Añadir también a ToDos" checked={addTodo}
+          <Checkbox color="accent" label="Añadir también a ToDos" checked={addTodo}
             description="Con fecha concreta el día del aviso, y el aviso llevará el botón ✅ Hecho."
             onChange={(e) => setAddTodo(e.currentTarget.checked)} />
         )}
         <Group justify="flex-end">
           <Button variant="default" onClick={onCancel}>{initial?.id ? "Cancelar" : "Cerrar"}</Button>
-          <Button type="submit" color="teal" loading={busy} disabled={!valid}>{submitLabel}</Button>
+          <Button type="submit" color="accent" loading={busy} disabled={!valid}>{submitLabel}</Button>
         </Group>
       </Stack>
     </form>
@@ -251,7 +251,7 @@ export function RemindersView() {
       <Group justify="space-between">
         <Text c="dimmed" size="sm">Te llegan por Telegram el día y la hora que digas.</Text>
         {!adding && (
-          <Button leftSection={<IconPlus size={16} />} color="teal" onClick={() => setAdding(true)}>Nuevo aviso</Button>
+          <Button leftSection={<IconPlus size={16} />} color="accent" onClick={() => setAdding(true)}>Nuevo aviso</Button>
         )}
       </Group>
       <Collapse expanded={adding}>
@@ -340,7 +340,7 @@ function ReminderRow({ r, onEdit, onDelete, onAck }: {
               }}>Insistiendo · confirmar</Badge>
           )}
           {r.todo && (
-            <Badge size="xs" variant="light" color={r.todo.done ? "gray" : "teal"} style={{ textTransform: "none" }}>
+            <Badge size="xs" variant="light" color={r.todo.done ? "gray" : "accent"} style={{ textTransform: "none" }}>
               ToDo: {r.todo.title}{r.todo.done ? " (hecho)" : ""}
             </Badge>
           )}

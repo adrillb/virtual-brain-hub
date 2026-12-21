@@ -1,0 +1,289 @@
+// Inicio: un botón grande por sección, con su dato clave, y "Tu día" (avisos, ToDos y tareas de hoy).
+
+import { Badge, Card, Checkbox, Group, Progress, SimpleGrid, Stack, Text, Title, UnstyledButton } from "@mantine/core";
+import {
+  IconAlertTriangle, IconBell, IconChecklist, IconListCheck, IconMessageChatbot, IconServer, IconWallet,
+} from "@tabler/icons-react";
+import { type ReactNode, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { type SectionKey, sectionColor, sectionVar } from "../appearance";
+import { api, type BotActivity, type SystemStatus, type TasksDashboard } from "../api";
+import { formatMoney0, formatNumber } from "../format";
+import MoneyRingIcon from "../MoneyRingIcon";
+import { useApi } from "../useApi";
+import type { Reminder } from "./Reminders";
+
+interface HomeTodo {
+  id: number;
+  title: string;
+  group: string;
+  overdue: boolean;
+  due_date: string | null;
+  done_at: string | null;
+  tags: string[];
+}
+
+interface MonthTotals {
+  expense: number;
+  income: number;
+}
+
+const eur = (cents: number) => formatMoney0(cents / 100);
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const longDay = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" });
+
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 6 ? "Buenas noches" : h < 14 ? "Buenos días" : h < 21 ? "Buenas tardes" : "Buenas noches";
+}
+
+export default function HomePage() {
+  const todos = useApi<{ todos: HomeTodo[] }>("/api/todos/todos?done_days=0");
+  const reminders = useApi<{ reminders: Reminder[] }>("/api/todos/reminders");
+  const tasks = useApi<TasksDashboard>("/api/tasks/dashboard?days=7");
+  const finances = useApi<{ current: MonthTotals; budget_total: number }>("/api/finances/dashboard");
+  const bot = useApi<BotActivity>("/api/bot/activity?days=7");
+  const system = useApi<SystemStatus>("/api/system", 60_000);
+
+  const today = todayIso();
+  const open = (todos.data?.todos ?? []).filter((t) => !t.done_at);
+  const dueToday = open.filter((t) => t.group === "today").length;
+  const overdue = open.filter((t) => t.overdue).length;
+  const nextReminder = (reminders.data?.reminders ?? []).find((r) => r.active && r.next_at);
+  const down = (system.data?.services ?? []).filter((s) => !s.ok);
+  const f = finances.data;
+  const t = tasks.data?.totals;
+  const today_ = longDay.format(new Date());
+
+  return (
+    <Stack gap="lg">
+      <div>
+        <Title order={2}>{greeting()}</Title>
+        <Text c="dimmed">{today_.charAt(0).toUpperCase() + today_.slice(1)}</Text>
+      </div>
+
+      <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="sm">
+        <Tile to="/todos" label="ToDos" section="todos" icon={<IconListCheck size={34} stroke={1.6} />}
+          alert={overdue > 0} loading={todos.loading && !todos.data}>
+          {todos.data && (
+            <>
+              <Text size="sm">{dueToday ? `${dueToday} para hoy` : "Nada para hoy"}</Text>
+              {overdue > 0 && <Text size="sm" c="red.7" fw={600}>{overdue} atrasado{overdue > 1 ? "s" : ""}</Text>}
+              {nextReminder && (
+                <Text size="xs" c="dimmed" lineClamp={1}>🔔 {shortWhen(nextReminder.next_at!)} · {nextReminder.text || nextReminder.todo?.title}</Text>
+              )}
+            </>
+          )}
+        </Tile>
+
+        <Tile to="/finanzas" label="Finanzas" section="finanzas" icon={<IconWallet size={34} stroke={1.6} />}
+          alert={!!f && f.budget_total > 0 && f.current.expense > f.budget_total} loading={finances.loading && !f}>
+          {f && (
+            <>
+              <Text size="sm">Gastado {eur(f.current.expense)}</Text>
+              {f.budget_total > 0 ? (
+                <>
+                  <Text size="xs" c="dimmed">de {eur(f.budget_total)} este mes</Text>
+                  <Progress mt={4} size="sm" color={f.current.expense > f.budget_total ? "red" : sectionColor("finanzas")}
+                    value={Math.min(100, (f.current.expense / f.budget_total) * 100)} />
+                </>
+              ) : (
+                <Text size="xs" c="dimmed">este mes</Text>
+              )}
+            </>
+          )}
+        </Tile>
+
+        <Tile to="/dinero" label="Gastos" section="gastos" icon={<MoneyRingIcon size={34} />}>
+          <Text size="sm">Apuntar un gasto</Text>
+          {f && <Text size="xs" c="dimmed">Ingresos {eur(f.current.income)}</Text>}
+        </Tile>
+
+        <Tile to="/tareas" label="Tareas" section="tareas" icon={<IconChecklist size={34} stroke={1.6} />}
+          alert={!!t && t.overdue > 0} loading={tasks.loading && !t}>
+          {t && (
+            <>
+              <Text size="sm">{t.today ? `${t.today} para hoy` : "Nada para hoy"}</Text>
+              {t.overdue > 0 && <Text size="sm" c="red.7" fw={600}>{t.overdue} atrasada{t.overdue > 1 ? "s" : ""}</Text>}
+              <Text size="xs" c="dimmed">{t.upcoming} en los próximos días</Text>
+            </>
+          )}
+        </Tile>
+
+        <Tile to="/bot" label="Bot" section="bot" icon={<IconMessageChatbot size={34} stroke={1.6} />}
+          alert={!!bot.data && bot.data.totals.errors > 0} loading={bot.loading && !bot.data}>
+          {bot.data && (
+            <>
+              <Text size="sm">{formatNumber(bot.data.totals.messages)} mensajes</Text>
+              <Text size="xs" c="dimmed">
+                en 7 días · {bot.data.totals.cost_eur.toLocaleString("es-ES", { style: "currency", currency: "EUR" })}
+              </Text>
+              {bot.data.totals.errors > 0 && <Text size="xs" c="red.7">{bot.data.totals.errors} errores</Text>}
+            </>
+          )}
+        </Tile>
+
+        <Tile to="/sistema" label="Sistema" section="sistema" icon={<IconServer size={34} stroke={1.6} />}
+          alert={down.length > 0} loading={system.loading && !system.data}>
+          {system.data && (
+            <>
+              <Text size="sm" c={down.length ? "red.7" : undefined} fw={down.length ? 600 : undefined}>
+                {down.length ? `${down.length} servicio${down.length > 1 ? "s" : ""} caído${down.length > 1 ? "s" : ""}` : "Todo en marcha"}
+              </Text>
+              {system.data.pi.temperature_c != null && (
+                <Text size="xs" c="dimmed">Pi a {Math.round(system.data.pi.temperature_c)} °C</Text>
+              )}
+            </>
+          )}
+        </Tile>
+      </SimpleGrid>
+
+      <YourDay today={today} todos={open} reminders={reminders.data?.reminders ?? []}
+        tasks={tasks.data} onTodoDone={async (id) => {
+          await api.post("/api/todos/todos/done", { id, done: true }).catch(() => {});
+          todos.reload();
+          reminders.reload();
+        }} />
+    </Stack>
+  );
+}
+
+function shortWhen(at: string): string {
+  const [day, time] = at.split("T");
+  const today = todayIso();
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const t = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+  if (day === today) return time;
+  if (day === t) return `mañana ${time}`;
+  return `${Number(day.slice(8))}/${Number(day.slice(5, 7))} ${time}`;
+}
+
+function Tile({ to, label, section, icon, alert, loading, children }: {
+  to: string;
+  label: string;
+  section: SectionKey;
+  icon: ReactNode;
+  alert?: boolean;
+  loading?: boolean;
+  children?: ReactNode;
+}) {
+  const navigate = useNavigate();
+  return (
+    <UnstyledButton onClick={() => navigate(to)} style={{ height: "100%" }}>
+      <Card withBorder radius="lg" padding="md" h="100%"
+        style={{ borderColor: alert ? "var(--mantine-color-red-6)" : undefined, minHeight: 132 }}>
+        <Group justify="space-between" align="flex-start" wrap="nowrap" mb={6}>
+          <div style={{ color: sectionVar(section) }}>{icon}</div>
+          {alert && <IconAlertTriangle size={18} color="var(--mantine-color-red-6)" />}
+        </Group>
+        <Text fw={700} fz={20} lh={1.2}>{label}</Text>
+        <Stack gap={0} mt={4}>
+          {loading ? <Text size="xs" c="dimmed">Cargando…</Text> : children}
+        </Stack>
+      </Card>
+    </UnstyledButton>
+  );
+}
+
+// --- Tu día ----------------------------------------------------------------------------------
+
+interface DayItem {
+  key: string;
+  time: string | null; // "HH:MM" o null (sin hora)
+  kind: "reminder" | "todo" | "task";
+  title: string;
+  detail?: string;
+  overdue?: boolean;
+  urgent?: boolean;
+  todoId?: number;
+}
+
+function YourDay({ today, todos, reminders, tasks, onTodoDone }: {
+  today: string;
+  todos: HomeTodo[];
+  reminders: Reminder[];
+  tasks: TasksDashboard | null;
+  onTodoDone: (id: number) => Promise<void>;
+}) {
+  const navigate = useNavigate();
+  const [checking, setChecking] = useState<number | null>(null);
+
+  const items = useMemo(() => {
+    const out: DayItem[] = [];
+    for (const r of reminders) {
+      if (!r.next_at?.startsWith(today) && !r.waiting) continue;
+      out.push({ key: `r${r.id}`, time: r.next_at?.slice(11, 16) ?? null, kind: "reminder",
+        title: r.text || r.todo?.title || "Aviso", urgent: r.urgent,
+        detail: r.waiting ? "esperando que lo confirmes" : r.repeat !== "none" ? r.repeat_label : undefined });
+    }
+    for (const t of todos) {
+      if (t.group !== "today" && !t.overdue) continue;
+      out.push({ key: `t${t.id}`, time: null, kind: "todo", title: t.title, overdue: t.overdue, todoId: t.id,
+        detail: t.tags.length ? t.tags.map((g) => `#${g}`).join(" ") : undefined });
+    }
+    for (const task of [...(tasks?.overdue ?? []), ...(tasks?.due_today ?? [])]) {
+      out.push({ key: `m${task.id}`, time: task.due_local_time, kind: "task", title: task.name,
+        overdue: !!task.due_local_date && task.due_local_date < today,
+        detail: task.project_name + (task.section_name ? ` · ${task.section_name}` : "") });
+    }
+    // Primero lo que tiene hora (por hora); después lo atrasado y el resto.
+    return out.sort((a, b) => {
+      if (a.time && b.time) return a.time.localeCompare(b.time);
+      if (a.time || b.time) return a.time ? -1 : 1;
+      return Number(!!b.overdue) - Number(!!a.overdue);
+    });
+  }, [today, todos, reminders, tasks]);
+
+  return (
+    <Card withBorder radius="lg">
+      <Group justify="space-between" mb="xs">
+        <Text fw={700} fz="lg">Tu día</Text>
+        <Badge variant="light" color="gray">{items.length}</Badge>
+      </Group>
+      {items.length === 0 ? (
+        <Text c="dimmed" ta="center" py="md">Nada pendiente para hoy. 🎉</Text>
+      ) : (
+        <Stack gap={0}>
+          {items.map((it) => (
+            <Group key={it.key} gap="sm" wrap="nowrap" align="flex-start" py={8}
+              style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
+              <Text size="sm" fw={600} w={44} ta="right" c={it.time ? undefined : "dimmed"} style={{ flex: "none" }}>
+                {it.time ?? "—"}
+              </Text>
+              <div style={{ flex: "none", marginTop: 1 }}>
+                {it.kind === "todo" ? (
+                  <Checkbox radius="xl" color="accent" size="sm" checked={checking === it.todoId} aria-label={`Hecho: ${it.title}`}
+                    onChange={async () => {
+                      setChecking(it.todoId!);
+                      await onTodoDone(it.todoId!);
+                      setChecking(null);
+                    }} />
+                ) : it.kind === "reminder" ? (
+                  <IconBell size={18} color={`var(--mantine-color-${it.urgent ? "red" : "accent"}-6)`} />
+                ) : (
+                  <IconChecklist size={18} color={sectionVar("tareas")} />
+                )}
+              </div>
+              <UnstyledButton style={{ flex: 1, minWidth: 0 }}
+                onClick={() => navigate(it.kind === "task" ? "/tareas" : "/todos")}>
+                <Text size="sm" fw={500} style={{ overflowWrap: "anywhere" }}>{it.title}</Text>
+                <Group gap={6}>
+                  {it.overdue && <Text size="xs" c="red.7" fw={600}>Atrasado</Text>}
+                  {it.urgent && <Text size="xs" c="red.7">Urgente</Text>}
+                  {it.detail && <Text size="xs" c="dimmed" lineClamp={1}>{it.detail}</Text>}
+                </Group>
+              </UnstyledButton>
+            </Group>
+          ))}
+        </Stack>
+      )}
+      <Text size="xs" c="dimmed" mt="xs">
+        Los ToDos se marcan aquí; las tareas de MeisterTask, en MeisterTask o por Telegram.
+      </Text>
+    </Card>
+  );
+}

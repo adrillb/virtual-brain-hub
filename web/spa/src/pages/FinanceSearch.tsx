@@ -15,7 +15,7 @@ const PAGE = 50;
 const dayFmt = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric" });
 const asDate = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
 const eur = (cents: number) => formatMoney(cents / 100);
-const TYPE_COLOR = { expense: "red.7", income: "teal.7", set_aside: "blue.7" } as const;
+const TYPE_COLOR = { expense: "red.7", income: "green.7", set_aside: "blue.7" } as const;
 
 export default function FinanceSearch() {
   const [query, setQuery] = useState("");
@@ -64,7 +64,7 @@ export default function FinanceSearch() {
             <Group gap="md" wrap="wrap">
               <Text size="sm" c="dimmed">{labels.join(" · ")} — <b>{results.length}</b> movimientos</Text>
               {totals.expense > 0 && <Text size="sm" c="red.7" fw={600}>Gastos {eur(totals.expense)}</Text>}
-              {totals.income > 0 && <Text size="sm" c="teal.7" fw={600}>Ingresos {eur(totals.income)}</Text>}
+              {totals.income > 0 && <Text size="sm" c="green.7" fw={600}>Ingresos {eur(totals.income)}</Text>}
               {totals.set_aside > 0 && <Text size="sm" c="blue.7" fw={600}>Apartado {eur(totals.set_aside)}</Text>}
             </Group>
             {results.length > 0 && (

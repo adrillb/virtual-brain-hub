@@ -14,3 +14,6 @@
 @media (prefers-reduced-motion: reduce) {
   .vbh-in-from-right, .vbh-in-from-left { animation: none; }
 }
+
+/* Fondo de página del estilo elegido (Índigo y cian lo tiñe); las tarjetas siguen en el color base. */
+body { background-color: var(--vbh-page, var(--mantine-color-body)); }

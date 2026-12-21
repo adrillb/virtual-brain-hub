@@ -322,7 +322,7 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
       <Group justify="space-between">
         <Text c="dimmed" size="sm">Cosas que tienes que hacer, con cuándo y etiquetas.</Text>
         {!opened && (
-          <Button leftSection={<IconPlus size={16} />} color="teal" onClick={() => setOpened(true)}>Nuevo ToDo</Button>
+          <Button leftSection={<IconPlus size={16} />} color="accent" onClick={() => setOpened(true)}>Nuevo ToDo</Button>
         )}
       </Group>
       <Collapse expanded={opened} onTransitionEnd={() => opened && titleRef.current?.focus()}>
@@ -335,7 +335,7 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
                 <Text size="sm" fw={500} mb={6}>Cuándo</Text>
                 <Chip.Group multiple={false} value={horizon} onChange={(v) => setHorizon(v as Horizon)}>
                   <Group gap={6}>
-                    {HORIZONS.map((h) => <Chip key={h.value} value={h.value} color="teal">{h.label}</Chip>)}
+                    {HORIZONS.map((h) => <Chip key={h.value} value={h.value} color="accent">{h.label}</Chip>)}
                   </Group>
                 </Chip.Group>
               </div>
@@ -348,7 +348,7 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
               <Textarea label="Nota (opcional)" autosize minRows={1} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
               <Group justify="flex-end">
                 <Button variant="default" onClick={close}>Cerrar</Button>
-                <Button type="submit" color="teal" loading={busy} disabled={!title.trim() || (horizon === "date" && !day)}>Añadir</Button>
+                <Button type="submit" color="accent" loading={busy} disabled={!title.trim() || (horizon === "date" && !day)}>Añadir</Button>
               </Group>
             </Stack>
           </form>
@@ -372,7 +372,7 @@ function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, re
   const due = dueText(t);
   return (
     <Group gap="sm" wrap="nowrap" align="flex-start" py={6} style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
-      <Checkbox mt={2} radius="xl" color="teal" checked={!!t.done_at} onChange={(e) => onDone(e.currentTarget.checked)}
+      <Checkbox mt={2} radius="xl" color="accent" checked={!!t.done_at} onChange={(e) => onDone(e.currentTarget.checked)}
         aria-label={`Marcar «${t.title}»`} />
       <div style={{ flex: 1, minWidth: 0 }} onClick={onEdit} role={onEdit ? "button" : undefined}>
         <Text size="sm" fw={500} td={t.done_at ? "line-through" : undefined} c={t.done_at ? "dimmed" : undefined}
@@ -383,7 +383,7 @@ function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, re
         {t.items.length > 0 && (
           <Stack gap={2} mt={4} onClick={(e) => e.stopPropagation()}>
             {t.items.map((it, i) => (
-              <Checkbox key={it.id ?? i} size="xs" color="teal" checked={it.done} label={it.title} disabled={!onItems}
+              <Checkbox key={it.id ?? i} size="xs" color="accent" checked={it.done} label={it.title} disabled={!onItems}
                 styles={{ label: { textDecoration: it.done ? "line-through" : undefined, color: it.done ? "var(--mantine-color-dimmed)" : undefined } }}
                 onChange={(e) => onItems?.(t.items.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
             ))}
@@ -399,8 +399,8 @@ function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, re
             )}
             {reminder && (
               <Group gap={2} wrap="nowrap">
-                <IconBell size={12} color={`var(--mantine-color-${reminder.urgent ? "red" : "teal"}-6)`} />
-                <Text size="xs" c={reminder.urgent ? "red.7" : "teal.7"}>
+                <IconBell size={12} color={`var(--mantine-color-${reminder.urgent ? "red" : "accent"}-6)`} />
+                <Text size="xs" c={reminder.urgent ? "red.7" : "accent.7"}>
                   {reminder.waiting ? "insistiendo" : whenText(reminder.next_at)}
                 </Text>
               </Group>
@@ -455,7 +455,7 @@ function ChecklistEditor({ items, onChange }: { items: CheckItem[]; onChange: (i
       <Stack gap={4}>
         {items.map((it, i) => (
           <Group key={it.id ?? `n${i}`} gap={6} wrap="nowrap">
-            <Checkbox size="xs" color="teal" checked={it.done} style={{ flex: 1 }} label={it.title}
+            <Checkbox size="xs" color="accent" checked={it.done} style={{ flex: 1 }} label={it.title}
               onChange={(e) => onChange(items.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
             <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Quitar «${it.title}»`}
               onClick={() => onChange(items.filter((_, j) => j !== i))}>
@@ -623,7 +623,7 @@ function NewGoal({ onAdd }: { onAdd: (body: object) => Promise<boolean> }) {
       <Group justify="space-between">
         <Text c="dimmed" size="sm">Cosas que quieres hacer, sin obligación. Fecha, hitos y progreso son opcionales.</Text>
         {!opened && (
-          <Button leftSection={<IconPlus size={16} />} color="teal" onClick={() => setOpened(true)}>Nuevo objetivo</Button>
+          <Button leftSection={<IconPlus size={16} />} color="accent" onClick={() => setOpened(true)}>Nuevo objetivo</Button>
         )}
       </Group>
       <Collapse expanded={opened} onTransitionEnd={() => opened && titleRef.current?.focus()}>
@@ -666,7 +666,7 @@ function NewGoal({ onAdd }: { onAdd: (body: object) => Promise<boolean> }) {
               )}
               <Group justify="flex-end">
                 <Button variant="default" onClick={close}>Cerrar</Button>
-                <Button type="submit" color="teal" loading={busy} disabled={!form.title.trim()}>Crear objetivo</Button>
+                <Button type="submit" color="accent" loading={busy} disabled={!form.title.trim()}>Crear objetivo</Button>
               </Group>
             </Stack>
           </form>
@@ -720,7 +720,7 @@ function GoalCard({ goal: g, run, onEdit }: {
 
       {g.progress_value !== null && (
         <Group gap="xs" mt="sm" wrap="nowrap">
-          <Progress value={g.progress_value} color={g.done_at ? "yellow" : "teal"} style={{ flex: 1 }} radius="xl" />
+          <Progress value={g.progress_value} color={g.done_at ? "yellow" : "accent"} style={{ flex: 1 }} radius="xl" />
           <Text size="xs" fw={600} w={36} ta="right">{g.progress_value}%</Text>
         </Group>
       )}
@@ -729,7 +729,7 @@ function GoalCard({ goal: g, run, onEdit }: {
         <Stack gap={4} mt="sm">
           {g.milestones.map((m, i) => (
             <Group key={m.id ?? i} gap={6} wrap="nowrap">
-              <Checkbox size="xs" color="teal" checked={m.done} label={m.title}
+              <Checkbox size="xs" color="accent" checked={m.done} label={m.title}
                 styles={{ label: { textDecoration: m.done ? "line-through" : undefined } }}
                 onChange={(e) => saveMilestones(g.milestones.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
             </Group>

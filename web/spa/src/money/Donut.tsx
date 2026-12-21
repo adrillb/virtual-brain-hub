@@ -27,7 +27,7 @@ export default function Donut({ slices, incomeCents, expenseCents, held }: {
   return (
     <svg viewBox="0 0 200 200" className="money-donut" role="img"
       aria-label={`Ingresos ${income.whole}${income.decimals}, gastos ${expense.whole}${expense.decimals}`}>
-      <circle cx="100" cy="100" r={r} fill="none" stroke="#dfe9e2" strokeWidth={width} />
+      <circle cx="100" cy="100" r={r} fill="none" stroke="var(--tint-3)" strokeWidth={width} />
       {total > 0 &&
         slices.map((s, i) => {
           const len = (s.cents / total) * circ;

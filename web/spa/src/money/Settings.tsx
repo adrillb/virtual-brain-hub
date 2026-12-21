@@ -1,21 +1,23 @@
-// Ajustes de finanzas: presupuestos y objetivos, gastos fijos, deudas y bucket list.
+// Ajustes de finanzas: presupuestos y objetivos, gastos fijos, deudas, bucket list y apariencia.
 // Se guardan directamente en la Pi (necesitan conexión). Un cambio de presupuesto, fijo u objetivo
 // vale desde el mes actual: los meses anteriores conservan su valor.
 
 import { IconArrowLeft, IconCheck, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
+import AppearanceTab from "./AppearanceTab";
 import { EXPENSE_CATEGORIES, SET_ASIDE_CATEGORIES } from "./categories";
 import Money from "./MoneyText";
 import { centsToInput, newId, parseEuros, todayIso } from "./store";
 
-export type SettingsTab = "plan" | "fixed" | "debts" | "goals";
+export type SettingsTab = "plan" | "fixed" | "debts" | "goals" | "look";
 
 const TABS: [SettingsTab, string][] = [
   ["plan", "Presupuesto"],
   ["fixed", "Fijos"],
   ["debts", "Deudas"],
   ["goals", "Bucket list"],
+  ["look", "Apariencia"],
 ];
 
 interface Plan {
@@ -131,7 +133,7 @@ export default function Settings({ initialTab, onClose, flash }: {
       </nav>
 
       <div className="money-settings-body">
-        {error && (
+        {error && tab !== "look" && (
           <div className="money-settings-error">
             {error}
             <button onClick={load}>Reintentar</button>
@@ -182,6 +184,7 @@ export default function Settings({ initialTab, onClose, flash }: {
         {tab === "fixed" && plan && <FixedCosts plan={plan} save={setPlanValue} />}
         {tab === "debts" && debts && <Debts debts={debts} setDebts={setDebts} run={run} />}
         {tab === "goals" && goals && <Goals goals={goals} setGoals={setGoals} run={run} />}
+        {tab === "look" && <AppearanceTab />}
       </div>
     </div>
   );
