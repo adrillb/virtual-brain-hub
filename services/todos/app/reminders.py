@@ -1,0 +1,299 @@
+"""Avisos por Telegram a un día y hora, y el repaso mensual de Objetivos y ToDos a largo plazo.
+
+Un hilo revisa cada 30 s qué avisos tocan (`tick`). Las horas se guardan en hora local ('YYYY-MM-DDTHH:MM'),
+así "cada día a las 9:00" sigue a las 9:00 tras el cambio de hora. Si el servicio estuvo parado, los avisos
+pendientes se envían al volver si no han pasado más de LATE_LIMIT; si no, se saltan hasta la siguiente vez.
+"""
+
+from __future__ import annotations
+
+import calendar
+import logging
+import threading
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import requests
+
+from svc_common import INTERNAL_TOKEN_HEADER, ServiceError
+
+from . import config
+from . import logic as lg
+
+logger = logging.getLogger(__name__)
+
+REPEATS = {
+    "none": "Una vez",
+    "daily": "Cada día",
+    "weekdays": "De lunes a viernes",
+    "weekly": "Cada semana",
+    "monthly": "Cada mes",
+    "yearly": "Cada año",
+}
+REPEAT_ALIASES = {
+    "una vez": "none", "once": "none", "no": "none", "diario": "daily", "cada día": "daily", "cada dia": "daily",
+    "laborables": "weekdays", "entre semana": "weekdays", "semanal": "weekly", "cada semana": "weekly",
+    "mensual": "monthly", "cada mes": "monthly", "anual": "yearly", "cada año": "yearly",
+}
+FMT = "%Y-%m-%dT%H:%M"
+LATE_LIMIT = timedelta(hours=12)
+TICK_S = 30
+_WEEKDAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+
+
+def now_local() -> datetime:
+    return datetime.now(ZoneInfo(config.TIMEZONE)).replace(tzinfo=None, second=0, microsecond=0)
+
+
+def parse_at(value: str) -> datetime:
+    """'2026-12-24 18:00' o '2026-12-24T18:00' (hora local)."""
+    try:
+        return datetime.strptime(value.strip().replace(" ", "T")[:16], FMT)
+    except (ValueError, AttributeError):
+        raise ServiceError("invalid_arguments", "La fecha y hora debe ser 'YYYY-MM-DD HH:MM'.", 422)
+
+
+def clean_repeat(value: str | None) -> str:
+    key = (value or "none").strip().lower()
+    key = REPEAT_ALIASES.get(key, key)
+    if key not in REPEATS:
+        raise ServiceError("invalid_arguments", f"Repetición no válida: {value}. Opciones: {', '.join(REPEATS)}", 422)
+    return key
+
+
+def _add_months(d: datetime, months: int, day: int) -> datetime:
+    y, m = divmod(d.month - 1 + months, 12)
+    year, month = d.year + y, m + 1
+    return d.replace(year=year, month=month, day=min(day, calendar.monthrange(year, month)[1]))
+
+
+def next_after(first: datetime, repeat: str, after: datetime) -> datetime | None:
+    """Primera vez estrictamente posterior a `after` (None si un aviso puntual ya pasó)."""
+    if first > after:
+        if repeat == "weekdays":
+            while first.weekday() >= 5:
+                first += timedelta(days=1)
+        return first
+    if repeat == "none":
+        return None
+    if repeat in ("daily", "weekdays", "weekly"):
+        step = 7 if repeat == "weekly" else 1
+        n = (after - first).days // step + 1
+        candidate = first + timedelta(days=n * step)
+        while candidate <= after:
+            candidate += timedelta(days=step)
+        if repeat == "weekdays":
+            while candidate.weekday() >= 5:
+                candidate += timedelta(days=1)
+        return candidate
+    months = 12 if repeat == "yearly" else 1
+    n = ((after.year - first.year) * 12 + after.month - first.month) // months
+    while True:
+        candidate = _add_months(first, n * months, first.day)
+        if candidate > after:
+            return candidate
+        n += 1
+
+
+def describe(r: dict) -> dict:
+    """Aviso con textos listos para la web y el bot."""
+    out = dict(r)
+    out["repeat_label"] = REPEATS[r["repeat"]]
+    out["active"] = r["next_at"] is not None
+    if r.get("todo_id"):
+        todo = lg.store.todo(r["todo_id"])
+        out["todo"] = {"id": todo["id"], "title": todo["title"], "done": todo["done_at"] is not None} if todo else None
+    else:
+        out["todo"] = None
+    return out
+
+
+def when_text(at: str | None) -> str:
+    if not at:
+        return "ya enviado"
+    d = datetime.strptime(at, FMT)
+    today = now_local().date()
+    day = ("hoy" if d.date() == today else "mañana" if d.date() == today + timedelta(days=1)
+           else f"{_WEEKDAYS[d.weekday()]} {d.day}/{d.month}" + (f"/{d.year}" if d.year != today.year else ""))
+    return f"{day} a las {d:%H:%M}"
+
+
+# --- Alta, cambios y borrado ------------------------------------------------------------------
+
+def list_reminders(include_finished: bool = True) -> list[dict]:
+    return [describe(r) for r in lg.store.reminders(include_finished)]
+
+
+def get_reminder(reminder_id: int) -> dict:
+    r = lg.store.reminder(reminder_id)
+    if r is None:
+        raise ServiceError("not_found", f"No existe el aviso {reminder_id}", 404)
+    return describe(r)
+
+
+def save_reminder(reminder_id: int | None, *, user_id: str, text: str | None = None, at: str | None = None,
+                  repeat: str | None = None, todo_id: int | None | object = lg._UNSET,
+                  source: str = "web") -> dict:
+    current = lg.store.reminder(reminder_id) if reminder_id is not None else None
+    if reminder_id is not None and current is None:
+        raise ServiceError("not_found", f"No existe el aviso {reminder_id}", 404)
+    fields: dict = {}
+    if text is not None:
+        text = " ".join(text.split())
+        if len(text) > 300:
+            raise ServiceError("invalid_arguments", "El texto del aviso es demasiado largo (máx. 300).", 422)
+        fields["text"] = text
+    if todo_id is not lg._UNSET:
+        if todo_id is not None:
+            lg.get_todo(int(todo_id))   # 404 si no existe
+        fields["todo_id"] = todo_id
+    if repeat is not None:
+        fields["repeat"] = clean_repeat(repeat)
+    if at is not None:
+        fields["first_at"] = parse_at(at).strftime(FMT)
+
+    final_text = fields.get("text", current["text"] if current else "")
+    final_todo = fields.get("todo_id", current["todo_id"] if current else None)
+    if not final_text and not final_todo:
+        raise ServiceError("invalid_arguments", "Escribe qué hay que recordar o elige un ToDo.", 422)
+    if current is None:
+        if "first_at" not in fields:
+            raise ServiceError("invalid_arguments", "Falta el día y la hora del aviso.", 422)
+        fields.setdefault("repeat", "none")
+        fields.update(user_id=user_id, source=source)
+
+    if {"first_at", "repeat"} & fields.keys() or current is None:
+        first = datetime.strptime(fields.get("first_at", current["first_at"] if current else ""), FMT)
+        rep = fields.get("repeat", current["repeat"] if current else "none")
+        nxt = next_after(first, rep, now_local() - timedelta(minutes=1))
+        if nxt is None:
+            raise ServiceError("invalid_arguments", "Esa hora ya ha pasado: elige una fecha futura.", 422)
+        fields["next_at"] = nxt.strftime(FMT)
+    saved = lg.store.save_reminder(reminder_id, fields)
+    return get_reminder(saved)
+
+
+def delete_reminder(reminder_id: int) -> None:
+    get_reminder(reminder_id)
+    lg.store.delete_reminder(reminder_id)
+
+
+# --- Envío ----------------------------------------------------------------------------------
+
+def _post_notify(payload: dict) -> None:
+    requests.post(f"{config.BOT_URL}/notify", json=payload,
+                  headers={INTERNAL_TOKEN_HEADER: config.INTERNAL_TOKEN}, timeout=10).raise_for_status()
+
+
+def done_button(todo_id: int) -> dict:
+    """Botón de Telegram que marca el ToDo como hecho (lo ejecuta el bot como el usuario)."""
+    return {"text": "✅ Hecho", "tool": "todos__update_todo", "args": {"todo_id": todo_id, "done": True},
+            "done_text": "✅ ToDo marcado como hecho"}
+
+
+def reminder_message(r: dict) -> dict | None:
+    """Texto y botones del aviso. None si su ToDo ya está hecho o borrado (no tiene sentido avisar)."""
+    lines, buttons = [], []
+    if r["todo_id"]:
+        todo = lg.store.todo(r["todo_id"])
+        if todo is None or todo["done_at"]:
+            return None
+        lines.append(f"⏰ {r['text'] or todo['title']}")
+        if r["text"]:
+            lines.append(f"📌 ToDo: {todo['title']}")
+        if todo["note"]:
+            lines.append(todo["note"])
+        buttons.append(done_button(todo["id"]))
+    else:
+        lines.append(f"⏰ {r['text']}")
+    if r["repeat"] != "none":
+        lines.append(f"🔁 {REPEATS[r['repeat']]}")
+    return {"user_id": r["user_id"], "text": "\n".join(lines), "buttons": buttons}
+
+
+def review_message() -> str | None:
+    goals = [g for g in lg.list_goals() if not g["done_at"]]
+    long_term = [t for t in lg.list_todos() if t["group"] == "long_term"]
+    if not goals and not long_term:
+        return None
+    lines = ["🧭 Repaso mensual", "Buen momento para revisar tus Objetivos y los ToDos a largo plazo."]
+    if goals:
+        lines += ["", "🎯 Objetivos"]
+        for g in goals:
+            extra = []
+            if g["progress"] is not None:
+                extra.append(f"{g['progress']}%")
+            if g["target_date"]:
+                d = date.fromisoformat(g["target_date"])
+                extra.append(f"para el {d.day}/{d.month}/{d.year}")
+            lines.append(f"  • {g['title']}" + (f" ({', '.join(extra)})" if extra else ""))
+    if long_term:
+        lines += ["", "🗂 ToDos a largo plazo"]
+        lines += [f"  • {t['title']}" for t in long_term]
+    lines += ["", "¿Alguno ya está hecho, se puede concretar con fecha o sobra? Dímelo aquí o en la web."]
+    return "\n".join(lines)
+
+
+def tick(now: datetime | None = None, send=_post_notify) -> dict:
+    """Envía los avisos que tocan y, el día del repaso, el repaso mensual. Devuelve qué ha hecho."""
+    now = now or now_local()
+    now_s = now.strftime(FMT)
+    report = {"sent": [], "skipped": [], "failed": [], "review": False}
+    for r in lg.store.due_reminders(now_s):
+        due = datetime.strptime(r["next_at"], FMT)
+        nxt = next_after(datetime.strptime(r["first_at"], FMT), r["repeat"], now)
+        nxt_s = nxt.strftime(FMT) if nxt else None
+        message = reminder_message(r)
+        if message is None or now - due > LATE_LIMIT:
+            report["skipped"].append(r["id"])
+            lg.store.mark_reminder_sent(r["id"], nxt_s, sent=False)
+            continue
+        try:
+            send(message)
+        except Exception:
+            # Se reintenta en la siguiente vuelta (hasta LATE_LIMIT).
+            logger.exception("[Avisos] no se pudo enviar el aviso %s", r["id"])
+            report["failed"].append(r["id"])
+            continue
+        lg.store.mark_reminder_sent(r["id"], nxt_s, sent=True)
+        report["sent"].append(r["id"])
+
+    if config.REVIEW_TIME and now.day == config.REVIEW_DAY and now_s[11:] >= config.REVIEW_TIME:
+        month = now_s[:7]
+        if lg.store.get_meta("review_sent") != month:
+            text = review_message()
+            try:
+                if text:
+                    for user_id in sorted(config.USER_IDS):
+                        send({"user_id": user_id, "text": text, "buttons": []})
+                lg.store.set_meta("review_sent", month)
+                report["review"] = bool(text)
+            except Exception:
+                logger.exception("[Avisos] no se pudo enviar el repaso mensual")
+    return report
+
+
+class Scheduler:
+    """Hilo que llama a `tick` cada TICK_S segundos mientras el servicio está en marcha."""
+
+    def __init__(self):
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="reminders", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+        logger.info("[Avisos] en marcha (cada %s s; repaso mensual el día %s a las %s)",
+                    TICK_S, config.REVIEW_DAY, config.REVIEW_TIME or "—")
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                report = tick()
+                if report["sent"] or report["review"]:
+                    logger.info("[Avisos] enviados %s%s", report["sent"], " + repaso mensual" if report["review"] else "")
+            except Exception:
+                logger.exception("[Avisos] fallo revisando avisos")
+            self._stop.wait(TICK_S)

@@ -5,6 +5,7 @@ import { api, type DailySummary, type Task, type TasksDashboard } from "../api";
 import { LoadState, StatCard } from "../components";
 import { formatDay } from "../format";
 import { useApi } from "../useApi";
+import TaskSearch from "./TaskSearch";
 
 export default function TasksPage() {
   const dash = useApi<TasksDashboard>("/api/tasks/dashboard?days=7");
@@ -30,6 +31,7 @@ export default function TasksPage() {
       <LoadState loading={dash.loading} error={dash.error} hasData={!!dash.data} />
       {dash.data && <TasksView data={dash.data} />}
       <SummaryCard summary={summary.data} error={summary.error} />
+      <TaskSearch />
     </Stack>
   );
 }

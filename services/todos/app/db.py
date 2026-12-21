@@ -3,6 +3,7 @@
 - ToDos: título, nota, etiquetas (0-N, reutilizables) y una etiqueta temporal (horizon). Las
   temporales con plazo guardan su fecha límite (due_date) al ponerlas; largo plazo no tiene.
 - Objetivos: título, nota y, opcionales, fecha objetivo, progreso manual e hitos.
+- Avisos: recordatorios por Telegram a un día y hora (puntuales o repetidos), opcionalmente de un ToDo.
 - Borrar es lógico (deleted_at). Los IDs son enteros cortos para poder decir "el 12" al bot.
 """
 
@@ -37,6 +38,14 @@ CREATE TABLE IF NOT EXISTS todo_tags (
     tag_id INTEGER NOT NULL REFERENCES tags (id),
     PRIMARY KEY (todo_id, tag_id)
 );
+-- Lista de control opcional de un ToDo.
+CREATE TABLE IF NOT EXISTS todo_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    todo_id INTEGER NOT NULL REFERENCES todos (id),
+    title TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    done_at TEXT
+);
 CREATE TABLE IF NOT EXISTS goals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -54,6 +63,28 @@ CREATE TABLE IF NOT EXISTS milestones (
     title TEXT NOT NULL,
     position INTEGER NOT NULL DEFAULT 0,
     done_at TEXT
+);
+-- Avisos. Las horas son locales ('YYYY-MM-DDTHH:MM'): "cada día a las 9" sigue siendo a las 9 con el
+-- cambio de hora. first_at es el ancla de la repetición; next_at el próximo envío (NULL = ya no quedan).
+CREATE TABLE IF NOT EXISTS reminders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    todo_id INTEGER REFERENCES todos (id),
+    first_at TEXT NOT NULL,
+    repeat TEXT NOT NULL CHECK (repeat IN ('none', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly')),
+    next_at TEXT,
+    last_sent_at TEXT,                         -- UTC
+    source TEXT NOT NULL DEFAULT 'web',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reminders_next ON reminders (next_at);
+-- Pequeño estado del servicio (p. ej. el último repaso mensual enviado).
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 """
 
@@ -85,7 +116,8 @@ class Store:
                 self._conn.execute("DROP TABLE todos")
                 self._conn.execute("ALTER TABLE todos_new RENAME TO todos")
             self._conn.executescript(_SCHEMA)
-            self._conn.execute("PRAGMA user_version = 2")
+            # v3: todo_items; v4: reminders y meta (tablas nuevas, sin migrar datos).
+            self._conn.execute("PRAGMA user_version = 4")
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:
@@ -120,14 +152,24 @@ class Store:
         )
         for r in rows:
             r["tags"] = sorted(filter(None, r["tags"].split(chr(31))), key=str.lower)
+            r["items"] = []
+        if rows:
+            by_id = {r["id"]: r for r in rows}
+            items = self._rows(
+                f"SELECT id, todo_id, title, done_at FROM todo_items WHERE todo_id IN ({','.join('?' * len(rows))}) "
+                "ORDER BY position, id", list(by_id))
+            for it in items:
+                by_id[it["todo_id"]]["items"].append({"id": it["id"], "title": it["title"], "done": it["done_at"] is not None})
         return rows
 
     def todo(self, todo_id: int) -> dict | None:
         found = self.todos(ids=[todo_id])
         return found[0] if found else None
 
-    def save_todo(self, todo_id: int | None, fields: dict, tags: list[str] | None, source: str) -> int:
-        """Crea (todo_id None) o actualiza los campos dados. tags None = no tocar las etiquetas."""
+    def save_todo(self, todo_id: int | None, fields: dict, tags: list[str] | None, source: str,
+                  items: list[dict] | None = None) -> int:
+        """Crea (todo_id None) o actualiza los campos dados. tags / items None = no tocarlos.
+        items es la lista de control completa, en orden: sustituye a la anterior."""
         now = _now()
         with self._lock, self._conn:
             if todo_id is None:
@@ -146,6 +188,15 @@ class Store:
                     self._conn.execute("INSERT OR IGNORE INTO tags (name) VALUES (?)", (name,))
                     tag_id = self._conn.execute("SELECT id FROM tags WHERE name = ?", (name,)).fetchone()[0]
                     self._conn.execute("INSERT OR IGNORE INTO todo_tags VALUES (?, ?)", (todo_id, tag_id))
+            if items is not None:
+                old = {r[0]: r[1] for r in self._conn.execute(
+                    "SELECT id, done_at FROM todo_items WHERE todo_id = ?", (todo_id,))}
+                self._conn.execute("DELETE FROM todo_items WHERE todo_id = ?", (todo_id,))
+                for pos, it in enumerate(items):
+                    done_at = (old.get(it.get("id")) or now) if it.get("done") else None
+                    self._conn.execute(
+                        "INSERT INTO todo_items (id, todo_id, title, position, done_at) VALUES (?, ?, ?, ?, ?)",
+                        (it.get("id") if it.get("id") in old else None, todo_id, it["title"], pos, done_at))
             return todo_id
 
     def set_todo_done(self, todo_id: int, done: bool) -> None:
@@ -221,3 +272,55 @@ class Store:
     def delete_goal(self, goal_id: int) -> None:
         with self._lock, self._conn:
             self._conn.execute("UPDATE goals SET deleted_at = ? WHERE id = ?", (_now(), goal_id))
+
+    # --- Avisos ----------------------------------------------------------------------------
+
+    _REMINDER_COLS = "id, user_id, text, todo_id, first_at, repeat, next_at, last_sent_at, source, created_at"
+
+    def reminders(self, include_finished: bool = True) -> list[dict]:
+        where = "deleted_at IS NULL" + ("" if include_finished else " AND next_at IS NOT NULL")
+        return self._rows(f"SELECT {self._REMINDER_COLS} FROM reminders WHERE {where} "
+                          "ORDER BY next_at IS NULL, next_at, last_sent_at DESC")
+
+    def reminder(self, reminder_id: int) -> dict | None:
+        rows = self._rows(f"SELECT {self._REMINDER_COLS} FROM reminders WHERE id = ? AND deleted_at IS NULL",
+                          (reminder_id,))
+        return rows[0] if rows else None
+
+    def due_reminders(self, now_local: str) -> list[dict]:
+        return self._rows(f"SELECT {self._REMINDER_COLS} FROM reminders WHERE deleted_at IS NULL "
+                          "AND next_at IS NOT NULL AND next_at <= ? ORDER BY next_at", (now_local,))
+
+    def save_reminder(self, reminder_id: int | None, fields: dict) -> int:
+        now = _now()
+        with self._lock, self._conn:
+            if reminder_id is None:
+                cols = ["created_at", "updated_at", *fields]
+                cur = self._conn.execute(
+                    f"INSERT INTO reminders ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                    (now, now, *fields.values()))
+                return cur.lastrowid
+            if fields:
+                sets = ", ".join(f"{k} = ?" for k in fields)
+                self._conn.execute(f"UPDATE reminders SET {sets}, updated_at = ? WHERE id = ?",
+                                   (*fields.values(), now, reminder_id))
+            return reminder_id
+
+    def mark_reminder_sent(self, reminder_id: int, next_at: str | None, sent: bool) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE reminders SET next_at = ?, last_sent_at = COALESCE(?, last_sent_at) WHERE id = ?",
+                (next_at, _now() if sent else None, reminder_id))
+
+    def delete_reminder(self, reminder_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE reminders SET deleted_at = ? WHERE id = ?", (_now(), reminder_id))
+
+    def get_meta(self, key: str) -> str | None:
+        rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("INSERT INTO meta (key, value) VALUES (?, ?) "
+                               "ON CONFLICT (key) DO UPDATE SET value = excluded.value", (key, value))

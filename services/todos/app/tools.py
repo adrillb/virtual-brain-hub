@@ -6,6 +6,7 @@ from svc_common import Tool, ToolRegistry
 
 from . import config
 from . import logic as lg
+from . import reminders as rm
 
 registry = ToolRegistry()
 
@@ -20,7 +21,7 @@ _HORIZON_PARAM = {
 def _todo_out(t: dict) -> dict:
     return {"id": t["id"], "title": t["title"], "when": "Atrasado" if t["group"] == "overdue" else lg.HORIZONS[t["group"]], "due_date": t["due_date"],
             "overdue": t["overdue"], "tags": t["tags"], "note": t["note"] or None,
-            "done": t["done_at"] is not None}
+            "done": t["done_at"] is not None, "checklist": t.get("items") or None}
 
 
 def _goal_out(g: dict) -> dict:
@@ -67,19 +68,25 @@ def list_todos(user_id: str, horizon: str = "", tag: str = "") -> dict:
             "horizon": _HORIZON_PARAM,
             "tags": {"type": "array", "items": {"type": "string"}, "description": "Etiquetas (opcional)."},
             "note": {"type": "string", "description": "Detalles (opcional)."},
+            "checklist": {"type": "array", "items": {"type": "string"},
+                          "description": "Lista de control opcional: pasos o cosas a marcar dentro del ToDo."},
         },
         "required": ["title", "horizon"],
     },
     access="write",
 )
-def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = None, note: str = "") -> dict:
-    return _todo_out(lg.save_todo(None, title=title, horizon=horizon, tags=tags or [], note=note, source="telegram"))
+def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = None, note: str = "",
+             checklist: list[str] | None = None) -> dict:
+    items = [{"title": t, "done": False} for t in checklist or []]
+    return _todo_out(lg.save_todo(None, title=title, horizon=horizon, tags=tags or [], note=note, source="telegram",
+                                  items=items))
 
 
 @registry.tool(
     name="update_todo",
     description="Cambia un ToDo por su id: marcarlo como hecho (o deshacerlo), cambiar título, nota, etiquetas o "
-                "etiqueta temporal (recalcula la fecha límite desde hoy), o borrarlo. Busca el id con list_todos.",
+                "etiqueta temporal (recalcula la fecha límite desde hoy), gestionar su lista de control o borrarlo. "
+                "Busca el id con list_todos (también da los id de la lista de control).",
     parameters={
         "type": "object",
         "properties": {
@@ -89,6 +96,10 @@ def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = No
             "horizon": _HORIZON_PARAM,
             "tags": {"type": "array", "items": {"type": "string"}, "description": "Sustituye todas las etiquetas."},
             "note": {"type": "string"},
+            "add_items": {"type": "array", "items": {"type": "string"}, "description": "Añade a la lista de control."},
+            "check_items": {"type": "array", "items": {"type": "integer"}, "description": "Marca como hechos (ids)."},
+            "uncheck_items": {"type": "array", "items": {"type": "integer"}, "description": "Desmarca (ids)."},
+            "remove_items": {"type": "array", "items": {"type": "integer"}, "description": "Quita de la lista (ids)."},
             "delete": {"type": "boolean", "description": "true = borrarlo."},
         },
         "required": ["todo_id"],
@@ -97,13 +108,21 @@ def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = No
 )
 def update_todo(user_id: str, todo_id: int, done: bool | None = None, title: str | None = None,
                 horizon: str | None = None, tags: list[str] | None = None, note: str | None = None,
+                add_items: list[str] | None = None, check_items: list[int] | None = None,
+                uncheck_items: list[int] | None = None, remove_items: list[int] | None = None,
                 delete: bool = False) -> dict:
     if delete:
         lg.delete_todo(todo_id)
         return {"deleted": todo_id}
     todo = lg.get_todo(todo_id)
-    if any(v is not None for v in (title, horizon, tags, note)):
-        todo = lg.save_todo(todo_id, title=title, horizon=horizon, tags=tags, note=note)
+    items = None
+    if add_items or check_items or uncheck_items or remove_items:
+        check, uncheck, remove = set(check_items or []), set(uncheck_items or []), set(remove_items or [])
+        items = [{**it, "done": (it["done"] or it["id"] in check) and it["id"] not in uncheck}
+                 for it in todo["items"] if it["id"] not in remove]
+        items += [{"title": t, "done": False} for t in add_items or []]
+    if items is not None or any(v is not None for v in (title, horizon, tags, note)):
+        todo = lg.save_todo(todo_id, title=title, horizon=horizon, tags=tags, note=note, items=items)
     if done is not None:
         todo = lg.set_done(todo_id, done)
     return _todo_out(todo)
@@ -170,6 +189,73 @@ def visible(user_id: str, tool: Tool) -> bool:
     return user_id in config.USER_IDS
 
 
+def _reminder_out(r: dict) -> dict:
+    return {"id": r["id"], "text": r["text"] or None, "when": rm.when_text(r["next_at"]),
+            "next_at": r["next_at"], "repeat": r["repeat_label"],
+            "todo": r["todo"]["title"] if r["todo"] else None, "todo_id": r["todo_id"]}
+
+
+_AT_PARAM = {"type": "string", "description": "Día y hora local del (primer) aviso: 'YYYY-MM-DD HH:MM'. "
+                                               "Usa las referencias de fechas del prompt."}
+_REPEAT_PARAM = {"type": "string", "enum": list(rm.REPEATS),
+                 "description": "none (una vez, por defecto), daily, weekdays (lunes a viernes), weekly, monthly o yearly."}
+
+
+@registry.tool(
+    name="add_reminder",
+    description="Programa un aviso por Telegram a un día y hora concretos (una vez o repetido). Úsalo cuando pida "
+                "'recuérdame / avísame' con hora o día concretos. Puede ir ligado a un ToDo (todo_id): el aviso lleva "
+                "un botón para marcarlo como hecho.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "Qué recordar. Opcional si va ligado a un ToDo."},
+            "at": _AT_PARAM,
+            "repeat": _REPEAT_PARAM,
+            "todo_id": {"type": "integer", "description": "ToDo al que va ligado (opcional)."},
+        },
+        "required": ["at"],
+    },
+    access="write",
+)
+def add_reminder(user_id: str, at: str, text: str = "", repeat: str = "none", todo_id: int | None = None) -> dict:
+    return _reminder_out(rm.save_reminder(None, user_id=user_id, text=text, at=at, repeat=repeat,
+                                          todo_id=todo_id, source="telegram"))
+
+
+@registry.tool(
+    name="list_reminders",
+    description="Lista los avisos programados pendientes (con su id, cuándo y si se repiten).",
+    parameters={"type": "object", "properties": {}},
+)
+def list_reminders(user_id: str) -> list[dict]:
+    return [_reminder_out(r) for r in rm.list_reminders(include_finished=False)]
+
+
+@registry.tool(
+    name="update_reminder",
+    description="Cambia o borra un aviso por su id (búscalo con list_reminders): texto, día y hora, repetición.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "reminder_id": {"type": "integer"},
+            "text": {"type": "string"},
+            "at": _AT_PARAM,
+            "repeat": _REPEAT_PARAM,
+            "delete": {"type": "boolean", "description": "true = borrarlo."},
+        },
+        "required": ["reminder_id"],
+    },
+    access="write",
+)
+def update_reminder(user_id: str, reminder_id: int, text: str | None = None, at: str | None = None,
+                    repeat: str | None = None, delete: bool = False) -> dict:
+    if delete:
+        rm.delete_reminder(reminder_id)
+        return {"deleted": reminder_id}
+    return _reminder_out(rm.save_reminder(reminder_id, user_id=user_id, text=text, at=at, repeat=repeat))
+
+
 def prompt_context(user_id: str) -> str:
     if user_id not in config.USER_IDS:
         return ""
@@ -180,5 +266,7 @@ def prompt_context(user_id: str) -> str:
         "tiene una etiqueta temporal (hoy, mañana, próximos 3 días, esta semana, este mes o largo plazo) y etiquetas libres. "
         "Objetivos: cosas que quiere hacer pero no está obligado. "
         "Si pide 'apunta / recuérdame X' sin mencionar MeisterTask ni un proyecto, usa add_todo. "
+        "Si pide que le avises a un día y hora concretos ('recuérdame mañana a las 9…', 'avísame cada lunes…'), "
+        "usa add_reminder; si es algo por hacer, puedes crear también el ToDo y ligar el aviso con todo_id. "
         + (f"Etiquetas que ya usa: {', '.join(tags)}." if tags else "")
     )

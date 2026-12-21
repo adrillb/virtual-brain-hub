@@ -6,12 +6,14 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import {
-  IconCalendarEvent, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash, IconTrophy,
+  IconBell, IconCalendarEvent, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash,
+  IconTrophy,
 } from "@tabler/icons-react";
 import { type FormEvent, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { LoadState } from "../components";
 import { useApi } from "../useApi";
+import { type Reminder, ReminderModal, RemindersView, useReminders, whenText } from "./Reminders";
 
 type Horizon = "today" | "tomorrow" | "next_3_days" | "week" | "month" | "long_term";
 
@@ -25,7 +27,14 @@ interface Todo {
   tags: string[];
   overdue: boolean;
   group: Horizon | "overdue"; // dónde se muestra según lo que le queda hoy
+  items: CheckItem[]; // lista de control opcional
   days_left: number | null;
+}
+
+interface CheckItem {
+  id?: number;
+  title: string;
+  done: boolean;
 }
 
 interface TodosData {
@@ -74,16 +83,48 @@ function dueText(t: Todo): string | null {
   return `hasta el ${dayFmt.format(asDate(t.due_date))}`;
 }
 
+type Tab = "todos" | "goals" | "reminders";
+const TABS: Tab[] = ["todos", "goals", "reminders"];
+const TAB_LABELS: Record<Tab, string> = { todos: "ToDos", goals: "Objetivos", reminders: "Avisos" };
+
 export default function TodosPage() {
-  const [tab, setTab] = useState<"todos" | "goals">("todos");
+  const [tab, setTab] = useState<Tab>("todos");
+  const [enterFrom, setEnterFrom] = useState<"left" | "right" | null>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+
+  const go = (next: Tab) => {
+    if (next === tab) return;
+    setEnterFrom(TABS.indexOf(next) > TABS.indexOf(tab) ? "right" : "left");
+    setTab(next);
+  };
+
+  // Swipe horizontal para cambiar entre ToDos y Objetivos (no al escribir ni en listas que se desplazan).
+  const onTouchStart = (e: React.TouchEvent) => {
+    const target = e.target as HTMLElement;
+    touch.current = target.closest("input, textarea, [data-no-swipe]") ? null
+      : { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const start = touch.current;
+    touch.current = null;
+    if (!start) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const next = TABS[TABS.indexOf(tab) + (dx < 0 ? 1 : -1)];
+    if (next) go(next);
+  };
+
   return (
-    <Stack>
+    <Stack onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ minHeight: "70vh" }}>
       <Group justify="space-between">
-        <Title order={3}>{tab === "todos" ? "ToDos" : "Objetivos"}</Title>
-        <SegmentedControl value={tab} onChange={(v) => setTab(v as "todos" | "goals")}
-          data={[{ value: "todos", label: "ToDos" }, { value: "goals", label: "Objetivos" }]} />
+        <Title order={3}>{TAB_LABELS[tab]}</Title>
+        <SegmentedControl value={tab} onChange={(v) => go(v as Tab)}
+          data={TABS.map((t) => ({ value: t, label: TAB_LABELS[t] }))} />
       </Group>
-      {tab === "todos" ? <TodosView /> : <GoalsView />}
+      <Stack key={tab} className={enterFrom ? `vbh-in-from-${enterFrom}` : undefined}>
+        {tab === "todos" ? <TodosView /> : tab === "goals" ? <GoalsView /> : <RemindersView />}
+      </Stack>
     </Stack>
   );
 }
@@ -96,6 +137,14 @@ function TodosView() {
   const { data, error, loading, reload } = useApi<TodosData>("/api/todos/todos?done_days=7");
   const [tag, setTag] = useState<string | null>(null);
   const [editing, setEditing] = useState<Todo | null>(null);
+  const [reminding, setReminding] = useState<Todo | null>(null);
+  const reminders = useReminders();
+  // Próximo aviso de cada ToDo (los avisos ya vienen ordenados por fecha).
+  const nextReminder = useMemo(() => {
+    const map = new Map<number, Reminder>();
+    for (const r of reminders.data?.reminders ?? []) if (r.active && r.todo_id && !map.has(r.todo_id)) map.set(r.todo_id, r);
+    return map;
+  }, [reminders.data]);
   const [showDone, { toggle: toggleDone }] = useDisclosure(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -156,6 +205,9 @@ function TodosView() {
               <TodoRow key={t.id} todo={t} onTag={setTag}
                 onDone={(v) => run(() => api.post("/api/todos/todos/done", { id: t.id, done: v }))}
                 onMove={(h) => run(() => api.post("/api/todos/todos", { id: t.id, horizon: h }))}
+                onItems={(items) => run(() => api.post("/api/todos/todos", { id: t.id, items }))}
+                reminder={nextReminder.get(t.id)}
+                onRemind={() => setReminding(t)}
                 onEdit={() => setEditing(t)}
                 onDelete={() => confirm(`¿Borrar «${t.title}»?`) && run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
             ))}
@@ -181,6 +233,8 @@ function TodosView() {
         </div>
       )}
 
+      <ReminderModal opened={!!reminding} title="Programar aviso" onClose={() => setReminding(null)}
+        onSaved={reminders.reload} fixedTodo={reminding ? { id: reminding.id, title: reminding.title } : undefined} />
       <TodoEditor todo={editing} tags={tagNames} onClose={() => setEditing(null)}
         onSave={(body) => run(() => api.post("/api/todos/todos", body)).then(() => setEditing(null))} />
     </>
@@ -194,6 +248,7 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
   const [horizon, setHorizon] = useState<Horizon>("today");
   const [chosen, setChosen] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  const [items, setItems] = useState<CheckItem[]>([]);
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
 
@@ -202,6 +257,7 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
     setHorizon("today");
     setChosen([]);
     setNote("");
+    setItems([]);
   };
   const close = () => {
     setOpened(false);
@@ -212,7 +268,7 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
     e.preventDefault();
     if (!title.trim()) return;
     setBusy(true);
-    await onAdd({ title, horizon, tags: chosen, note });
+    await onAdd({ title, horizon, tags: chosen, note, items });
     setBusy(false);
     reset();
     titleRef.current?.focus(); // listo para apuntar otro
@@ -242,6 +298,7 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
               </div>
               <TagsInput label="Etiquetas (opcional)" placeholder="Escribe y pulsa Enter" data={tags} value={chosen}
                 onChange={setChosen} clearable acceptValueOnBlur splitChars={[","]} />
+              <ChecklistEditor items={items} onChange={setItems} />
               <Textarea label="Nota (opcional)" autosize minRows={1} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
               <Group justify="flex-end">
                 <Button variant="default" onClick={close}>Cerrar</Button>
@@ -255,9 +312,12 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
   );
 }
 
-function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag }: {
+function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, reminder, onRemind }: {
   todo: Todo;
+  reminder?: Reminder;
+  onRemind?: () => void;
   onDone: (done: boolean) => void;
+  onItems?: (items: CheckItem[]) => void;
   onMove?: (h: Horizon) => void;
   onEdit?: () => void;
   onDelete: () => void;
@@ -274,10 +334,28 @@ function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag }: {
           {t.title}
         </Text>
         {t.note && <Text size="xs" c="dimmed" lineClamp={2}>{t.note}</Text>}
-        {(t.tags.length > 0 || (due && !t.done_at)) && (
+        {t.items.length > 0 && (
+          <Stack gap={2} mt={4} onClick={(e) => e.stopPropagation()}>
+            {t.items.map((it, i) => (
+              <Checkbox key={it.id ?? i} size="xs" color="teal" checked={it.done} label={it.title} disabled={!onItems}
+                styles={{ label: { textDecoration: it.done ? "line-through" : undefined, color: it.done ? "var(--mantine-color-dimmed)" : undefined } }}
+                onChange={(e) => onItems?.(t.items.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
+            ))}
+          </Stack>
+        )}
+        {(t.tags.length > 0 || t.items.length > 0 || reminder || (due && !t.done_at)) && (
           <Group gap={4} mt={2}>
             {due && !t.done_at && (
               <Text size="xs" c={t.overdue ? "red" : "dimmed"} fw={t.overdue ? 600 : undefined}>{due}</Text>
+            )}
+            {t.items.length > 0 && (
+              <Text size="xs" c="dimmed">☑ {t.items.filter((x) => x.done).length}/{t.items.length}</Text>
+            )}
+            {reminder && (
+              <Group gap={2} wrap="nowrap">
+                <IconBell size={12} color="var(--mantine-color-teal-6)" />
+                <Text size="xs" c="teal.7">{whenText(reminder.next_at)}</Text>
+              </Group>
             )}
             {t.tags.map((g) => (
               <Badge key={g} size="xs" variant="light" color="gray" style={{ textTransform: "none", cursor: "pointer" }}
@@ -305,11 +383,47 @@ function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag }: {
               <Menu.Divider />
             </>
           )}
+          {onRemind && <Menu.Item leftSection={<IconBell size={14} />} onClick={onRemind}>Programar aviso</Menu.Item>}
           {onEdit && <Menu.Item leftSection={<IconPencil size={14} />} onClick={onEdit}>Editar</Menu.Item>}
           <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={onDelete}>Borrar</Menu.Item>
         </Menu.Dropdown>
       </Menu>
     </Group>
+  );
+}
+
+// Lista de control editable: marcar, quitar y añadir (Enter). Sirve para el alta y para editar.
+function ChecklistEditor({ items, onChange }: { items: CheckItem[]; onChange: (items: CheckItem[]) => void }) {
+  const [text, setText] = useState("");
+  const add = () => {
+    if (!text.trim()) return;
+    onChange([...items, { title: text.trim(), done: false }]);
+    setText("");
+  };
+  return (
+    <div>
+      <Text size="sm" fw={500} mb={4}>Lista de control (opcional)</Text>
+      <Stack gap={4}>
+        {items.map((it, i) => (
+          <Group key={it.id ?? `n${i}`} gap={6} wrap="nowrap">
+            <Checkbox size="xs" color="teal" checked={it.done} style={{ flex: 1 }} label={it.title}
+              onChange={(e) => onChange(items.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
+            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Quitar «${it.title}»`}
+              onClick={() => onChange(items.filter((_, j) => j !== i))}>
+              <IconTrash size={14} />
+            </ActionIcon>
+          </Group>
+        ))}
+        <TextInput size="sm" placeholder="Escribe un elemento y pulsa Enter" value={text}
+          onChange={(e) => setText(e.currentTarget.value)} onBlur={add}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }} />
+      </Stack>
+    </div>
   );
 }
 
@@ -319,11 +433,11 @@ function TodoEditor({ todo, tags, onClose, onSave }: {
   onClose: () => void;
   onSave: (body: object) => void;
 }) {
-  const [form, setForm] = useState<{ title: string; note: string; horizon: Horizon; tags: string[] } | null>(null);
+  const [form, setForm] = useState<{ title: string; note: string; horizon: Horizon; tags: string[]; items: CheckItem[] } | null>(null);
   const [lastId, setLastId] = useState<number | null>(null);
   if (todo && todo.id !== lastId) {
     setLastId(todo.id);
-    setForm({ title: todo.title, note: todo.note, horizon: todo.horizon, tags: todo.tags });
+    setForm({ title: todo.title, note: todo.note, horizon: todo.horizon, tags: todo.tags, items: todo.items });
   }
   if (!todo && lastId !== null) setLastId(null);
 
@@ -337,11 +451,12 @@ function TodoEditor({ todo, tags, onClose, onSave }: {
             onChange={(v) => v && setForm({ ...form, horizon: v as Horizon })} />
           <TagsInput label="Etiquetas" data={tags} value={form.tags} onChange={(v) => setForm({ ...form, tags: v })}
             clearable acceptValueOnBlur splitChars={[","]} />
+          <ChecklistEditor items={form.items} onChange={(items) => setForm({ ...form, items })} />
           <Textarea label="Nota" autosize minRows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} />
           <Group justify="flex-end">
             <Button variant="default" onClick={onClose}>Cancelar</Button>
             <Button disabled={!form.title.trim()} onClick={() => onSave({
-              id: todo.id, title: form.title, note: form.note, tags: form.tags,
+              id: todo.id, title: form.title, note: form.note, tags: form.tags, items: form.items,
               ...(form.horizon !== todo.horizon ? { horizon: form.horizon } : {}),
             })}>Guardar</Button>
           </Group>

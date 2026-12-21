@@ -183,3 +183,35 @@ def test_daily_summary_includes_todos(client, monkeypatch):
     assert "ToDos" not in client.get("/api/daily-summary", headers=headers(ADMIN)).json()["text"]
     monkeypatch.setattr(daily.requests, "get", lambda *a, **k: Resp(403, {}))
     assert "ToDos" not in client.get("/api/daily-summary", headers=headers(ADMIN)).json()["text"]
+
+
+def test_search_index(client, fake_mt):
+    from app import search
+
+    search.clear_cache()
+    fake_mt.done_tasks[2001] = {"id": 2001, "name": "Pagar IBI", "project_id": 100, "section_id": 11,
+                                "due": "2026-03-02", "status": 2, "status_updated_at": "2026-03-01T18:30:00Z",
+                                "notes": "recibo", "token": "abc"}
+    fake_mt.done_tasks[2002] = {"id": 2002, "name": "Privada hecha", "project_id": 100, "section_id": 12,
+                                "status": 2}
+
+    def index(user, **params):
+        r = client.get("/api/search-index", headers=headers(user), params=params)
+        assert r.status_code == 200
+        return r.json()["tasks"]
+
+    admin = index(ADMIN)
+    done = {t["id"]: t for t in admin if t["done"]}
+    assert set(done) == {2001, 2002}
+    assert done[2001]["done_date"] == "2026-03-01" and done[2001]["project_name"] == "Casa"
+    assert done[2001]["due_local_date"] == "2026-03-02" and done[2001]["token"] == "abc"
+    assert not any(t["done"] for t in index(ADMIN, include_done="false"))
+    # Mismos permisos que el resto: el invitado no ve la sección 12 ni el proyecto de trabajo.
+    guest = index(GUEST)
+    assert 2002 not in {t["id"] for t in guest} and 2001 in {t["id"] for t in guest}
+    assert all(t["project_id"] == 100 and t["section_id"] == 11 for t in guest)
+    # La segunda consulta sale de la caché (no vuelve a pedir las completadas a MeisterTask).
+    calls = len(fake_mt.calls)
+    index(ADMIN)
+    assert not any(path == "/tasks" for _, path in fake_mt.calls[calls:])
+    search.clear_cache()

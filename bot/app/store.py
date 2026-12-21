@@ -1,6 +1,7 @@
 """Registro de interacciones en SQLite (base de futuras métricas: uso, tools, coste)."""
 
 import json
+import secrets
 import sqlite3
 import threading
 from collections import Counter
@@ -13,7 +14,7 @@ CREATE TABLE IF NOT EXISTS interactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL,
     user_id TEXT NOT NULL,
-    kind TEXT NOT NULL,              -- text | voice
+    kind TEXT NOT NULL,              -- text | voice | button
     text TEXT NOT NULL,
     reply TEXT,
     tool_calls TEXT,                 -- JSON
@@ -22,6 +23,18 @@ CREATE TABLE IF NOT EXISTS interactions (
     error TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_interactions_ts ON interactions (ts);
+-- Botones de los avisos (p. ej. "✅ Hecho"): Telegram solo guarda 64 bytes por botón, así que la
+-- acción (tool y argumentos) se guarda aquí y el botón lleva solo el token.
+CREATE TABLE IF NOT EXISTS actions (
+    token TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    tool TEXT NOT NULL,              -- servicio__tool
+    args TEXT NOT NULL,              -- JSON
+    label TEXT NOT NULL,
+    done_text TEXT,
+    created_at TEXT NOT NULL,
+    used_at TEXT
+);
 """
 
 
@@ -41,6 +54,36 @@ class InteractionStore:
                 (datetime.now(UTC).isoformat(timespec="seconds"), user_id, kind, text, reply,
                  json.dumps(tool_calls or [], ensure_ascii=False), prompt_tokens, completion_tokens, error),
             )
+
+    def save_action(self, *, user_id: str, tool: str, args: dict, label: str, done_text: str | None) -> str:
+        token = secrets.token_urlsafe(12)
+        with self._lock, self._conn:
+            # Los botones viejos (más de 90 días) se olvidan.
+            old = (datetime.now(UTC) - timedelta(days=90)).isoformat(timespec="seconds")
+            self._conn.execute("DELETE FROM actions WHERE created_at < ?", (old,))
+            self._conn.execute(
+                "INSERT INTO actions (token, user_id, tool, args, label, done_text, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (token, user_id, tool, json.dumps(args, ensure_ascii=False), label, done_text,
+                 datetime.now(UTC).isoformat(timespec="seconds")))
+        return token
+
+    def get_action(self, token: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT token, user_id, tool, args, label, done_text, used_at FROM actions WHERE token = ?",
+                (token,)).fetchone()
+        if not row:
+            return None
+        keys = ("token", "user_id", "tool", "args", "label", "done_text", "used_at")
+        action = dict(zip(keys, row))
+        action["args"] = json.loads(action["args"])
+        return action
+
+    def mark_action_used(self, token: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE actions SET used_at = ? WHERE token = ?",
+                               (datetime.now(UTC).isoformat(timespec="seconds"), token))
 
     def recent(self, limit: int = 50) -> list[dict]:
         with self._lock:

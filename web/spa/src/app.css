@@ -1,0 +1,16 @@
+/* Estilos propios del panel (los de la app de gastos están en money/money.css). */
+
+/* Cambio de pestaña con swipe: la vista nueva entra desde el lado hacia el que se desliza. */
+@keyframes vbh-in-from-right {
+  from { opacity: 0; transform: translateX(32px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes vbh-in-from-left {
+  from { opacity: 0; transform: translateX(-32px); }
+  to { opacity: 1; transform: none; }
+}
+.vbh-in-from-right { animation: vbh-in-from-right 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.vbh-in-from-left { animation: vbh-in-from-left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .vbh-in-from-right, .vbh-in-from-left { animation: none; }
+}

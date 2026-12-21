@@ -19,10 +19,46 @@ const TYPE_WORDS: Record<string, Txn["type"]> = {
   apartado: "set_aside", apartados: "set_aside",
 };
 
-const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const euros = (s: string) => Math.round(Number(s.replace(/\./g, "").replace(",", ".")) * 100);
 
 type Test = (t: Txn) => boolean;
+const pad = (n: string | number) => String(n).padStart(2, "0");
+
+// Reconoce una fecha a partir de tokens[i] (ya en minúsculas y sin tildes). Sirve para cualquier buscador:
+// 2025-11, 2025-11-12, 12/11/2025, 11/2025, 12/11, 2025, "noviembre"/"nov" (y "nov 2025").
+// `next` es el índice del siguiente token sin usar. null si no es una fecha.
+export function parseDateToken(tokens: string[], i: number): { test: (iso: string) => boolean; label: string; next: number } | null {
+  const tok = tokens[i];
+  let m: RegExpMatchArray | null;
+  if ((m = tok.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/))) {
+    const prefix = m[3] ? `${m[1]}-${m[2]}-${m[3]}` : `${m[1]}-${m[2]}`;
+    return { test: (d) => d.startsWith(prefix), label: `fecha ${prefix}`, next: i + 1 };
+  }
+  if ((m = tok.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))) {
+    const iso = `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
+    return { test: (d) => d === iso, label: `día ${m[1]}/${m[2]}/${m[3]}`, next: i + 1 };
+  }
+  if ((m = tok.match(/^(\d{1,2})\/(\d{4})$/))) {
+    const prefix = `${m[2]}-${pad(m[1])}`;
+    return { test: (d) => d.startsWith(prefix), label: `mes ${m[1]}/${m[2]}`, next: i + 1 };
+  }
+  if ((m = tok.match(/^(\d{1,2})\/(\d{1,2})$/))) {
+    const suffix = `-${pad(m[2])}-${pad(m[1])}`;
+    return { test: (d) => d.endsWith(suffix), label: `día ${m[1]}/${m[2]}`, next: i + 1 };
+  }
+  if (tok.match(/^(19|20)\d{2}$/)) return { test: (d) => d.startsWith(tok), label: `año ${tok}`, next: i + 1 };
+  if (tok.length >= 3 && MONTHS.some((name) => name.startsWith(tok))) {
+    const month = pad(MONTHS.findIndex((name) => name.startsWith(tok)) + 1);
+    const year = tokens[i + 1]?.match(/^(19|20)\d{2}$/) ? tokens[i + 1] : null;
+    return {
+      test: (d) => d.slice(5, 7) === month && (!year || d.startsWith(year)),
+      label: `${MONTHS[Number(month) - 1]}${year ? ` ${year}` : ""}`,
+      next: year ? i + 2 : i + 1,
+    };
+  }
+  return null;
+}
 
 export interface ParsedQuery {
   tests: Test[];
@@ -33,40 +69,19 @@ export function parseQuery(query: string): ParsedQuery {
   const tokens = fold(query).trim().split(/\s+/).filter(Boolean);
   const tests: Test[] = [];
   const labels: string[] = [];
-  const pad = (n: string | number) => String(n).padStart(2, "0");
-
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     let m: RegExpMatchArray | null;
+    const date = parseDateToken(tokens, i);
 
     if ((m = tok.match(/^(>=|<=|>|<)(\d+(?:[.,]\d{1,2})?)$/))) {
       const [op, value] = [m[1], euros(m[2])];
       tests.push((t) => (op === ">" ? t.cents > value : op === "<" ? t.cents < value : op === ">=" ? t.cents >= value : t.cents <= value));
       labels.push(`importe ${op} ${m[2]} €`);
-    } else if ((m = tok.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/))) {
-      const prefix = m[3] ? `${m[1]}-${m[2]}-${m[3]}` : `${m[1]}-${m[2]}`;
-      tests.push((t) => t.date.startsWith(prefix));
-      labels.push(`fecha ${prefix}`);
-    } else if ((m = tok.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))) {
-      const iso = `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
-      tests.push((t) => t.date === iso);
-      labels.push(`día ${m[1]}/${m[2]}/${m[3]}`);
-    } else if ((m = tok.match(/^(\d{1,2})\/(\d{4})$/))) {
-      const prefix = `${m[2]}-${pad(m[1])}`;
-      tests.push((t) => t.date.startsWith(prefix));
-      labels.push(`mes ${m[1]}/${m[2]}`);
-    } else if ((m = tok.match(/^(\d{1,2})\/(\d{1,2})$/))) {
-      const suffix = `-${pad(m[2])}-${pad(m[1])}`;
-      tests.push((t) => t.date.endsWith(suffix));
-      labels.push(`día ${m[1]}/${m[2]}`);
-    } else if ((m = tok.match(/^(19|20)\d{2}$/))) {
-      tests.push((t) => t.date.startsWith(tok));
-      labels.push(`año ${tok}`);
-    } else if (tok.length >= 3 && MONTHS.some((name) => name.startsWith(tok))) {
-      const month = pad(MONTHS.findIndex((name) => name.startsWith(tok)) + 1);
-      const year = tokens[i + 1]?.match(/^(19|20)\d{2}$/) ? tokens[++i] : null;
-      tests.push((t) => t.date.slice(5, 7) === month && (!year || t.date.startsWith(year)));
-      labels.push(`${MONTHS[Number(month) - 1]}${year ? ` ${year}` : ""}`);
+    } else if (date) {
+      tests.push((t) => date.test(t.date));
+      labels.push(date.label);
+      i = date.next - 1;
     } else if ((m = tok.match(/^\d+(?:[.,]\d{1,2})?$/))) {
       const value = euros(tok);
       tests.push((t) => t.cents === value);

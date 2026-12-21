@@ -6,12 +6,20 @@ from pydantic import BaseModel, Field
 from svc_common import ServiceError, create_service
 
 from . import config
-from .core import BotCore
+from .core import BotCore, Button
+
+
+class ButtonIn(BaseModel):
+    text: str = Field(min_length=1, max_length=40)
+    tool: str = Field(min_length=3, max_length=100)   # servicio__tool
+    args: dict = Field(default_factory=dict)
+    done_text: str | None = Field(default=None, max_length=150)
 
 
 class Notification(BaseModel):
     user_id: str = Field(min_length=1)
     text: str = Field(min_length=1)
+    buttons: list[ButtonIn] = Field(default_factory=list, max_length=4)
 
 
 def build_app(core: BotCore, lifespan=None):
@@ -23,7 +31,7 @@ def build_app(core: BotCore, lifespan=None):
         if not core.is_allowed(body.user_id):
             raise ServiceError("unknown_user", f"El usuario {body.user_id} no está registrado en el bot", 404)
         try:
-            await core.notify(body.user_id, body.text)
+            await core.notify(body.user_id, body.text, [Button(**b.model_dump()) for b in body.buttons] or None)
         except Exception as exc:
             raise ServiceError("telegram_error", f"Telegram rechazó el mensaje: {exc}", 502)
         return {"sent": True}

@@ -1,6 +1,7 @@
 """todos-svc: ToDos con etiqueta temporal y Objetivos (web, bot y resumen diario)."""
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -9,7 +10,9 @@ from starlette.concurrency import run_in_threadpool
 from svc_common import create_service
 from svc_common.auth import require_user_id
 
+from . import config
 from . import logic as lg
+from . import reminders as rm
 from .tools import authorize, prompt_context, registry, visible
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -26,12 +29,19 @@ def _user(user_id: str = Depends(require_user_id)) -> str:
 api = APIRouter(dependencies=[Depends(_user)])
 
 
+class ItemIn(BaseModel):
+    id: int | None = None
+    title: str = Field(max_length=400)
+    done: bool = False
+
+
 class TodoIn(BaseModel):
     id: int | None = None
     title: str | None = Field(default=None, max_length=400)
     note: str | None = Field(default=None, max_length=4000)
     horizon: str | None = None
     tags: list[str] | None = Field(default=None, max_length=20)
+    items: list[ItemIn] | None = Field(default=None, max_length=60)  # lista de control completa
 
 
 class DoneIn(BaseModel):
@@ -70,8 +80,9 @@ async def get_todos(done_days: int = Query(default=7, ge=0, le=365)) -> dict:
 async def save_todo(body: TodoIn, user_id: str = Depends(require_user_id)) -> dict:
     """Crea (sin id) o actualiza los campos enviados. Cambiar horizon recalcula la fecha límite.
     Si queda para hoy, el bot lo avisa por Telegram."""
-    fields = body.model_dump(exclude={"id"}, exclude_none=True)
-    todo = await run_in_threadpool(lambda: lg.save_todo(body.id, **fields, user_id=user_id))
+    fields = body.model_dump(exclude={"id", "items"}, exclude_none=True)
+    items = [it.model_dump() for it in body.items] if body.items is not None else None
+    todo = await run_in_threadpool(lambda: lg.save_todo(body.id, **fields, items=items, user_id=user_id))
     return {"todo": todo}
 
 
@@ -88,7 +99,7 @@ async def todo_delete(body: IdIn) -> dict:
 
 @api.get("/digest")
 async def get_digest() -> dict:
-    """Bloque de ToDos para el resumen diario de Telegram (atrasados, hoy y próximos 3 días)."""
+    """Bloque de ToDos para el resumen diario de Telegram (atrasados, hoy y mañana)."""
     return await run_in_threadpool(lg.digest)
 
 
@@ -119,6 +130,46 @@ async def goal_delete(body: IdIn) -> dict:
     return {"deleted": body.id}
 
 
+class ReminderIn(BaseModel):
+    id: int | None = None
+    text: str | None = Field(default=None, max_length=300)
+    at: str | None = Field(default=None, max_length=20)        # 'YYYY-MM-DD HH:MM' local
+    repeat: str | None = Field(default=None, max_length=20)
+    todo_id: int | None = None                                  # null para desligarlo del ToDo
+
+
+@api.get("/reminders")
+async def get_reminders() -> dict:
+    return {"reminders": await run_in_threadpool(rm.list_reminders), "repeats": rm.REPEATS}
+
+
+@api.post("/reminders")
+async def save_reminder(body: ReminderIn, user_id: str = Depends(require_user_id)) -> dict:
+    """Crea (sin id) o actualiza los campos enviados. todo_id a null lo desliga del ToDo."""
+    kwargs: dict = {k: getattr(body, k) for k in ("text", "at", "repeat") if getattr(body, k) is not None}
+    if "todo_id" in body.model_fields_set:
+        kwargs["todo_id"] = body.todo_id
+    reminder = await run_in_threadpool(lambda: rm.save_reminder(body.id, user_id=user_id, **kwargs))
+    return {"reminder": reminder}
+
+
+@api.post("/reminders/delete")
+async def reminder_delete(body: IdIn) -> dict:
+    await run_in_threadpool(rm.delete_reminder, body.id)
+    return {"deleted": body.id}
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # Sin BOT_URL (desarrollo y tests) no hay a quién enviar: no se arranca el hilo de avisos.
+    scheduler = rm.Scheduler() if config.BOT_URL else None
+    if scheduler:
+        scheduler.start()
+    yield
+    if scheduler:
+        scheduler.stop()
+
+
 app = create_service(
     SERVICE_NAME,
     VERSION,
@@ -127,4 +178,5 @@ app = create_service(
     visible=visible,
     prompt_context=prompt_context,
     routers=[api],
+    lifespan=lifespan,
 )

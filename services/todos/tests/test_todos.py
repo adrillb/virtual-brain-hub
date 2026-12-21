@@ -17,7 +17,7 @@ def h(user=OWNER):
 @pytest.fixture(autouse=True)
 def clean_db():
     c = lg.store._conn
-    for table in ("todo_tags", "tags", "todos", "milestones", "goals"):
+    for table in ("reminders", "meta", "todo_items", "todo_tags", "tags", "todos", "milestones", "goals"):
         c.execute(f"DELETE FROM {table}")
     c.commit()
 
@@ -34,7 +34,7 @@ def test_only_owner():
     assert client.get("/api/todos").status_code == 401
     assert client.get("/api/todos", headers=h(OTHER)).status_code == 403
     assert client.get("/tools", headers=h(OTHER)).json()["tools"] == []
-    assert len(client.get("/tools", headers=h()).json()["tools"]) == 5
+    assert len(client.get("/tools", headers=h()).json()["tools"]) == 8   # 5 de ToDos/Objetivos + 3 de avisos
 
 
 def test_groups_follow_the_date():
@@ -87,8 +87,12 @@ def test_notify_message(monkeypatch):
     monkeypatch.setattr(lg.threading, "Thread", SyncThread)
     monkeypatch.setattr(lg.requests, "post", lambda url, json, headers, timeout: calls.append((url, json)) or Resp())
     post("todos", {"title": "Llamar al taller", "horizon": "today", "tags": ["coche"], "note": "por la tarde"})
+    todo_id = lg.list_todos()[0]["id"]
     assert calls == [("http://bot/notify", {"user_id": "1",
-                      "text": "📌 ToDo para hoy: Llamar al taller · #coche\npor la tarde"})]
+                      "text": "📌 ToDo para hoy: Llamar al taller · #coche\npor la tarde",
+                      "buttons": [{"text": "✅ Hecho", "tool": "todos__update_todo",
+                                   "args": {"todo_id": todo_id, "done": True},
+                                   "done_text": "✅ ToDo marcado como hecho"}]})]
 
 
 def test_due_dates():
@@ -146,11 +150,10 @@ def test_overdue_and_digest():
     assert [t["title"] for t in d["overdue"]] == ["C mes"]
     assert [t["title"] for t in d["today"]] == ["A hoy"]
     assert [t["title"] for t in d["tomorrow"]] == ["E mañana"]
-    assert [t["title"] for t in d["soon"]] == ["B tres"]
+    assert "soon" not in d and "B tres" not in d["text"]  # los de 2-3 días ya no van en el resumen
     assert "🌅 Mañana" in d["text"]
     assert "Atrasados" in d["text"] and "D largo" not in d["text"]
     post("todos/done", {"id": ids["A hoy"]})
-    post("todos/done", {"id": ids["B tres"]})
     post("todos/done", {"id": ids["C mes"]})
     post("todos/done", {"id": ids["E mañana"]})
     assert client.get("/api/digest", headers=h()).json()["text"] == ""
@@ -195,3 +198,21 @@ def test_tools():
     assert g["progress"] == 33 and [m["title"] for m in g["milestones"]][-1] == "Pan de centeno"
     assert call("list_goals", {}).json()["result"]["goals"][0]["id"] == g["id"]
     assert client.get("/prompt-context", headers=h(OTHER)).json()["text"] == ""
+
+
+def test_checklist():
+    t = post("todos", {"title": "Maleta", "horizon": "week", "items": [{"title": "Cargador"}, {"title": "DNI"}]}).json()["todo"]
+    assert [i["title"] for i in t["items"]] == ["Cargador", "DNI"] and not any(i["done"] for i in t["items"])
+    items = t["items"]
+    items[1]["done"] = True
+    t2 = post("todos", {"id": t["id"], "items": items + [{"title": "Toalla"}]}).json()["todo"]
+    assert [(i["title"], i["done"]) for i in t2["items"]] == [("Cargador", False), ("DNI", True), ("Toalla", False)]
+    assert t2["items"][1]["id"] == items[1]["id"]                       # conserva el id del que ya existía
+    assert post("todos", {"id": t["id"], "note": "x"}).json()["todo"]["items"] == t2["items"]  # sin items: no toca
+    assert post("todos", {"id": t["id"], "items": [{"title": ""}]}).status_code == 422
+    # Desde el bot
+    out = call("update_todo", {"todo_id": t["id"], "check_items": [t2["items"][0]["id"]],
+                               "remove_items": [t2["items"][2]["id"]], "add_items": ["Gafas"]}).json()["result"]
+    assert [(i["title"], i["done"]) for i in out["checklist"]] == [("Cargador", True), ("DNI", True), ("Gafas", False)]
+    new = call("add_todo", {"title": "Compra", "horizon": "today", "checklist": ["Leche", "Pan"]}).json()["result"]
+    assert [i["title"] for i in new["checklist"]] == ["Leche", "Pan"]

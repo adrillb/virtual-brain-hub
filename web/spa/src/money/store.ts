@@ -180,6 +180,7 @@ export function useTxns(onError?: (msg: string) => void) {
     syncNow,
     importMonefy,
     add: (t: Omit<Txn, "id">) => enqueue({ op: "upsert", txn: { ...t, id: newId() } }),
+    update: (t: Txn) => enqueue({ op: "upsert", txn: t }), // mismo id: la Pi lo sustituye
     remove: (id: string) => enqueue({ op: "delete", id }),
   };
 }
@@ -200,11 +201,11 @@ export function shiftMonth(key: string, delta: number): string {
 }
 
 const monthFmt = new Intl.DateTimeFormat("es-ES", { month: "long" });
-const monthYearFmt = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" });
 
 export function monthLabel(key: string, withYear: boolean): string {
   const [y, m] = key.split("-").map(Number);
-  const text = (withYear ? monthYearFmt : monthFmt).format(new Date(y, m - 1, 1));
+  // "Enero 2027", sin el "de" que pone es-ES.
+  const text = withYear ? `${monthFmt.format(new Date(y, m - 1, 1))} ${y}` : monthFmt.format(new Date(y, m - 1, 1));
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

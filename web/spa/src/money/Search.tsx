@@ -11,10 +11,10 @@ const MAX_SHOWN = 200;
 const dayFmt = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", year: "numeric" });
 const asDate = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
 
-export default function Search({ txns, onClose, onDelete }: {
+export default function Search({ txns, onClose, onSelect }: {
   txns: Txn[];
   onClose: () => void;
-  onDelete: (t: Txn) => void;
+  onSelect: (t: Txn) => void;
 }) {
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
@@ -71,7 +71,7 @@ export default function Search({ txns, onClose, onDelete }: {
             {results.slice(0, MAX_SHOWN).map((t) => {
               const c = categoryById(t.category);
               return (
-                <button key={t.id} className="money-row money-search-row" onClick={() => onDelete(t)}>
+                <button key={t.id} className="money-row money-search-row" onClick={() => onSelect(t)}>
                   {c && <c.icon size={30} stroke={1.3} color={c.color} />}
                   <span className="money-row-name">
                     {t.note || c?.name || t.category}

@@ -162,12 +162,17 @@ def search_tasks(query, status="open"):
 
 def iter_open_tasks(page_size: int = 500):
     """Recorre todas las tareas abiertas paginando."""
+    yield from iter_tasks("open", page_size)
+
+
+def iter_tasks(status: str, page_size: int = 500):
+    """Recorre todas las tareas con ese estado ("open", "completed"...) paginando."""
     page = 1
     while True:
-        batch = _get("/tasks", {"status": "open", "items": page_size, "page": page})
+        batch = _get("/tasks", {"status": status, "items": page_size, "page": page})
         if page == 1 and not batch:
             # Salvaguarda heredada de virtual-brain por si la API pagina desde 0.
-            batch = _get("/tasks", {"status": "open", "items": page_size, "page": 0})
+            batch = _get("/tasks", {"status": status, "items": page_size, "page": 0})
             yield from batch
             return
         yield from batch

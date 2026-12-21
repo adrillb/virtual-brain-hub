@@ -1,0 +1,289 @@
+// Avisos por Telegram a un día y hora (una vez o repetidos), opcionalmente ligados a un ToDo. Datos de todos-svc.
+
+import { ActionIcon, Badge, Button, Card, Chip, Collapse, Group, Menu, Modal, Select, Stack, Text, TextInput } from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import { IconBell, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconRepeat, IconTrash } from "@tabler/icons-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { api } from "../api";
+import { LoadState } from "../components";
+import { useApi } from "../useApi";
+
+export type Repeat = "none" | "daily" | "weekdays" | "weekly" | "monthly" | "yearly";
+
+export interface Reminder {
+  id: number;
+  text: string;
+  todo_id: number | null;
+  todo: { id: number; title: string; done: boolean } | null;
+  first_at: string; // 'YYYY-MM-DDTHH:MM' local
+  next_at: string | null; // null = ya no quedan envíos
+  last_sent_at: string | null;
+  repeat: Repeat;
+  repeat_label: string;
+  active: boolean;
+}
+
+export const REPEATS: { value: Repeat; label: string }[] = [
+  { value: "none", label: "Una vez" },
+  { value: "daily", label: "Cada día" },
+  { value: "weekdays", label: "Lunes a viernes" },
+  { value: "weekly", label: "Cada semana" },
+  { value: "monthly", label: "Cada mes" },
+  { value: "yearly", label: "Cada año" },
+];
+
+const WEEKDAYS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+const pad = (n: number) => String(n).padStart(2, "0");
+const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+// "hoy a las 18:00", "mañana a las 9:30", "jue 24/12 a las 18:00"
+export function whenText(at: string | null): string {
+  if (!at) return "Ya enviado";
+  const [day, time] = at.split("T");
+  const d = new Date(`${day}T00:00`);
+  const today = new Date();
+  const tomorrow = new Date();
+  tomorrow.setDate(today.getDate() + 1);
+  const label = day === isoDay(today) ? "hoy" : day === isoDay(tomorrow) ? "mañana"
+    : `${WEEKDAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}${d.getFullYear() !== today.getFullYear() ? `/${d.getFullYear()}` : ""}`;
+  return `${label} a las ${time}`;
+}
+
+export function useReminders() {
+  return useApi<{ reminders: Reminder[] }>("/api/todos/reminders");
+}
+
+// --- Formulario (alta inline y edición en ventana) -------------------------------------------
+
+export interface ReminderBody {
+  id?: number;
+  text: string;
+  at: string;
+  repeat: Repeat;
+  todo_id: number | null;
+}
+
+export function ReminderForm({ initial, todos, fixedTodo, submitLabel, onSubmit, onCancel, autoFocus }: {
+  initial?: Partial<ReminderBody>;
+  todos?: { id: number; title: string }[]; // para elegir ToDo (opcional)
+  fixedTodo?: { id: number; title: string }; // aviso de un ToDo concreto: no se elige
+  submitLabel: string;
+  onSubmit: (body: ReminderBody) => Promise<boolean>;
+  onCancel: () => void;
+  autoFocus?: boolean;
+}) {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const [text, setText] = useState(initial?.text ?? "");
+  const [day, setDay] = useState(initial?.at?.slice(0, 10) ?? isoDay(tomorrow));
+  const [time, setTime] = useState(initial?.at?.slice(11, 16) ?? "09:00");
+  const [repeat, setRepeat] = useState<Repeat>(initial?.repeat ?? "none");
+  const [todoId, setTodoId] = useState<number | null>(fixedTodo?.id ?? initial?.todo_id ?? null);
+  const [busy, setBusy] = useState(false);
+  const textRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (autoFocus) textRef.current?.focus();
+  }, [autoFocus]);
+
+  const valid = !!day && !!time && (text.trim() !== "" || todoId !== null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid) return;
+    setBusy(true);
+    const ok = await onSubmit({ id: initial?.id, text: text.trim(), at: `${day} ${time}`, repeat, todo_id: todoId });
+    setBusy(false);
+    if (ok && !initial?.id) {
+      setText("");
+      if (!fixedTodo) setTodoId(null);
+      setRepeat("none");
+    }
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <Stack gap="sm">
+        {fixedTodo && <Text size="sm">ToDo: <b>{fixedTodo.title}</b></Text>}
+        <TextInput ref={textRef} label={fixedTodo || todoId ? "Texto (opcional)" : "¿Qué te recuerdo?"}
+          placeholder={fixedTodo || todoId ? "Si lo dejas vacío, se usa el título del ToDo" : "Llamar al taller"}
+          value={text} onChange={(e) => setText(e.currentTarget.value)} maxLength={300} />
+        <Group grow gap="sm">
+          <TextInput type="date" label="Día" value={day} min={isoDay(new Date())} onChange={(e) => setDay(e.currentTarget.value)} />
+          <TextInput type="time" label="Hora" value={time} onChange={(e) => setTime(e.currentTarget.value)} />
+        </Group>
+        <div>
+          <Text size="sm" fw={500} mb={4}>Repetir</Text>
+          <Chip.Group multiple={false} value={repeat} onChange={(v) => setRepeat(v as Repeat)}>
+            <Group gap={6}>
+              {REPEATS.map((r) => <Chip key={r.value} value={r.value} size="sm" color="teal">{r.label}</Chip>)}
+            </Group>
+          </Chip.Group>
+        </div>
+        {!fixedTodo && todos && (
+          <Select label="ToDo (opcional)" placeholder="Sin ToDo" clearable searchable
+            description="El aviso llevará un botón para marcarlo como hecho desde Telegram."
+            data={todos.map((t) => ({ value: String(t.id), label: t.title }))}
+            value={todoId !== null ? String(todoId) : null} onChange={(v) => setTodoId(v ? Number(v) : null)} />
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onCancel}>{initial?.id ? "Cancelar" : "Cerrar"}</Button>
+          <Button type="submit" color="teal" loading={busy} disabled={!valid}>{submitLabel}</Button>
+        </Group>
+      </Stack>
+    </form>
+  );
+}
+
+// Ventana para programar o editar un aviso (desde un ToDo o desde la lista).
+export function ReminderModal({ opened, title, initial, fixedTodo, todos, onClose, onSaved }: {
+  opened: boolean;
+  title: string;
+  initial?: Partial<ReminderBody>;
+  fixedTodo?: { id: number; title: string };
+  todos?: { id: number; title: string }[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal opened={opened} onClose={onClose} title={title} centered>
+      {opened && (
+        <Stack gap="xs">
+          {error && <Text c="red" size="sm">{error}</Text>}
+          <ReminderForm initial={initial} fixedTodo={fixedTodo} todos={todos} submitLabel="Guardar" onCancel={onClose}
+            onSubmit={async (body) => {
+              try {
+                await api.post("/api/todos/reminders", body);
+                setError(null);
+                onSaved();
+                onClose();
+                return true;
+              } catch (e) {
+                setError(e instanceof Error ? e.message : String(e));
+                return false;
+              }
+            }} />
+        </Stack>
+      )}
+    </Modal>
+  );
+}
+
+// --- Pestaña Avisos ---------------------------------------------------------------------------
+
+export function RemindersView() {
+  const { data, error, loading, reload } = useReminders();
+  // ToDos pendientes, para poder ligar el aviso a uno.
+  const todosApi = useApi<{ todos: { id: number; title: string; done_at: string | null }[] }>("/api/todos/todos?done_days=0");
+  const todos = (todosApi.data?.todos ?? []).filter((t) => !t.done_at);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Reminder | null>(null);
+  const [showPast, { toggle: togglePast }] = useDisclosure(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const active = (data?.reminders ?? []).filter((r) => r.active);
+  const past = (data?.reminders ?? []).filter((r) => !r.active).slice(0, 20);
+
+  const remove = async (r: Reminder) => {
+    if (!confirm(`¿Borrar el aviso «${r.text || r.todo?.title}»?`)) return;
+    try {
+      await api.post("/api/todos/reminders/delete", { id: r.id });
+      setActionError(null);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+    reload();
+  };
+
+  return (
+    <>
+      <Group justify="space-between">
+        <Text c="dimmed" size="sm">Te llegan por Telegram el día y la hora que digas.</Text>
+        {!adding && (
+          <Button leftSection={<IconPlus size={16} />} color="teal" onClick={() => setAdding(true)}>Nuevo aviso</Button>
+        )}
+      </Group>
+      <Collapse expanded={adding}>
+        <Card withBorder>
+          {actionError && <Text c="red" size="sm" mb="xs">{actionError}</Text>}
+          {adding && (
+            <ReminderForm todos={todos} submitLabel="Programar" autoFocus onCancel={() => setAdding(false)}
+              onSubmit={async (body) => {
+                try {
+                  await api.post("/api/todos/reminders", body);
+                  setActionError(null);
+                  reload();
+                  setAdding(false);
+                  return true;
+                } catch (e) {
+                  setActionError(e instanceof Error ? e.message : String(e));
+                  return false;
+                }
+              }} />
+          )}
+        </Card>
+      </Collapse>
+      {!adding && actionError && <Text c="red" size="sm">{actionError}</Text>}
+      <LoadState loading={loading} error={error} hasData={!!data} />
+
+      {data && active.length === 0 && <Text c="dimmed" ta="center" py="lg">No hay avisos programados.</Text>}
+      {active.length > 0 && (
+        <Card withBorder padding="sm">
+          <Stack gap={2}>
+            {active.map((r) => <ReminderRow key={r.id} r={r} onEdit={() => setEditing(r)} onDelete={() => remove(r)} />)}
+          </Stack>
+        </Card>
+      )}
+
+      {past.length > 0 && (
+        <div>
+          <Button variant="subtle" color="gray" size="compact-sm" onClick={togglePast}
+            leftSection={showPast ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}>
+            Ya enviados ({past.length})
+          </Button>
+          <Collapse expanded={showPast}>
+            <Stack gap={2} mt={4}>
+              {past.map((r) => <ReminderRow key={r.id} r={r} onDelete={() => remove(r)} />)}
+            </Stack>
+          </Collapse>
+        </div>
+      )}
+
+      <ReminderModal opened={!!editing} title="Editar aviso" todos={todos} onClose={() => setEditing(null)} onSaved={reload}
+        initial={editing ? { id: editing.id, text: editing.text, at: editing.next_at ?? editing.first_at,
+          repeat: editing.repeat, todo_id: editing.todo_id } : undefined} />
+    </>
+  );
+}
+
+function ReminderRow({ r, onEdit, onDelete }: { r: Reminder; onEdit?: () => void; onDelete: () => void }) {
+  return (
+    <Group gap="sm" wrap="nowrap" align="flex-start" py={6} style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
+      <IconBell size={18} style={{ marginTop: 2, flex: "none", opacity: r.active ? 1 : 0.4 }} />
+      <div style={{ flex: 1, minWidth: 0, cursor: onEdit ? "pointer" : undefined }} onClick={onEdit}>
+        <Text size="sm" fw={500} c={r.active ? undefined : "dimmed"} style={{ overflowWrap: "anywhere" }}>
+          {r.text || r.todo?.title}
+        </Text>
+        <Group gap={6} mt={2}>
+          <Text size="xs" c="dimmed">{whenText(r.next_at)}</Text>
+          {r.repeat !== "none" && (
+            <Group gap={2}><IconRepeat size={12} color="var(--mantine-color-dimmed)" /><Text size="xs" c="dimmed">{r.repeat_label}</Text></Group>
+          )}
+          {r.todo && (
+            <Badge size="xs" variant="light" color={r.todo.done ? "gray" : "teal"} style={{ textTransform: "none" }}>
+              ToDo: {r.todo.title}{r.todo.done ? " (hecho)" : ""}
+            </Badge>
+          )}
+        </Group>
+      </div>
+      <Menu position="bottom-end" withinPortal shadow="md">
+        <Menu.Target>
+          <ActionIcon variant="subtle" color="gray" aria-label="Opciones del aviso"><IconDots size={16} /></ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {onEdit && <Menu.Item leftSection={<IconPencil size={14} />} onClick={onEdit}>Editar</Menu.Item>}
+          <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={onDelete}>Borrar</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    </Group>
+  );
+}

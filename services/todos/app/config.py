@@ -14,3 +14,8 @@ USER_IDS = {u.strip() for u in os.environ.get("TODOS_USER_IDS", "").split(",") i
 # Vacío = sin avisos (desarrollo y tests).
 BOT_URL = os.environ.get("BOT_URL", "").rstrip("/")
 INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "")
+
+# Repaso mensual de Objetivos y ToDos a largo plazo por Telegram: día del mes y hora local.
+# REVIEW_TIME vacío = sin repaso.
+REVIEW_DAY = int(os.environ.get("TODOS_REVIEW_DAY", "1"))
+REVIEW_TIME = os.environ.get("TODOS_REVIEW_TIME", "09:00").strip()

@@ -147,7 +147,10 @@ function MonthView({ data }: { data: FinanceDashboard }) {
                       <Text size="sm">{d.creditor}</Text>
                       <Text size="sm" c="dimmed">quedan {eur(d.remaining_cents)} de {eur(d.initial_cents)}</Text>
                     </Group>
-                    <Progress value={d.progress * 100} color="teal" size="md" mt={4} />
+                    <Group gap="xs" wrap="nowrap" mt={4}>
+                      <Progress value={d.progress * 100} color="teal" size="md" style={{ flex: 1 }} />
+                      <Text size="xs" fw={600} w={36} ta="right">{Math.round(d.progress * 100)}%</Text>
+                    </Group>
                   </div>
                 ))}
               </Stack>

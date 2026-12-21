@@ -49,6 +49,7 @@ class FakeMeisterTask:
             2001: {"id": 2001, "name": "Informe", "project_id": 200, "section_id": 21, "due": ""},
         }
         self.items = {5001: 1001}
+        self.done_tasks: dict[int, dict] = {}  # completadas (status=completed)
         self.calls: list[tuple[str, str]] = []
 
     def __call__(self, method, path, *, params=None, json=None, ok=(200,)):
@@ -56,7 +57,8 @@ class FakeMeisterTask:
         if method == "GET" and path == "/projects":
             return self.projects
         if method == "GET" and path == "/tasks":
-            return list(self.tasks.values()) if (params or {}).get("page", 1) == 1 else []
+            pool = self.done_tasks if (params or {}).get("status") == "completed" else self.tasks
+            return list(pool.values()) if (params or {}).get("page", 1) == 1 else []
         if m := re.fullmatch(r"/sections/(\d+)", path):
             return {"id": int(m[1]), "project_id": self.sections[int(m[1])]}
         if m := re.fullmatch(r"/projects/(\d+)/sections", path):

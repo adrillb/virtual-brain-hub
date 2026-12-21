@@ -153,18 +153,28 @@ y cómo crece el patrimonio. Se revisa más o menos una vez por semana.
 Servicio nuevo, personal (solo Adri). Dos cosas:
 
 - **ToDos:** una sola lista de cosas que hay que hacer. Título, nota opcional, etiquetas (0-N,
-  reutilizables, creadas al vuelo) y una **etiqueta temporal**: hoy, próximos 3 días, esta semana,
+  reutilizables, creadas al vuelo) y una **etiqueta temporal**: hoy, mañana, próximos 3 días, esta semana,
   este mes o largo plazo. Las cuatro primeras se guardan como **fecha límite** (hoy, hoy+3, domingo,
   último día del mes); si se pasa, el ToDo aparece como **atrasado** hasta que se haga o se cambie.
   Largo plazo no tiene fecha.
 - **Objetivos:** cosas que se quieren hacer, no obligatorias. Fecha objetivo, hitos y porcentaje de
   progreso, todo opcional.
 - Se apuntan y marcan desde la **web** (sección nueva en el menú) y por **Telegram** (tools del bot).
-- El **resumen diario de las 06:30** incluye los ToDos atrasados, los de hoy y los de los próximos 3 días.
+- El **resumen diario de las 06:30** incluye los ToDos atrasados, los de hoy y los de mañana.
 - La bucket list de finanzas sigue aparte.
 - Hecho: servicio en el puerto 8103 (`TODOS_USER_IDS`), sección ToDos en el menú de la web, tools
   `list_todos`, `add_todo`, `update_todo`, `list_goals` y `save_goal`, y `/api/digest`, que tasks-svc
   añade al resumen diario si tiene `TODOS_URL`. Si todos-svc falla, el resumen sale sin ToDos.
+- Ampliado el 2026-12-21:
+  - **Lista de control** opcional en cada ToDo (checks), desde la web y desde el bot.
+  - **Avisos** por Telegram a un día y hora: una vez, cada día, de lunes a viernes, cada semana, cada mes
+    o cada año. Opcionalmente ligados a un ToDo, con botón "✅ Hecho" en el propio mensaje (el bot guarda
+    la acción del botón y la ejecuta como el usuario, con los mismos permisos). Se crean en la pestaña
+    Avisos de la web, desde el menú de un ToDo o por Telegram (`add_reminder`, `list_reminders`,
+    `update_reminder`). Las horas se guardan en hora local; si el servicio estuvo parado, se envían al
+    volver si no han pasado más de 12 h. El aviso de "ToDo para hoy" también lleva el botón.
+  - **Repaso mensual** el día 1 a las 09:00 (`TODOS_REVIEW_DAY`, `TODOS_REVIEW_TIME`): Objetivos abiertos
+    y ToDos a largo plazo.
 
 **Permisos de la plataforma (decisión del 2026-12-20):** Mery solo debe poder ver y modificar la lista
 de la compra; nada más (ni finanzas ni ToDos).

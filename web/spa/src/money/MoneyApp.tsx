@@ -12,7 +12,9 @@ import Money from "./MoneyText";
 import Search from "./Search";
 import Settings, { type SettingsTab } from "./Settings";
 import TxnList, { type ListMode } from "./TxnList";
-import { monthKey, monthLabel, shiftMonth, todayIso, type Txn, useTxns } from "./store";
+import PeriodPicker from "./PeriodPicker";
+import { canShift, inPeriod, initialPeriod, type Period, periodKey, periodLabel, rememberKind, shiftPeriod } from "./period";
+import { type Txn, useTxns } from "./store";
 
 // Posición (fila, columna) de cada categoría en la rejilla de 4x5; el anillo ocupa el centro.
 const SLOTS: [number, number][] = [
@@ -47,10 +49,17 @@ function useExit<T>(value: T | null): [T | null, boolean] {
 
 export default function MoneyApp() {
   const navigate = useNavigate();
-  const { txns, add, remove, pending, sync, syncNow, importMonefy } = useTxns((msg) => flash(msg));
-  const [month, setMonth] = useState(monthKey(todayIso()));
+  const { txns, add, update, remove, pending, sync, syncNow, importMonefy } = useTxns((msg) => flash(msg));
+  const [period, setPeriodState] = useState<Period>(initialPeriod);
+  const [picking, setPicking] = useState(false);
+  const setPeriod = (p: Period) => {
+    rememberKind(p.kind);
+    setPeriodState(p);
+  };
+  const pkey = periodKey(period);
   const [direction, setDirection] = useState<"next" | "prev" | null>(null);
-  const [adding, setAdding] = useState<{ type: Txn["type"]; preset?: Category } | null>(null);
+  // Pantalla de añadir; con `editing`, la misma pantalla edita (o borra) un movimiento existente.
+  const [adding, setAdding] = useState<{ type: Txn["type"]; preset?: Category; editing?: Txn } | null>(null);
   const [sheet, sheetClosing] = useExit(adding);
   const [listOpen, setListOpen] = useState(false);
   const [listMode, setListMode] = useState<ListMode>(() => (localStorage.getItem("vbh-money-list") as ListMode) || "category");
@@ -83,7 +92,7 @@ export default function MoneyApp() {
     setHeld(null);
   };
 
-  const monthTxns = useMemo(() => txns.filter((t) => monthKey(t.date) === month), [txns, month]);
+  const monthTxns = useMemo(() => txns.filter((t) => inPeriod(period, t.date)), [txns, pkey]); // eslint-disable-line react-hooks/exhaustive-deps
   const byCategory = useMemo(() => {
     const sums = new Map<string, number>();
     for (const t of monthTxns) if (t.type === "expense") sums.set(t.category, (sums.get(t.category) ?? 0) + t.cents);
@@ -95,11 +104,17 @@ export default function MoneyApp() {
   // Lo que sobra: lo apartado a ahorro o inversión no es gasto, pero tampoco queda libre.
   const balance = income - expense - setAside;
   const slices = EXPENSE_CATEGORIES.map((c) => ({ color: c.color, cents: byCategory.get(c.id) ?? 0 }));
-  const currentYear = todayIso().slice(0, 4);
 
   const goMonth = (delta: number) => {
+    if (!canShift(period)) return;
     setDirection(delta > 0 ? "next" : "prev");
-    setMonth((m) => shiftMonth(m, delta));
+    setPeriodState((p) => shiftPeriod(p, delta));
+  };
+  // Tras guardar un movimiento fuera del periodo visible, salta al periodo que lo contiene.
+  const showDate = (date: string) => {
+    if (inPeriod(period, date)) return;
+    setDirection(null);
+    setPeriod(canShift(period) ? { ...period, anchor: date } : { kind: "month", anchor: date });
   };
 
   const toggleMode = () => {
@@ -136,7 +151,7 @@ export default function MoneyApp() {
       onTouchEnd={(e) => {
         const start = touch.current;
         touch.current = null;
-        if (!start || sheet || held || settings || searching) return;
+        if (!start || sheet || held || settings || searching || picking) return;
         const dx = e.changedTouches[0].clientX - start.x;
         const dy = e.changedTouches[0].clientY - start.y;
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.2) {
@@ -195,15 +210,29 @@ export default function MoneyApp() {
           }} />
       </header>
 
-      <nav className="money-months" key={`m-${month}`} data-dir={direction ?? ""}>
-        <button className="side prev" onClick={() => goMonth(-1)}>{monthLabel(shiftMonth(month, -1), false)}</button>
-        <span className="current">{monthLabel(month, month.slice(0, 4) !== currentYear)}</span>
-        <button className="side next" onClick={() => goMonth(1)}>{monthLabel(shiftMonth(month, 1), false)}</button>
+      <nav className="money-months" key={`m-${pkey}`} data-dir={direction ?? ""}>
+        {canShift(period) && (
+          <button className="side prev" onClick={() => goMonth(-1)}>{periodLabel(shiftPeriod(period, -1), true)}</button>
+        )}
+        <button className="current" onClick={() => setPicking(true)} aria-label="Cambiar periodo">
+          {periodLabel(period)}
+        </button>
+        {canShift(period) && (
+          <button className="side next" onClick={() => goMonth(1)}>{periodLabel(shiftPeriod(period, 1), true)}</button>
+        )}
       </nav>
+      {picking && (
+        <PeriodPicker period={period} onClose={() => setPicking(false)}
+          onPick={(p) => {
+            setDirection(null);
+            setPeriod(p);
+            setPicking(false);
+          }} />
+      )}
 
       <div className={`money-body ${listOpen ? "list-open" : ""}`}>
         <div className="money-board-wrap" aria-hidden={listOpen}>
-          <main className="money-board" key={month} data-dir={direction ?? ""}>
+          <main className="money-board" key={pkey} data-dir={direction ?? ""}>
             {EXPENSE_CATEGORIES.map((c, i) => {
               const sum = byCategory.get(c.id) ?? 0;
               const pct = expense ? Math.round((sum / expense) * 100) : 0;
@@ -240,7 +269,7 @@ export default function MoneyApp() {
 
         <div className="money-balance-row">
           <button className="money-lines" onClick={() => setListOpen((v) => !v)}
-            aria-label={listOpen ? "Volver al gráfico" : "Ver movimientos del mes"}>
+            aria-label={listOpen ? "Volver al gráfico" : "Ver movimientos del periodo"}>
             <span />
           </button>
           <button className={`money-balance ${balance < 0 ? "is-negative" : "is-positive"}`} onClick={() => setListOpen((v) => !v)}>
@@ -252,7 +281,7 @@ export default function MoneyApp() {
               {listMode === "category" ? <IconTag size={26} stroke={1.5} /> : <IconCalendarEvent size={26} stroke={1.5} />}
             </button>
           ) : (
-            <button className="money-lines" onClick={() => setListOpen(true)} aria-label="Ver movimientos del mes">
+            <button className="money-lines" onClick={() => setListOpen(true)} aria-label="Ver movimientos del periodo">
               <span />
             </button>
           )}
@@ -260,10 +289,8 @@ export default function MoneyApp() {
 
         <div className="money-list-wrap" aria-hidden={!listOpen} ref={listRef}>
           {listOpen && (
-            <TxnList key={`${month}-${listMode}`} mode={listMode} txns={monthTxns}
-              onDelete={(t) => {
-                if (confirm(`¿Borrar «${t.note || "este movimiento"}»?`)) remove(t.id);
-              }} />
+            <TxnList key={`${pkey}-${listMode}`} mode={listMode} txns={monthTxns}
+              onSelect={(t) => setAdding({ type: t.type, editing: t })} />
           )}
         </div>
       </div>
@@ -281,27 +308,40 @@ export default function MoneyApp() {
         </button>
       </div>
 
-      {sheet && (
-        <AddSheet
-          closing={sheetClosing}
-          type={sheet.type}
-          preset={sheet.preset}
-          onClose={() => setAdding(null)}
-          onSave={(t) => {
-            add(t);
-            setAdding(null);
-            if (monthKey(t.date) !== month) {
-              setDirection(null);
-              setMonth(monthKey(t.date));
-            }
-            flash({ expense: "Gasto añadido", income: "Ingreso añadido", set_aside: "Apartado añadido" }[t.type]);
-          }}
-        />
-      )}
 
       {searching && (
         <Search txns={txns} onClose={() => setSearching(false)}
-          onDelete={(t) => confirm(`¿Borrar «${t.note || "este movimiento"}»?`) && remove(t.id)} />
+          onSelect={(t) => setAdding({ type: t.type, editing: t })} />
+      )}
+
+      {/* Después del buscador: al editar desde la búsqueda, la pantalla de edición queda encima. */}
+      {sheet && (
+        <AddSheet
+          closing={sheetClosing}
+          key={sheet.editing?.id ?? "new"}
+          type={sheet.type}
+          preset={sheet.preset}
+          editing={sheet.editing}
+          onClose={() => setAdding(null)}
+          onDelete={sheet.editing ? () => {
+            remove(sheet.editing!.id);
+            setAdding(null);
+            flash("Movimiento borrado");
+          } : undefined}
+          onSave={(t) => {
+            if (sheet.editing) {
+              update({ ...t, id: sheet.editing.id });
+              setAdding(null);
+              showDate(t.date);
+              flash("Cambios guardados");
+              return;
+            }
+            add(t);
+            setAdding(null);
+            showDate(t.date);
+            flash({ expense: "Gasto añadido", income: "Ingreso añadido", set_aside: "Apartado añadido" }[t.type]);
+          }}
+        />
       )}
 
       {settings && <Settings initialTab={settings} onClose={() => setSettings(null)} flash={flash} />}

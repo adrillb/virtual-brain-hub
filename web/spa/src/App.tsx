@@ -1,6 +1,6 @@
 import { ActionIcon, AppShell, Burger, Center, Drawer, Group, Loader, NavLink, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconBrain, IconChecklist, IconCoin, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
+import { IconBrain, IconChartPie, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError, setUnauthorizedHandler } from "./api";
@@ -19,8 +19,8 @@ const AUTH_FLAG = "vbh-authed";
 
 // Orden del menú; la primera es la de inicio.
 const PAGES = [
-  { path: "/finanzas", label: "Finanzas", icon: IconWallet },
   { path: "/todos", label: "ToDos", icon: IconListCheck },
+  { path: "/finanzas", label: "Finanzas", icon: IconWallet },
   { path: "/tareas", label: "Tareas", icon: IconChecklist },
   { path: "/bot", label: "Bot", icon: IconMessageChatbot },
   { path: "/sistema", label: "Sistema", icon: IconServer },
@@ -106,7 +106,7 @@ export default function App() {
             ))}
           </Stack>
           <Stack gap={6} p="sm" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
-            <NavLink label="App de gastos" leftSection={<IconCoin size={22} stroke={1.6} />}
+            <NavLink label="App de gastos" leftSection={<IconChartPie size={22} stroke={1.6} />}
               onClick={() => navigate("/dinero")}
               styles={{ root: { borderRadius: 12, padding: "12px 18px" }, label: { fontSize: 16 } }} />
             <NavLink label="Cerrar sesión" leftSection={<IconLogout size={22} stroke={1.6} />} c="dimmed"
@@ -132,7 +132,7 @@ export default function App() {
           <Group gap={4}>
           <Tooltip label="Gastos">
             <ActionIcon variant="subtle" color="teal" onClick={() => navigate("/dinero")} aria-label="Gastos">
-              <IconCoin size={18} />
+              <IconChartPie size={18} />
             </ActionIcon>
           </Tooltip>
           <Tooltip label="Cerrar sesión">
@@ -171,7 +171,7 @@ export default function App() {
               </Suspense>
             }
           />
-          <Route path="*" element={<Navigate to="/finanzas" replace />} />
+          <Route path="*" element={<Navigate to={PAGES[0].path} replace />} />
         </Routes>
       </AppShell.Main>
     </AppShell>

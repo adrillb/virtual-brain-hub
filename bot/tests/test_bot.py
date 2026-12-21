@@ -11,7 +11,7 @@ os.environ.setdefault("INTERNAL_TOKEN", "test-token")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import agent, config  # noqa: E402
-from app.core import NO_ACCESS, BotCore, split_message  # noqa: E402
+from app.core import NO_ACCESS, BotCore, Button, split_message  # noqa: E402
 from app.http_api import build_app  # noqa: E402
 from app.services import ServiceHub  # noqa: E402
 from app.store import InteractionStore  # noqa: E402
@@ -32,6 +32,11 @@ def fake_services(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"tools": tools})
     if path == "/prompt-context":
         return httpx.Response(200, json={"text": f"permisos de {user}"})
+    if path == "/tools/update_todo":
+        body = json.loads(request.content)
+        if body.get("todo_id") == 404:
+            return httpx.Response(404, json={"error": {"code": "not_found", "message": "No existe"}})
+        return httpx.Response(200, json={"result": {"id": body["todo_id"], "done": True}})
     if path == "/tools/get_projects":
         if user == GUEST:
             return httpx.Response(403, json={"error": {"code": "forbidden", "message": "sin permiso"}})
@@ -120,8 +125,8 @@ def core(tmp_path):
                                                 GUEST: {"name": "Invitado"}}}))
     sent = []
 
-    async def send(chat_id, text):
-        sent.append((chat_id, text))
+    async def send(chat_id, text, buttons=None):
+        sent.append((chat_id, text) if buttons is None else (chat_id, text, buttons))
 
     c = BotCore(FakeLLM([]), make_hub(), BotUsers(users_file), InteractionStore(tmp_path / "bot.db"), send)
     c.sent = sent
@@ -194,3 +199,31 @@ def test_activity_metrics(tmp_path):
     assert {u["user"] for u in data["by_user"]} == {"Adri", "Mery"}
     assert data["top_tools"][0]["count"] == 1
     assert data["recent_errors"][0]["user"] == "Mery"
+
+
+def test_notify_with_button_runs_tool_once(core):
+    core.hub = make_hub({"todos": "http://todos"})
+    client = TestClient(build_app(core), raise_server_exceptions=False)
+    h = {"X-Internal-Token": "test-token"}
+    body = {"user_id": ADMIN, "text": "⏰ Llamar", "buttons": [
+        {"text": "✅ Hecho", "tool": "todos__update_todo", "args": {"todo_id": 7, "done": True},
+         "done_text": "✅ ToDo marcado como hecho"}]}
+    assert client.post("/notify", json=body, headers=h).json() == {"sent": True}
+    chat, text, buttons = core.sent[-1]
+    assert (chat, text) == (ADMIN, "⏰ Llamar") and buttons[0][0] == "✅ Hecho"
+    data = buttons[0][1]
+    assert data.startswith("a:") and len(data.encode()) <= 64      # límite de Telegram
+    assert run(core.run_action(GUEST, data)) == (False, "Este botón no es tuyo.")
+    assert run(core.run_action(ADMIN, data)) == (True, "✅ ToDo marcado como hecho")
+    assert run(core.run_action(ADMIN, data)) == (False, "Ya estaba hecho.")
+    assert run(core.run_action(ADMIN, "a:nada")) == (False, "Este botón ya no es válido.")
+    assert core.store.recent(1)[0]["kind"] == "button"
+
+
+def test_button_error_is_reported_and_can_retry(core):
+    core.hub = make_hub({"todos": "http://todos"})
+    run(core.notify(ADMIN, "x", [Button(text="✅ Hecho", tool="todos__update_todo", args={"todo_id": 404})]))
+    data = core.sent[-1][2][0][1]
+    ok, text = run(core.run_action(ADMIN, data))
+    assert not ok and "No existe" in text
+    assert core.store.get_action(data[2:])["used_at"] is None

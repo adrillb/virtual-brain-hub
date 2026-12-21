@@ -1355,3 +1355,118 @@
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* Editar un movimiento: papelera en la cabecera y dos botones (cambiar categoría / guardar). */
+.money-sheet-delete {
+  margin-left: auto;
+}
+
+.money-edit-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
+.money-app .money-calc-confirm.is-secondary {
+  font-size: 15px;
+  text-transform: none;
+  color: #666;
+}
+
+.money-app .money-pick-item.is-current {
+  background: rgba(124, 199, 148, 0.18);
+  box-shadow: inset 0 0 0 1.5px #b7d9c2;
+}
+
+/* ---------- Periodo: título pulsable y selector ---------- */
+.money-app .money-months .current {
+  color: var(--green-dark);
+  font-size: inherit;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.money-app .money-months .current:active {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.money-menu-backdrop.is-dim {
+  background: rgba(0, 0, 0, 0.25);
+  z-index: 6;
+  animation: money-fade 0.16s ease-out;
+}
+
+.money-period {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: calc(env(safe-area-inset-top) + 104px);
+  z-index: 7;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22);
+  padding: 14px;
+  color: var(--ink);
+  transform-origin: top center;
+  animation: money-pop 0.16s var(--ease);
+}
+
+.money-period-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.money-app .money-period-grid button {
+  padding: 14px 4px;
+  border-radius: 10px;
+  border: 1.5px solid #d7eadd;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.money-app .money-period-grid button.is-active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+  font-weight: 500;
+}
+
+.money-period-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.money-period-range label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: #777;
+}
+
+.money-period-range input {
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  padding: 8px;
+  border: 1.5px solid #d7eadd;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.money-app .money-period-apply {
+  grid-column: 1 / -1;
+  padding: 13px;
+  border-radius: 10px;
+  background: var(--green);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.money-app .money-period-apply:disabled {
+  opacity: 0.45;
+}

@@ -21,10 +21,10 @@ interface Group {
 }
 
 // Movimientos del mes agrupados por categoría (plegados) o por día (desplegados).
-export default function TxnList({ mode, txns, onDelete }: {
+export default function TxnList({ mode, txns, onSelect }: {
   mode: ListMode;
   txns: Txn[];
-  onDelete: (t: Txn) => void;
+  onSelect: (t: Txn) => void;
 }) {
   const groups = useMemo<Group[]>(() => {
     const map = new Map<string, Txn[]>();
@@ -76,7 +76,7 @@ export default function TxnList({ mode, txns, onDelete }: {
                 {g.items.map((t) => {
                   const cat = categoryById(t.category);
                   return (
-                    <button key={t.id} className="money-item" onClick={() => onDelete(t)}>
+                    <button key={t.id} className="money-item" onClick={() => onSelect(t)}>
                       <span className={`money-dot is-${t.type.replace("_", "-")}`} />
                       {mode === "category" ? (
                         <>

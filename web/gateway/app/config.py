@@ -47,4 +47,6 @@ ALLOWED_POSTS = {
     ("todos", "goals"),
     ("todos", "goals/done"),
     ("todos", "goals/delete"),
+    ("todos", "reminders"),
+    ("todos", "reminders/delete"),
 }

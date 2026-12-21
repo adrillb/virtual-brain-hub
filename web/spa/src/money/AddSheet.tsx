@@ -1,6 +1,6 @@
-import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconWallet } from "@tabler/icons-react";
+import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconTrash, IconWallet } from "@tabler/icons-react";
 import { useRef, useState } from "react";
-import { type Category, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SET_ASIDE_CATEGORIES } from "./categories";
+import { type Category, categoryById, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SET_ASIDE_CATEGORIES } from "./categories";
 import { splitEuros, todayIso, type Txn } from "./store";
 
 const OPS = ["+", "−", "×", "÷"];
@@ -36,25 +36,29 @@ export function evaluate(expr: string): number | null {
 
 const longDate = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" });
 
-// Pantalla de añadir: fecha, importe con calculadora, nota y categoría.
-export default function AddSheet({ type, preset, closing, onSave, onClose }: {
+// Pantalla de añadir (o de editar, con `editing`): fecha, importe con calculadora, nota y categoría.
+export default function AddSheet({ type, preset: presetProp, editing, closing, onSave, onDelete, onClose }: {
   type: Txn["type"];
   preset?: Category;
+  editing?: Txn;
   closing?: boolean;
   onSave: (t: Omit<Txn, "id">) => void;
+  onDelete?: () => void;
   onClose: () => void;
 }) {
-  const [expr, setExpr] = useState("");
-  const [note, setNote] = useState("");
-  const [date, setDate] = useState(todayIso());
+  const [expr, setExpr] = useState(editing ? formatEntry(editing.cents) : "");
+  const [note, setNote] = useState(editing?.note ?? "");
+  const [date, setDate] = useState(editing?.date ?? todayIso());
+  // Al editar, la categoría actual hace de "preset"; se puede cambiar desde la lista de categorías.
+  const preset = presetProp ?? (editing ? categoryById(editing.category) : undefined);
   const [picking, setPicking] = useState(false);
   const dateRef = useRef<HTMLInputElement>(null);
 
   const categories = { expense: EXPENSE_CATEGORIES, income: INCOME_CATEGORIES, set_aside: SET_ASIDE_CATEGORIES }[type];
   const text = {
-    expense: { title: "Nuevo gasto", pick: "Gasto de", cls: "is-expense" },
-    income: { title: "Nuevo ingreso", pick: "Ingreso de", cls: "is-income" },
-    set_aside: { title: "Apartar", pick: "Apartar", cls: "is-set-aside" },
+    expense: { title: editing ? "Editar gasto" : "Nuevo gasto", pick: "Gasto de", cls: "is-expense" },
+    income: { title: editing ? "Editar ingreso" : "Nuevo ingreso", pick: "Ingreso de", cls: "is-income" },
+    set_aside: { title: editing ? "Editar apartado" : "Apartar", pick: "Apartar", cls: "is-set-aside" },
   }[type];
   const hasOps = /[+−×÷]/.test(expr);
   const cents = evaluate(expr) ?? 0;
@@ -96,6 +100,12 @@ export default function AddSheet({ type, preset, closing, onSave, onClose }: {
           <IconArrowLeft size={26} stroke={1.8} />
         </button>
         <span className="money-sheet-title">{text.title}</span>
+        {editing && onDelete && !picking && (
+          <button className="money-icon-btn money-sheet-delete" aria-label="Borrar movimiento"
+            onClick={() => confirm(`¿Borrar «${editing.note || "este movimiento"}»?`) && onDelete()}>
+            <IconTrash size={24} stroke={1.8} />
+          </button>
+        )}
       </header>
 
       {picking ? (
@@ -105,7 +115,7 @@ export default function AddSheet({ type, preset, closing, onSave, onClose }: {
           </p>
           <div className="money-pick-grid">
             {categories.map((c) => (
-              <button key={c.id} className="money-pick-item" onClick={() => save(c)}>
+              <button key={c.id} className={`money-pick-item ${c.id === preset?.id ? "is-current" : ""}`} onClick={() => save(c)}>
                 <c.icon size={48} stroke={1.25} color={c.color} />
                 <span>{c.name}</span>
               </button>
@@ -151,10 +161,21 @@ export default function AddSheet({ type, preset, closing, onSave, onClose }: {
               </button>
             ))}
           </div>
-          <button className="money-calc-confirm" disabled={cents <= 0}
-            onClick={() => (preset ? save(preset) : setPicking(true))}>
-            {preset ? `Añadir a ${preset.name}` : type === "set_aside" ? "¿Ahorro o inversión?" : "Elegir categoría"}
-          </button>
+          {editing && preset ? (
+            <div className="money-edit-actions">
+              <button className="money-calc-confirm is-secondary" disabled={cents <= 0} onClick={() => setPicking(true)}>
+                Cambiar categoría
+              </button>
+              <button className="money-calc-confirm" disabled={cents <= 0} onClick={() => save(preset)}>
+                Guardar
+              </button>
+            </div>
+          ) : (
+            <button className="money-calc-confirm" disabled={cents <= 0}
+              onClick={() => (preset ? save(preset) : setPicking(true))}>
+              {preset ? `Añadir a ${preset.name}` : type === "set_aside" ? "¿Ahorro o inversión?" : "Elegir categoría"}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -4,20 +4,24 @@
 """
 
 import asyncio
+import html
 import logging
 import tempfile
 from pathlib import Path
 
 import uvicorn
 from openai import AsyncOpenAI
-from telegram import Update
-from telegram.ext import Application, ContextTypes, MessageHandler, filters
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ParseMode
+from telegram.error import BadRequest
+from telegram.ext import Application, CallbackQueryHandler, ContextTypes, MessageHandler, filters
 
 from . import config
-from .core import NO_ACCESS, BotCore, split_message
+from .core import ACTION_PREFIX, NO_ACCESS, BotCore, split_message
 from .http_api import build_app
 from .services import ServiceHub
 from .store import InteractionStore
+from .telegram_format import plain, to_html
 from .users import BotUsers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -36,9 +40,22 @@ def _check_config() -> None:
         raise SystemExit(f"Faltan variables de entorno: {', '.join(missing)}")
 
 
+# Se trocea con margen: el HTML (etiquetas y &amp;...) ocupa más que el texto y Telegram corta en 4096.
+FORMATTED_LIMIT = 3500
+
+
+async def _send_formatted(send, chunk: str) -> None:
+    """Envía con formato (HTML de Telegram); si Telegram lo rechaza, como texto plano."""
+    try:
+        await send(to_html(chunk), ParseMode.HTML)
+    except BadRequest as exc:
+        logger.warning("[Formato] Telegram rechazó el HTML (%s); se envía sin formato", exc)
+        await send(plain(chunk), None)
+
+
 async def _reply(update: Update, text: str) -> None:
-    for chunk in split_message(text):
-        await update.message.reply_text(chunk)
+    for chunk in split_message(text, FORMATTED_LIMIT):
+        await _send_formatted(lambda t, mode: update.message.reply_text(t, parse_mode=mode), chunk)
 
 
 def build_handlers(core: BotCore, llm: AsyncOpenAI):
@@ -77,9 +94,25 @@ def build_handlers(core: BotCore, llm: AsyncOpenAI):
             return
         await _reply(update, await core.handle_text(user_id, text, kind="voice"))
 
+    async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        user_id = str(query.from_user.id)
+        ok, text = await core.run_action(user_id, query.data or "")
+        logger.info("[Botón] user=%s ok=%s: %s", user_id, ok, text)
+        await query.answer(text, show_alert=not ok)
+        if ok and query.message:
+            # Quita el botón y deja constancia en el propio aviso.
+            try:
+                await query.edit_message_text(f"{query.message.text_html}\n\n<i>{html.escape(text)}</i>",
+                                              parse_mode=ParseMode.HTML)
+            except BadRequest as exc:
+                logger.warning("[Botón] no se pudo editar el mensaje: %s", exc)
+                await query.edit_message_reply_markup(None)
+
     return [
         MessageHandler(filters.TEXT & ~filters.COMMAND, on_text),
         MessageHandler(filters.VOICE | filters.AUDIO, on_voice),
+        CallbackQueryHandler(on_button, pattern=f"^{ACTION_PREFIX}"),
     ]
 
 
@@ -89,8 +122,14 @@ async def main() -> None:
     hub = ServiceHub(config.SERVICES, config.INTERNAL_TOKEN, config.SERVICE_TIMEOUT_S)
     telegram = Application.builder().token(config.TELEGRAM_TOKEN).build()
 
-    async def send(chat_id: str, text: str) -> None:
-        await telegram.bot.send_message(chat_id=int(chat_id), text=text)
+    async def send(chat_id: str, text: str, buttons: list[tuple[str, str]] | None = None) -> None:
+        chunks = split_message(text, FORMATTED_LIMIT)
+        markup = InlineKeyboardMarkup([[InlineKeyboardButton(t, callback_data=d) for t, d in buttons]]) if buttons else None
+        for i, chunk in enumerate(chunks):
+            extra = markup if i == len(chunks) - 1 else None
+            await _send_formatted(
+                lambda t, mode, extra=extra: telegram.bot.send_message(
+                    chat_id=int(chat_id), text=t, parse_mode=mode, reply_markup=extra), chunk)
 
     core = BotCore(llm, hub, BotUsers(config.USERS_FILE), InteractionStore(config.DB_FILE), send)
     for handler in build_handlers(core, llm):

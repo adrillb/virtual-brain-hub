@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from svc_common import ServiceError, create_service
 from svc_common.auth import require_user_id
 
-from . import config, daily, dashboard, permissions
+from . import config, daily, dashboard, permissions, search
 from .tools import prompt_context, registry
 
 SERVICE_NAME = "tasks"
@@ -57,6 +57,13 @@ async def get_dashboard(days: int = Query(7, ge=1, le=60),
                         user: permissions.UserConfig = Depends(_user)) -> dict:
     """Pantalla de tareas de la web: atrasadas, hoy, próximos días y recuento por proyecto."""
     return await run_in_threadpool(dashboard.build_dashboard, user, days)
+
+
+@api.get("/search-index")
+async def get_search_index(include_done: bool = Query(True), refresh: bool = Query(False),
+                           user: permissions.UserConfig = Depends(_user)) -> dict:
+    """Todas las tareas visibles (abiertas y, si se pide, completadas) para buscar en la web."""
+    return await run_in_threadpool(search.search_index, user, include_done, refresh)
 
 
 @api.post("/daily-summary/send")

@@ -147,7 +147,7 @@ def get_todo(todo_id: int) -> dict:
 
 def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None = None,
               horizon: str | None = None, tags: list[str] | None = None, source: str = "web",
-              user_id: str | None = None) -> dict:
+              user_id: str | None = None, items: list[dict] | None = None) -> dict:
     fields: dict = {}
     before = get_todo(todo_id) if todo_id is not None else None
     if before is None and (not title or not horizon):
@@ -160,7 +160,11 @@ def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None
         # Cambiar la etiqueta recalcula la fecha límite desde hoy.
         fields["horizon"] = resolve_horizon(horizon)
         fields["due_date"] = due_for(fields["horizon"])
-    saved = store.save_todo(todo_id, fields, clean_tags(tags) if tags is not None else None, source)
+    if items is not None:
+        if len(items) > 50:
+            raise ServiceError("invalid_arguments", "Máximo 50 elementos en la lista de control.", 422)
+        items = [{**it, "title": clean_title(it.get("title", ""))} for it in items]
+    saved = store.save_todo(todo_id, fields, clean_tags(tags) if tags is not None else None, source, items)
     todo = get_todo(saved)
     # Aviso por Telegram si pasa a ser para hoy. Desde Telegram no: el bot ya lo confirma en la conversación.
     if (user_id and source != "telegram" and fields.get("horizon") == "today"
@@ -179,7 +183,10 @@ def notify_today(user_id: str, todo: dict) -> None:
 
     def send() -> None:
         try:
-            requests.post(f"{config.BOT_URL}/notify", json={"user_id": user_id, "text": text},
+            # Con botón "✅ Hecho": el bot lo marca como hecho al pulsarlo.
+            button = {"text": "✅ Hecho", "tool": "todos__update_todo", "args": {"todo_id": todo["id"], "done": True},
+                      "done_text": "✅ ToDo marcado como hecho"}
+            requests.post(f"{config.BOT_URL}/notify", json={"user_id": user_id, "text": text, "buttons": [button]},
                           headers={INTERNAL_TOKEN_HEADER: config.INTERNAL_TOKEN}, timeout=10).raise_for_status()
         except Exception:
             logger.exception("[ToDos] no se pudo avisar por Telegram del ToDo %s", todo["id"])
@@ -199,14 +206,13 @@ def delete_todo(todo_id: int) -> None:
 
 
 def digest() -> dict:
-    """Para el resumen diario: atrasados, de hoy y de los próximos 3 días (pendientes)."""
+    """Para el resumen diario: atrasados, de hoy y de mañana (pendientes)."""
     todos = list_todos()
     overdue = [t for t in todos if t["overdue"]]
     due_today = [t for t in todos if t["days_left"] == 0]
     tomorrow = [t for t in todos if t["days_left"] == 1]
-    soon = [t for t in todos if t["days_left"] is not None and 1 < t["days_left"] <= 3]
-    if not (overdue or due_today or tomorrow or soon):
-        return {"text": "", "overdue": [], "today": [], "tomorrow": [], "soon": []}
+    if not (overdue or due_today or tomorrow):
+        return {"text": "", "overdue": [], "today": [], "tomorrow": []}
 
     def line(t: dict) -> str:
         tags = f" · {', '.join('#' + g for g in t['tags'])}" if t["tags"] else ""
@@ -222,10 +228,7 @@ def digest() -> dict:
     if tomorrow:
         lines.append("🌅 Mañana")
         lines += [line(t) for t in tomorrow]
-    if soon:
-        lines.append("🔜 Próximos 3 días")
-        lines += [f"{line(t)} ({_short(t['due_date'])})" for t in soon]
-    return {"text": "\n".join(lines), "overdue": overdue, "today": due_today, "tomorrow": tomorrow, "soon": soon}
+    return {"text": "\n".join(lines), "overdue": overdue, "today": due_today, "tomorrow": tomorrow}
 
 
 _WEEKDAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
