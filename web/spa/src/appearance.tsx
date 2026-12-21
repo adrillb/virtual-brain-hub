@@ -73,6 +73,11 @@ export const DEFAULT_APPEARANCE: Appearance = {
   categories: {},
 };
 
+// Clásico deja la app exactamente como era (también las categorías); Índigo y cian conserva tus categorías.
+export function applyMoneyPreset(a: Appearance, preset: Preset): Appearance {
+  return { ...a, money: { preset, colors: {} }, categories: preset === "classic" ? {} : a.categories };
+}
+
 export const sectionDefault = (a: Appearance, key: SectionKey) => SECTION_PRESETS[a.web.preset][key];
 export const moneyDefault = (a: Appearance, key: MoneyKey) => MONEY_PRESETS[a.money.preset][key];
 export const sectionHex = (a: Appearance, key: SectionKey) => a.web.sections[key] ?? sectionDefault(a, key);

@@ -6,6 +6,7 @@ from svc_common import Tool, ToolRegistry
 
 from . import config
 from . import logic as lg
+from . import settings as st
 from . import reminders as rm
 
 registry = ToolRegistry()
@@ -303,5 +304,6 @@ def prompt_context(user_id: str) -> str:
         "Si pide 'apunta / recuérdame X' sin mencionar MeisterTask ni un proyecto, usa add_todo. "
         "Si pide que le avises a un día y hora concretos ('recuérdame mañana a las 9…', 'avísame cada lunes…'), "
         "usa add_reminder; si es algo por hacer, puedes crear también el ToDo y ligar el aviso con todo_id. "
+        f"Si al apuntar un ToDo no dice cuándo, usa horizon {st.get()['default_horizon']}. "
         + (f"Etiquetas que ya usa: {', '.join(tags)}." if tags else "")
     )

@@ -87,21 +87,68 @@ def test_reminder_of_done_todo_is_not_sent():
     assert rm.tick(D(at), send=sent.append)["skipped"] == [r["id"]] and sent == []
 
 
-def test_monthly_review(monkeypatch):
-    monkeypatch.setattr(config, "REVIEW_DAY", 1)
-    monkeypatch.setattr(config, "REVIEW_TIME", "09:00")
+def test_review_frequency_and_next(monkeypatch):
+    from app import settings as st
+    assert st.get()["review_enabled"] is False          # sin TODOS_REVIEW_TIME no hay repaso
+    st.update({"review_enabled": True, "review_frequency": "monthly", "review_next_at": "2027-02-01 09:00"})
     sent = []
-    # Sin objetivos ni ToDos a largo plazo no se envía nada (pero cuenta como hecho ese mes).
-    assert not rm.tick(D("2027-01-01 09:00"), send=sent.append)["review"]
+    # Sin objetivos ni ToDos a largo plazo no se envía nada, pero se programa el siguiente.
+    assert not rm.tick(D("2027-02-01 09:00"), send=sent.append)["review"] and sent == []
+    assert st.get()["review_next_at"] == "2027-03-01T09:00"
     post("goals", {"title": "Media maratón", "progress": 40, "target_date": "2027-06-01"})
     post("todos", {"title": "Ordenar trastero", "horizon": "long_term"})
     post("todos", {"title": "Comprar pilas", "horizon": "today"})
-    assert not rm.tick(D("2027-02-01 08:59"), send=sent.append)["review"]          # aún no es la hora
-    assert rm.tick(D("2027-02-01 09:00"), send=sent.append)["review"]
-    assert not rm.tick(D("2027-02-01 10:00"), send=sent.append)["review"]          # una vez al mes
+    assert not rm.tick(D("2027-03-01 08:59"), send=sent.append)["review"]          # aún no es la hora
+    assert rm.tick(D("2027-03-01 09:00"), send=sent.append)["review"]
+    assert not rm.tick(D("2027-03-01 10:00"), send=sent.append)["review"]          # una vez
     text = sent[-1]["text"]
-    assert "Media maratón (40%, para el 1/6/2027)" in text and "Ordenar trastero" in text
-    assert "Comprar pilas" not in text and len(sent) == 1
+    assert text.startswith("🧭 Repaso mensual") and "Media maratón (40%, para el 1/6/2027)" in text
+    assert "Ordenar trastero" in text and "Comprar pilas" not in text and len(sent) == 1
+    # Semanal: siete días después.
+    st.update({"review_frequency": "weekly", "review_next_at": "2027-03-05 10:00"})
+    assert rm.tick(D("2027-03-05 10:00"), send=sent.append)["review"]
+    assert st.get()["review_next_at"] == "2027-03-12T10:00" and sent[-1]["text"].startswith("🧭 Repaso semanal")
+    # Trimestral desde un día 31, con la Pi apagada meses: un solo envío y el siguiente en el futuro.
+    st.update({"review_frequency": "quarterly", "review_next_at": "2027-03-31 10:00"})
+    before = len(sent)
+    assert rm.tick(D("2027-10-01 10:00"), send=sent.append)["review"] and len(sent) == before + 1
+    assert st.get()["review_next_at"] == "2027-12-31T10:00"
+
+
+def test_settings_api_and_validation():
+    r = client.get("/api/settings", headers=h())
+    assert r.status_code == 200 and r.json()["settings"]["nag_minutes"] == 10
+    assert "weekly" in r.json()["review_frequencies"] and "date" not in r.json()["horizons"]
+    ok = post("settings", {"nag_minutes": 5, "nag_max_hours": 2, "notify_today": False, "default_horizon": "week"})
+    assert ok.status_code == 200 and ok.json()["settings"]["default_horizon"] == "week"
+    for bad in ({"review_frequency": "daily"}, {"review_next_at": "2020-01-01 09:00"}, {"nag_minutes": 0},
+                {"default_horizon": "date"}, {"otra": 1}, {"review_enabled": True}):
+        assert post("settings", bad).status_code == 422, bad
+
+
+def test_nag_uses_settings():
+    from app import settings as st
+    st.update({"nag_minutes": 5, "nag_max_hours": 0.5})
+    r = post("reminders", {"text": "Sacar la basura", "at": _future(1, "21:00"), "urgent": True}).json()["reminder"]
+    at = D(r["next_at"].replace("T", " "))
+    sent = []
+    rm.tick(at, send=sent.append)
+    assert "cada 5 min" in sent[-1]["text"]
+    assert rm.tick(at + timedelta(minutes=5), send=sent.append)["nagged"] == [r["id"]]
+    # 0,5 h / 5 min = 6 insistencias como mucho.
+    for k in range(2, 12):
+        rm.tick(at + timedelta(minutes=5 * k), send=sent.append)
+    assert len(sent) == 1 + 6
+
+
+def test_notify_today_can_be_turned_off(monkeypatch):
+    from app import settings as st
+    calls = []
+    monkeypatch.setattr(lg, "notify_today", lambda user_id, todo: calls.append(todo["id"]))
+    post("todos", {"title": "Uno", "horizon": "today"})
+    st.update({"notify_today": False})
+    post("todos", {"title": "Dos", "horizon": "today"})
+    assert len(calls) == 1
 
 
 def test_reminder_tools():
@@ -214,8 +261,9 @@ def test_urgent_todo_reminder_stops_when_done_and_has_limit(monkeypatch):
     assert rm.tick(t0 + timedelta(minutes=10), send=sent.append)["nagged"] == []
     assert not rm.get_reminder(r["id"])["waiting"]
 
-    # Límite: como mucho NAG_MAX_HOURS.
-    monkeypatch.setattr(config, "NAG_MAX_HOURS", 0.5)                         # 3 insistencias de 10 min
+    # Límite: como mucho nag_max_hours (de Ajustes).
+    from app import settings as st
+    st.update({"nag_max_hours": 0.5})                                          # 3 insistencias de 10 min
     at = _future(2, "12:00")
     u = post("reminders", {"text": "Pastilla", "at": at, "urgent": True}).json()["reminder"]
     t1 = D(at)

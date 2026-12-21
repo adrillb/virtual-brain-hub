@@ -31,9 +31,13 @@ LOGIN_MAX_FAILURES = int(os.environ.get("WEB_LOGIN_MAX_FAILURES", "5"))
 LOGIN_LOCK_S = int(os.environ.get("WEB_LOGIN_LOCK_S", "900"))
 
 # La web es de solo lectura salvo estos POST: el resumen diario, lo que edita la app de gastos
-# (movimientos, presupuestos, fijos, objetivos, deudas y bucket list) y los ToDos y Objetivos.
+# (movimientos, presupuestos, fijos, objetivos, deudas y bucket list), los ToDos y Objetivos y Ajustes.
 ALLOWED_POSTS = {
     ("tasks", "daily-summary/send"),
+    ("tasks", "settings"),
+    ("todos", "settings"),
+    ("todos", "tags"),
+    ("todos", "tags/delete"),
     ("finances", "transactions"),
     ("finances", "transactions/delete"),
     ("finances", "import/monefy"),

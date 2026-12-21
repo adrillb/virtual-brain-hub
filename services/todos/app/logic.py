@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar
 import logging
+import re
 import threading
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -142,6 +143,48 @@ def list_todos(include_done_days: int = 0) -> list[dict]:
     return [with_status(t, d) for t in store.todos(include_done_since=since)]
 
 
+def done_page(before: str = "", limit: int = 50) -> dict:
+    """Hechos del más reciente al más antiguo, de limit en limit. next_before = cursor de la siguiente página."""
+    d = today()
+    rows = [with_status(t, d) for t in store.todos(done_before=before, limit=limit + 1)]
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return {"todos": rows, "next_before": rows[-1]["done_at"] if more and rows else None}
+
+
+def search_index() -> dict:
+    """Todo lo buscable (pendientes y hechos) para el buscador de la web."""
+    d = today()
+    return {"todos": [with_status(t, d) for t in store.todos(everything=True)], "goals": list_goals()}
+
+
+# --- Etiquetas ----------------------------------------------------------------------------
+
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def update_tag(name: str, new_name: str | None = None, color: object = ...) -> list[dict]:
+    """Renombra (si el nombre nuevo ya existe, fusiona las dos) y/o cambia el color (None = sin color)."""
+    if store.tag_id(name) is None:
+        raise ServiceError("not_found", f"No existe la etiqueta {name}.", 404)
+    if new_name is not None:
+        cleaned = clean_tags([new_name])
+        if not cleaned:
+            raise ServiceError("invalid_arguments", "El nombre de la etiqueta no puede quedar vacío.", 422)
+        new_name = cleaned[0]
+    if color is not ... and color is not None and not (isinstance(color, str) and _HEX.match(color)):
+        raise ServiceError("invalid_arguments", "El color va como #rrggbb.", 422)
+    store.update_tag(name, new_name, color.lower() if isinstance(color, str) else None, color is not ...)
+    return store.tags()
+
+
+def delete_tag(name: str) -> list[dict]:
+    if store.tag_id(name) is None:
+        raise ServiceError("not_found", f"No existe la etiqueta {name}.", 404)
+    store.delete_tag(name)
+    return store.tags()
+
+
 def get_todo(todo_id: int) -> dict:
     todo = store.todo(todo_id)
     if not todo:
@@ -181,7 +224,9 @@ def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None
     saved = store.save_todo(todo_id, fields, clean_tags(tags) if tags is not None else None, source, items)
     todo = get_todo(saved)
     # Aviso por Telegram si pasa a ser para hoy. Desde Telegram no: el bot ya lo confirma en la conversación.
+    from . import settings as st  # import aquí: settings importa logic
     if (user_id and source != "telegram" and "horizon" in fields and todo["group"] == "today"
+            and st.get()["notify_today"]
             and (before is None or before["group"] != "today")):
         notify_today(user_id, todo)
     return todo
@@ -219,12 +264,12 @@ def delete_todo(todo_id: int) -> None:
     store.delete_todo(todo_id)
 
 
-def digest() -> dict:
-    """Para el resumen diario: atrasados, de hoy y de mañana (pendientes)."""
+def digest(include_overdue: bool = True, include_upcoming: bool = True) -> dict:
+    """Para el resumen diario: atrasados y/o los de hoy y mañana (pendientes), según los bloques elegidos."""
     todos = list_todos()
-    overdue = [t for t in todos if t["overdue"]]
-    due_today = [t for t in todos if t["days_left"] == 0]
-    tomorrow = [t for t in todos if t["days_left"] == 1]
+    overdue = [t for t in todos if t["overdue"]] if include_overdue else []
+    due_today = [t for t in todos if t["days_left"] == 0] if include_upcoming else []
+    tomorrow = [t for t in todos if t["days_left"] == 1] if include_upcoming else []
     if not (overdue or due_today or tomorrow):
         return {"text": "", "overdue": [], "today": [], "tomorrow": []}
 

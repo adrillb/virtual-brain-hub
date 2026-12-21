@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS todos (
 CREATE INDEX IF NOT EXISTS idx_todos_due ON todos (due_date);
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE COLLATE NOCASE
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    color TEXT                                -- '#rrggbb' elegido en Ajustes; NULL = gris
 );
 CREATE TABLE IF NOT EXISTS todo_tags (
     todo_id INTEGER NOT NULL REFERENCES todos (id),
@@ -127,9 +128,14 @@ class Store:
                     self._conn.execute("ALTER TABLE reminders ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0")
                     self._conn.execute("ALTER TABLE reminders ADD COLUMN nag_at TEXT")
                     self._conn.execute("ALTER TABLE reminders ADD COLUMN nag_count INTEGER NOT NULL DEFAULT 0")
+            if exists and version < 7:
+                # v7: color de las etiquetas.
+                cols = {r[1] for r in self._conn.execute("PRAGMA table_info(tags)")}
+                if "color" not in cols:
+                    self._conn.execute("ALTER TABLE tags ADD COLUMN color TEXT")
             # v3: todo_items; v4: reminders y meta (tablas nuevas, sin migrar datos); v5: horizon 'date';
-            # v6: avisos urgentes.
-            self._conn.execute("PRAGMA user_version = 6")
+            # v6: avisos urgentes; v7: color de etiquetas.
+            self._conn.execute("PRAGMA user_version = 7")
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:
@@ -139,11 +145,23 @@ class Store:
 
     # --- ToDos ---------------------------------------------------------------------------
 
-    def todos(self, include_done_since: str | None = None, ids: list[int] | None = None) -> list[dict]:
-        """Pendientes y, si se pide, los hechos desde una fecha (ISO). Con sus etiquetas."""
+    def todos(self, include_done_since: str | None = None, ids: list[int] | None = None,
+              done_before: str | None = None, limit: int | None = None, everything: bool = False) -> list[dict]:
+        """Pendientes y, si se pide, los hechos desde una fecha (ISO). Con sus etiquetas.
+        done_before: solo hechos, del más reciente al más antiguo, anteriores a esa fecha (paginación).
+        everything: pendientes y hechos, todos (para el buscador)."""
         where = ["t.deleted_at IS NULL"]
         params: list = []
-        if ids is not None:
+        order = "t.due_date IS NULL, t.due_date, t.id"
+        if everything:
+            pass
+        elif done_before is not None:
+            where.append("t.done_at IS NOT NULL")
+            if done_before:
+                where.append("t.done_at < ?")
+                params.append(done_before)
+            order = "t.done_at DESC, t.id DESC"
+        elif ids is not None:
             where.append(f"t.id IN ({','.join('?' * len(ids))})" if ids else "0")
             params += ids
         elif include_done_since:
@@ -159,7 +177,7 @@ class Store:
                 LEFT JOIN tags g ON g.id = tt.tag_id
                 WHERE {' AND '.join(where)}
                 GROUP BY t.id
-                ORDER BY t.due_date IS NULL, t.due_date, t.id""",
+                ORDER BY {order}""" + (f" LIMIT {int(limit)}" if limit else ""),
             params,
         )
         for r in rows:
@@ -221,11 +239,43 @@ class Store:
             self._conn.execute("UPDATE todos SET deleted_at = ? WHERE id = ?", (_now(), todo_id))
 
     def tags(self) -> list[dict]:
-        """Etiquetas en uso por algún ToDo pendiente o hecho, con cuántos pendientes tienen."""
+        """Etiquetas en uso por algún ToDo pendiente o hecho, con cuántos pendientes y en total, y su color."""
         return self._rows(
-            """SELECT g.name, SUM(t.done_at IS NULL) AS open
+            """SELECT g.name, g.color, SUM(t.done_at IS NULL) AS open, COUNT(*) AS total
                FROM tags g JOIN todo_tags tt ON tt.tag_id = g.id JOIN todos t ON t.id = tt.todo_id
                WHERE t.deleted_at IS NULL GROUP BY g.id ORDER BY g.name COLLATE NOCASE""")
+
+    def tag_id(self, name: str) -> int | None:
+        row = self._rows("SELECT id FROM tags WHERE name = ?", (name,))
+        return row[0]["id"] if row else None
+
+    def update_tag(self, name: str, new_name: str | None, color: str | None, set_color: bool) -> None:
+        """Renombra (si new_name ya existe, fusiona en ella) y/o cambia el color."""
+        with self._lock, self._conn:
+            old_id = self._conn.execute("SELECT id FROM tags WHERE name = ?", (name,)).fetchone()[0]
+            target_id = old_id
+            if new_name is not None and new_name.lower() != name.lower():
+                row = self._conn.execute("SELECT id FROM tags WHERE name = ?", (new_name,)).fetchone()
+                if row:
+                    target_id = row[0]
+                    self._conn.execute("INSERT OR IGNORE INTO todo_tags (todo_id, tag_id) "
+                                       "SELECT todo_id, ? FROM todo_tags WHERE tag_id = ?", (target_id, old_id))
+                    self._conn.execute("DELETE FROM todo_tags WHERE tag_id = ?", (old_id,))
+                    self._conn.execute("DELETE FROM tags WHERE id = ?", (old_id,))
+                else:
+                    self._conn.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, old_id))
+            elif new_name is not None:
+                self._conn.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, old_id))  # mayúsculas
+            if set_color:
+                self._conn.execute("UPDATE tags SET color = ? WHERE id = ?", (color, target_id))
+
+    def delete_tag(self, name: str) -> None:
+        """Quita la etiqueta de todos sus ToDos (los ToDos se quedan)."""
+        with self._lock, self._conn:
+            row = self._conn.execute("SELECT id FROM tags WHERE name = ?", (name,)).fetchone()
+            if row:
+                self._conn.execute("DELETE FROM todo_tags WHERE tag_id = ?", (row[0],))
+                self._conn.execute("DELETE FROM tags WHERE id = ?", (row[0],))
 
     # --- Objetivos -----------------------------------------------------------------------
 

@@ -9,4 +9,5 @@ os.environ.update({
     "TODOS_DB_FILE": str(_tmp / "todos.db"),
     "TODOS_USER_IDS": "1",
     "TIMEZONE": "Europe/Madrid",
+    "TODOS_REVIEW_TIME": "",   # sin repaso salvo en su test (si no, saldría en los tick de los demás)
 })

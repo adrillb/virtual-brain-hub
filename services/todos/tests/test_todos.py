@@ -117,7 +117,8 @@ def test_create_tags_and_list():
     post("todos", {"title": "Renovar DNI", "horizon": "long_term", "tags": ["casa"]})
     data = client.get("/api/todos", headers=h()).json()
     assert [x["title"] for x in data["todos"]] == ["Comprar pilas", "Renovar DNI"]  # sin fecha al final
-    assert data["tags"] == [{"name": "Casa", "open": 2}, {"name": "compras", "open": 1}]
+    assert data["tags"] == [{"name": "Casa", "color": None, "open": 2, "total": 2},
+                            {"name": "compras", "color": None, "open": 1, "total": 1}]
     assert post("todos", {"title": "", "horizon": "today"}).status_code == 422
     assert post("todos", {"title": "x", "horizon": "nunca"}).status_code == 422
     assert post("todos", {"title": "x"}).status_code == 422
@@ -216,3 +217,52 @@ def test_checklist():
     assert [(i["title"], i["done"]) for i in out["checklist"]] == [("Cargador", True), ("DNI", True), ("Gafas", False)]
     new = call("add_todo", {"title": "Compra", "horizon": "today", "checklist": ["Leche", "Pan"]}).json()["result"]
     assert [i["title"] for i in new["checklist"]] == ["Leche", "Pan"]
+
+
+def test_tags_rename_merge_color_delete():
+    post("todos", {"title": "Pilas", "horizon": "today", "tags": ["casa"]})
+    post("todos", {"title": "Bombilla", "horizon": "week", "tags": ["Hogar", "compras"]})
+    tags = post("tags", {"name": "casa", "color": "#12B886"}).json()["tags"]
+    assert {t["name"]: t["color"] for t in tags}["casa"] == "#12b886"
+    # Renombrar a una que ya existe: se fusionan y queda una sola.
+    tags = post("tags", {"name": "Hogar", "new_name": "casa"}).json()["tags"]
+    assert [t["name"] for t in tags] == ["casa", "compras"] and tags[0]["total"] == 2
+    tags = post("tags", {"name": "compras", "new_name": "Compras"}).json()["tags"]
+    assert "Compras" in [t["name"] for t in tags]
+    assert post("tags", {"name": "casa", "color": None}).json()["tags"][0]["color"] is None
+    assert post("tags", {"name": "casa", "color": "rojo"}).status_code == 422
+    assert post("tags", {"name": "nada", "new_name": "x"}).status_code == 404
+    tags = post("tags/delete", {"name": "casa"}).json()["tags"]
+    assert [t["name"] for t in tags] == ["Compras"]
+    todos = client.get("/api/todos", headers=h()).json()["todos"]
+    assert {t["title"]: t["tags"] for t in todos} == {"Pilas": [], "Bombilla": ["Compras"]}
+
+
+def test_done_pages_and_search_index():
+    ids = [post("todos", {"title": f"Hecho {i}", "horizon": "today"}).json()["todo"]["id"] for i in range(5)]
+    post("todos", {"title": "Pendiente", "horizon": "week"})
+    c = lg.store._conn
+    for k, todo_id in enumerate(ids):   # done_at distintos y ordenados
+        c.execute("UPDATE todos SET done_at = ? WHERE id = ?", (f"2026-12-0{k + 1}T10:00:00+00:00", todo_id))
+    c.commit()
+    page = client.get("/api/todos/done?limit=2", headers=h()).json()
+    assert [t["title"] for t in page["todos"]] == ["Hecho 4", "Hecho 3"] and page["next_before"]
+    page = client.get(f"/api/todos/done?limit=2&before={page['next_before']}", headers=h()).json()
+    assert [t["title"] for t in page["todos"]] == ["Hecho 2", "Hecho 1"]
+    page = client.get(f"/api/todos/done?limit=2&before={page['next_before']}", headers=h()).json()
+    assert [t["title"] for t in page["todos"]] == ["Hecho 0"] and page["next_before"] is None
+    index = client.get("/api/search-index", headers=h()).json()
+    assert len(index["todos"]) == 6 and index["goals"] == [] and index["reminders"] == []
+
+
+def test_digest_blocks():
+    post("todos", {"title": "Hoy", "horizon": "today"})
+    c = lg.store._conn
+    c.execute("INSERT INTO todos (title, horizon, due_date, created_at, updated_at) "
+              "VALUES ('Viejo', 'today', '2020-01-01', '2020-01-01', '2020-01-01')")
+    c.commit()
+    both = client.get("/api/digest", headers=h()).json()
+    assert len(both["overdue"]) == 1 and len(both["today"]) == 1
+    only_overdue = client.get("/api/digest?upcoming=false", headers=h()).json()
+    assert only_overdue["today"] == [] and "Viejo" in only_overdue["text"] and "📌 Hoy" not in only_overdue["text"]
+    assert client.get("/api/digest?upcoming=false&overdue=false", headers=h()).json()["text"] == ""

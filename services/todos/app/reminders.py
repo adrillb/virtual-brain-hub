@@ -19,6 +19,7 @@ from svc_common import INTERNAL_TOKEN_HEADER, ServiceError
 
 from . import config
 from . import logic as lg
+from . import settings as st
 
 logger = logging.getLogger(__name__)
 
@@ -280,17 +281,18 @@ def reminder_message(r: dict, nag: int = 0) -> dict | None:
     if r["repeat"] != "none" and not nag:
         lines.append(f"🔁 {REPEATS[r['repeat']]}")
     if r.get("urgent"):
-        lines.append(f"Urgente: te lo repito cada {config.NAG_MINUTES} min hasta que lo confirmes"
+        lines.append(f"Urgente: te lo repito cada {st.get()['nag_minutes']} min hasta que lo confirmes"
                      + (f" (aviso nº {nag + 1})." if nag else "."))
     return {"user_id": r["user_id"], "text": "\n".join(lines), "buttons": buttons}
 
 
-def review_message() -> str | None:
+def review_message(frequency: str = "monthly") -> str | None:
     goals = [g for g in lg.list_goals() if not g["done_at"]]
     long_term = [t for t in lg.list_todos() if t["group"] == "long_term"]
     if not goals and not long_term:
         return None
-    lines = ["🧭 Repaso mensual", "Buen momento para revisar tus Objetivos y los ToDos a largo plazo."]
+    lines = [f"🧭 Repaso {st.REVIEW_TITLES.get(frequency, 'mensual')}",
+             "Buen momento para revisar tus Objetivos y los ToDos a largo plazo."]
     if goals:
         lines += ["", "🎯 Objetivos"]
         for g in goals:
@@ -309,10 +311,12 @@ def review_message() -> str | None:
 
 
 def tick(now: datetime | None = None, send=_post_notify) -> dict:
-    """Envía los avisos que tocan y, el día del repaso, el repaso mensual. Devuelve qué ha hecho."""
+    """Envía los avisos que tocan y, cuando llega su momento, el repaso. Devuelve qué ha hecho."""
     now = now or now_local()
     now_s = now.strftime(FMT)
     report = {"sent": [], "skipped": [], "failed": [], "review": False}
+    cfg = st.get()
+    nag_minutes = max(int(cfg["nag_minutes"]), 1)
     for r in lg.store.due_reminders(now_s):
         due = datetime.strptime(r["next_at"], FMT)
         nxt = next_after(datetime.strptime(r["first_at"], FMT), r["repeat"], now)
@@ -332,11 +336,11 @@ def tick(now: datetime | None = None, send=_post_notify) -> dict:
         lg.store.mark_reminder_sent(r["id"], nxt_s, sent=True)
         report["sent"].append(r["id"])
         if r.get("urgent"):
-            lg.store.set_nag(r["id"], (now + timedelta(minutes=config.NAG_MINUTES)).strftime(FMT), 0)
+            lg.store.set_nag(r["id"], (now + timedelta(minutes=nag_minutes)).strftime(FMT), 0)
 
-    # Urgentes sin confirmar: se repiten cada NAG_MINUTES (hasta NAG_MAX_HOURS).
+    # Urgentes sin confirmar: se repiten cada nag_minutes (durante nag_max_hours como mucho).
     report["nagged"] = []
-    max_nags = int(config.NAG_MAX_HOURS * 60 // max(config.NAG_MINUTES, 1))
+    max_nags = int(cfg["nag_max_hours"] * 60 // nag_minutes)
     for r in lg.store.nagging_reminders(now_s):
         message = reminder_message(r, nag=r["nag_count"] + 1)
         if message is None or r["nag_count"] >= max_nags:
@@ -348,21 +352,24 @@ def tick(now: datetime | None = None, send=_post_notify) -> dict:
             logger.exception("[Avisos] no se pudo reenviar el aviso urgente %s", r["id"])
             report["failed"].append(r["id"])
             continue
-        lg.store.set_nag(r["id"], (now + timedelta(minutes=config.NAG_MINUTES)).strftime(FMT), r["nag_count"] + 1)
+        lg.store.set_nag(r["id"], (now + timedelta(minutes=nag_minutes)).strftime(FMT), r["nag_count"] + 1)
         report["nagged"].append(r["id"])
 
-    if config.REVIEW_TIME and now.day == config.REVIEW_DAY and now_s[11:] >= config.REVIEW_TIME:
-        month = now_s[:7]
-        if lg.store.get_meta("review_sent") != month:
-            text = review_message()
-            try:
-                if text:
-                    for user_id in sorted(config.USER_IDS):
-                        send({"user_id": user_id, "text": text, "buttons": []})
-                lg.store.set_meta("review_sent", month)
-                report["review"] = bool(text)
-            except Exception:
-                logger.exception("[Avisos] no se pudo enviar el repaso mensual")
+    # Repaso: cuando llega review_next_at se envía y se programa el siguiente según la frecuencia.
+    if cfg["review_enabled"] and cfg["review_next_at"] and now_s >= cfg["review_next_at"]:
+        text = review_message(cfg["review_frequency"])
+        try:
+            if text:
+                for user_id in sorted(config.USER_IDS):
+                    send({"user_id": user_id, "text": text, "buttons": []})
+            report["review"] = bool(text)
+        except Exception:
+            logger.exception("[Avisos] no se pudo enviar el repaso")
+        else:
+            nxt = datetime.strptime(cfg["review_next_at"], FMT)
+            while nxt <= now:   # si la Pi estuvo apagada varias veces seguidas, uno solo y al siguiente
+                nxt = st.advance(nxt, cfg["review_frequency"], cfg["review_day"])
+            st.set_review_next(nxt.strftime(FMT))
     return report
 
 
@@ -375,8 +382,10 @@ class Scheduler:
 
     def start(self) -> None:
         self._thread.start()
-        logger.info("[Avisos] en marcha (cada %s s; repaso mensual el día %s a las %s)",
-                    TICK_S, config.REVIEW_DAY, config.REVIEW_TIME or "—")
+        cfg = st.get()
+        logger.info("[Avisos] en marcha (cada %s s; próximo repaso %s: %s)", TICK_S,
+                    st.REVIEW_TITLES[cfg["review_frequency"]],
+                    cfg["review_next_at"] if cfg["review_enabled"] else "desactivado")
 
     def stop(self) -> None:
         self._stop.set()
@@ -387,7 +396,7 @@ class Scheduler:
                 report = tick()
                 if report["sent"] or report["nagged"] or report["review"]:
                     logger.info("[Avisos] enviados %s, insistencias %s%s", report["sent"], report["nagged"],
-                                " + repaso mensual" if report["review"] else "")
+                                " + repaso" if report["review"] else "")
             except Exception:
                 logger.exception("[Avisos] fallo revisando avisos")
             self._stop.wait(TICK_S)

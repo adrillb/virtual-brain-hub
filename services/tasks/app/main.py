@@ -12,6 +12,7 @@ from svc_common import ServiceError, create_service
 from svc_common.auth import require_user_id
 
 from . import config, daily, dashboard, permissions, search
+from . import settings as st
 from .tools import prompt_context, registry
 
 SERVICE_NAME = "tasks"
@@ -21,19 +22,37 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logger = logging.getLogger(__name__)
 
 
+_scheduler: BackgroundScheduler | None = None
+
+
+def schedule_daily() -> None:
+    """(Re)programa el resumen diario con la hora y el estado de Ajustes."""
+    if _scheduler is None:
+        return
+    cfg = st.get()
+    if _scheduler.get_job("daily_summary"):
+        _scheduler.remove_job("daily_summary")
+    if cfg["enabled"]:
+        hour, minute = (int(x) for x in cfg["time"].split(":"))
+        _scheduler.add_job(daily.run_daily_job, CronTrigger(hour=hour, minute=minute), id="daily_summary",
+                           misfire_grace_time=600)
+        logger.info("Resumen diario programado a las %s (%s)", cfg["time"], config.TIMEZONE)
+    else:
+        logger.info("Resumen diario desactivado en Ajustes")
+
+
 @asynccontextmanager
 async def lifespan(_app):
-    scheduler = None
+    global _scheduler
+    # Sin DAILY_SUMMARY_TIME (desarrollo y tests) no se arranca el planificador.
     if config.DAILY_SUMMARY_TIME:
-        hour, minute = (int(x) for x in config.DAILY_SUMMARY_TIME.split(":"))
-        scheduler = BackgroundScheduler(timezone=config.TIMEZONE)
-        scheduler.add_job(daily.run_daily_job, CronTrigger(hour=hour, minute=minute), id="daily_summary",
-                          misfire_grace_time=600)
-        scheduler.start()
-        logger.info("Resumen diario programado a las %s (%s)", config.DAILY_SUMMARY_TIME, config.TIMEZONE)
+        _scheduler = BackgroundScheduler(timezone=config.TIMEZONE)
+        _scheduler.start()
+        schedule_daily()
     yield
-    if scheduler:
-        scheduler.shutdown(wait=False)
+    if _scheduler:
+        _scheduler.shutdown(wait=False)
+        _scheduler = None
 
 
 def _user(user_id: str = Depends(require_user_id)) -> permissions.UserConfig:
@@ -64,6 +83,23 @@ async def get_search_index(include_done: bool = Query(True), refresh: bool = Que
                            user: permissions.UserConfig = Depends(_user)) -> dict:
     """Todas las tareas visibles (abiertas y, si se pide, completadas) para buscar en la web."""
     return await run_in_threadpool(search.search_index, user, include_done, refresh)
+
+
+@api.get("/settings")
+async def get_settings() -> dict:
+    """Hora, estado y bloques del resumen diario (y cuándo llega el próximo)."""
+    data = await run_in_threadpool(st.public)
+    job = _scheduler.get_job("daily_summary") if _scheduler else None
+    data["next_run"] = job.next_run_time.strftime("%Y-%m-%dT%H:%M") if job and job.next_run_time else None
+    return data
+
+
+@api.post("/settings")
+async def save_settings(body: dict) -> dict:
+    """Cambia la hora, el estado o los bloques; el resumen se reprograma al momento."""
+    await run_in_threadpool(st.update, body)
+    schedule_daily()
+    return await get_settings()
 
 
 @api.post("/daily-summary/send")

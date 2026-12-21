@@ -13,6 +13,7 @@ _tmp = Path(tempfile.mkdtemp())
 os.environ.update({
     "INTERNAL_TOKEN": "test-token",
     "TASKS_USERS_FILE": str(_tmp / "users.json"),
+    "TASKS_SETTINGS_FILE": str(_tmp / "settings.json"),
     "DAILY_SUMMARY_TIME": "",
     "MEISTERTASK_TOKEN": "fake",
     "TIMEZONE": "Europe/Madrid",

@@ -1,6 +1,6 @@
 import {
   IconCalendarEvent, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconListCheck, IconPigMoney, IconRefresh,
-  IconReportMoney, IconScale, IconSearch, IconTag, IconHome, IconPalette,
+  IconReportMoney, IconScale, IconSearch, IconTag, IconHome,
 } from "@tabler/icons-react";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -197,9 +197,6 @@ export default function MoneyApp() {
               </button>
               <button onClick={() => setSettings("goals")}>
                 <IconListCheck size={18} /> Bucket list
-              </button>
-              <button onClick={() => setSettings("look")}>
-                <IconPalette size={18} /> Apariencia
               </button>
               <button onClick={() => syncNow()}>
                 <IconRefresh size={18} /> Sincronizar ahora

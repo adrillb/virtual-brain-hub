@@ -176,6 +176,12 @@ async def get_dashboard(month: str = Query("", description="YYYY-MM; vacío = me
     return await run_in_threadpool(planning.dashboard, month, months)
 
 
+@api.get("/digest")
+async def get_digest() -> dict:
+    """Bloque de Finanzas para el resumen diario de Telegram."""
+    return await run_in_threadpool(planning.digest)
+
+
 @api.get("/history")
 async def get_history(month_from: str = Query("", alias="from", description="YYYY-MM; vacío = desde el primer movimiento"),
                       month_to: str = Query("", alias="to", description="YYYY-MM; vacío = mes actual"),

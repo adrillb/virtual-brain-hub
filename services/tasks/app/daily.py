@@ -15,18 +15,19 @@ from svc_common import INTERNAL_TOKEN_HEADER, USER_ID_HEADER
 
 from . import config
 from . import meistertask as mt
+from . import settings as st
 from .permissions import UserConfig, users
 
 logger = logging.getLogger(__name__)
 
 
-def todos_block(user_id: str) -> str:
-    """Bloque de ToDos de todos-svc ("" si no hay, si no tiene acceso o si el servicio no responde)."""
-    if not config.TODOS_URL:
+def _service_block(base_url: str, path: str, user_id: str, what: str) -> str:
+    """Texto del bloque de otro servicio ("" si no hay, si no tiene acceso o si el servicio no responde)."""
+    if not base_url:
         return ""
     try:
         resp = requests.get(
-            f"{config.TODOS_URL}/api/digest",
+            f"{base_url}{path}",
             headers={INTERNAL_TOKEN_HEADER: config.INTERNAL_TOKEN, USER_ID_HEADER: user_id},
             timeout=10,
         )
@@ -35,35 +36,53 @@ def todos_block(user_id: str) -> str:
         resp.raise_for_status()
         return resp.json().get("text", "")
     except Exception:
-        # Sin ToDos el resumen de tareas debe salir igual.
-        logger.exception("[Resumen diario] no se pudieron leer los ToDos de %s", user_id)
+        # Sin ese bloque el resumen debe salir igual.
+        logger.exception("[Resumen diario] no se pudieron leer %s de %s", what, user_id)
         return ""
 
 
+def todos_block(user_id: str, overdue: bool = True, upcoming: bool = True) -> str:
+    if not (overdue or upcoming):
+        return ""
+    query = f"?overdue={str(overdue).lower()}&upcoming={str(upcoming).lower()}"
+    return _service_block(config.TODOS_URL, f"/api/digest{query}", user_id, "los ToDos")
+
+
+def finances_block(user_id: str) -> str:
+    return _service_block(config.FINANCES_URL, "/api/digest", user_id, "las finanzas")
+
+
 def build_summary(user: UserConfig) -> dict:
-    """Devuelve {"text", "tasks", "health_tasks", "todos_text"} para el usuario."""
+    """Devuelve {"text", "tasks", "health_tasks", "todos_text", "finances_text"} con los bloques elegidos."""
     tz = ZoneInfo(config.TIMEZONE)
     now = datetime.now(tz)
     daily = user.daily_summary
+    blocks = st.get()["blocks"]
     selected = set(daily.get("project_ids", [])) & set(user.projects)
 
-    tasks = [t for t in mt.get_tasks_due_today(config.TIMEZONE) if t.get("project_id") in selected]
-    projects = mt.get_projects()
-    names = {p["id"]: p["name"] for p in projects}
-
+    tasks: list[dict] = []
     health_tasks: list[dict] = []
-    if daily.get("include_health"):
-        health_ids = {pid for pid, n in names.items() if "health" in n.lower()}
-        if not health_ids or set(user.projects) & health_ids:
-            health_tasks = mt.get_health_day_tasks(projects, config.TIMEZONE)
+    names: dict = {}
+    if blocks["meistertask"]:
+        tasks = [t for t in mt.get_tasks_due_today(config.TIMEZONE) if t.get("project_id") in selected]
+        projects = mt.get_projects()
+        names = {p["id"]: p["name"] for p in projects}
+        if daily.get("include_health"):
+            health_ids = {pid for pid, n in names.items() if "health" in n.lower()}
+            if not health_ids or set(user.projects) & health_ids:
+                health_tasks = mt.get_health_day_tasks(projects, config.TIMEZONE)
 
-    todos_text = todos_block(user.telegram_id)
+    todos_text = todos_block(user.telegram_id, blocks["todos_overdue"], blocks["todos_upcoming"])
+    finances_text = finances_block(user.telegram_id) if blocks["finances"] else ""
+    extra = "".join(f"\n\n{b}" for b in (todos_text, finances_text) if b)
+    result = {"tasks": tasks, "health_tasks": health_tasks, "todos_text": todos_text, "finances_text": finances_text}
 
     if not tasks and not health_tasks:
-        text = "Buenos días!😁\n🗓️🚫No hay tareas pendientes para hoy."
-        if todos_text:
-            text += f"\n\n{todos_text}"
-        return {"text": text, "tasks": [], "health_tasks": [], "todos_text": todos_text}
+        if blocks["meistertask"]:
+            text = "Buenos días!😁\n🗓️🚫No hay tareas pendientes para hoy." + extra
+        else:
+            text = "Buenos días!😁" + (extra or "\nHoy no hay nada en tu resumen.")
+        return {"text": text, **result}
 
     lines = [f"📋 Tareas para hoy ({now.strftime('%d/%m/%Y')}):\n"]
     if tasks:
@@ -81,10 +100,8 @@ def build_summary(user: UserConfig) -> dict:
         lines.append(f"🏃🏼‍➡️🥗 ({now.strftime('%A')})")
         lines.extend(f"  • {t['name']}" for t in health_tasks)
 
-    text = "\n".join(lines).rstrip()
-    if todos_text:
-        text += f"\n\n{todos_text}"
-    return {"text": text, "tasks": tasks, "health_tasks": health_tasks, "todos_text": todos_text}
+    text = "\n".join(lines).rstrip() + extra
+    return {"text": text, **result}
 
 
 def notify(user_id: str, text: str) -> None:

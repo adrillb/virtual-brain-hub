@@ -200,6 +200,45 @@ de la compra; nada más (ni finanzas ni ToDos).
 - Escucha en el puerto 80 de la Pi (libre desde que se quitó Pi-hole) y se publica con **Tailscale**
   (`tailscale serve`, HTTPS) para entrar desde el móvil fuera de casa, sin abrir puertos del router.
 
+### Ajustes (diseño acordado el 2026-12-22, por construir)
+
+Una página **Ajustes** en la web con pestañas (en el móvil se cambian deslizando, como ToDos/Objetivos):
+Apariencia, Telegram, Finanzas, ToDos, Web y Sistema. Los ajustes viven **solo en la web** y valen
+para todo: la app de gastos pierde su pestaña Apariencia y conserva Presupuesto, Fijos, Deudas y
+Bucket list. **Cada servicio guarda sus ajustes** (tabla de ajustes propia, API para leerlos y
+cambiarlos, el `.env` solo da los valores por defecto), así que un cambio vale al momento sin desplegar.
+La apariencia sigue en el gateway (`/api/appearance`), porque es solo de la web.
+
+- **Apariencia** (hecho): estilo Índigo y cian o Clásico para la web y la app, colores por sección,
+  de la app y de cada categoría.
+- **Telegram**
+  - Hora del resumen diario (la misma todos los días).
+  - Bloques del resumen, cada uno activable: ToDos de hoy y mañana, ToDos atrasados, tareas de
+    MeisterTask y uno nuevo de Finanzas (gastado en el mes frente al presupuesto y las categorías que se pasan).
+  - Repaso de Objetivos y ToDos a largo plazo: frecuencia semanal, quincenal, mensual o trimestral,
+    y fecha y hora del próximo envío; los siguientes se calculan desde ahí y siempre se ve cuándo llega el próximo.
+  - Urgentes: cada cuántos minutos insisten y durante cuántas horas.
+- **Finanzas**
+  - Alertas de presupuesto por Telegram al 80 % y al 100 % (porcentajes editables), por categoría
+    con presupuesto y del total; cada aviso una vez al mes.
+  - Recordatorio de apuntar gastos, activable: tras N días sin apuntar (por defecto 3), a una hora (21:00).
+  - Categorías: elegir qué categoría va en cada casilla del anillo, renombrarlas y ocultarlas
+    (casilla vacía; sus movimientos antiguos se siguen viendo).
+  - Exportar todos los movimientos en CSV con el **mismo formato que exporta Monefy** (pedir un
+    ejemplo al usuario, con datos inventados, antes de implementarlo).
+- **ToDos**
+  - Gestionar etiquetas: renombrar, color, fusionar y borrar.
+  - Plazo por defecto de un ToDo nuevo (ahora Hoy).
+  - Aviso de Telegram al crear un ToDo para hoy, activable.
+  - Los hechos se ven **todos**, sin límite de días: sección "Hechos" plegada, agrupada por meses y
+    cargando más al bajar.
+  - **Buscador de ToDos, Objetivos y Avisos**, como el de Tareas.
+- **Web**: modo claro, oscuro o automático; qué secciones y tarjetas salen en el menú y en Inicio, y en qué orden.
+- **Sistema**: vigilancia de la Pi con aviso por Telegram si un servicio no responde 2 minutos (y
+  cuando vuelve), la temperatura pasa de un umbral (75 °C), el disco pasa del 90 % o la memoria se
+  queda corta, o el gasto de OpenAI del mes pasa de una cifra. Umbrales editables.
+- **Pendiente de hablar** al terminar Ajustes: copias de las bases de datos y seguridad.
+
 ## 7. Restricciones por Pi 4 con 1-2 GB
 
 - Cada proceso FastAPI/uvicorn consume unos 40-70 MB; con pandas, `finances-svc` puede pasar de 150 MB.

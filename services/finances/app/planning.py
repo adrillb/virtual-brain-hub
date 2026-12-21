@@ -261,3 +261,28 @@ def history(month_from: str = "", month_to: str = "", categories_filter: list[st
         "series": [{"key": k, "name": categories.NAMES.get(k, k), "type": categories.KINDS.get(k, k),
                     "cents": v, "total": sum(v), "before": before[k]} for k, v in series.items()],
     }
+
+
+_MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+           "noviembre", "diciembre"]
+
+
+def _eur(cents: int) -> str:
+    return f"{round(cents / 100):,} €".replace(",", ".")
+
+
+def digest() -> dict:
+    """Bloque de Finanzas para el resumen diario: gastado en el mes frente al presupuesto y lo que se pasa."""
+    d = dashboard("", 3)
+    spent, budget = d["current"]["expense"], d["budget_total"]
+    month = _MONTHS[int(d["month"][5:]) - 1]
+    lines = [f"💶 Finanzas · {month} (día {d['day']} de {d['days_in_month']})"]
+    if budget:
+        lines.append(f"  Gastado {_eur(spent)} de {_eur(budget)} ({round(100 * spent / budget)} %)")
+    else:
+        lines.append(f"  Gastado {_eur(spent)} (sin presupuesto)")
+    over = [c for c in d["by_category"] if c["budget"] and c["spent"] > c["budget"]]
+    if over:
+        lines.append("  ⚠️ Se pasan: " + ", ".join(
+            f"{c['name']} ({_eur(c['spent'])} de {_eur(c['budget'])})" for c in over))
+    return {"text": "\n".join(lines), "spent": spent, "budget": budget, "over": [c["category"] for c in over]}

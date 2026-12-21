@@ -6,13 +6,14 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import {
-  IconBell, IconCalendarEvent, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash,
+  IconBell, IconCalendarEvent, IconSearch, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash,
   IconTrophy,
 } from "@tabler/icons-react";
-import { type FormEvent, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { LoadState } from "../components";
 import { useApi } from "../useApi";
+import TodoSearch from "./TodoSearch";
 import { type Reminder, ReminderModal, RemindersView, UrgentCheckbox, useReminders, whenText } from "./Reminders";
 
 type Horizon = "today" | "tomorrow" | "next_3_days" | "week" | "month" | "date" | "long_term";
@@ -41,8 +42,18 @@ interface TodosData {
   today: string;
   horizons: Record<Horizon, string>;
   todos: Todo[];
-  tags: { name: string; open: number }[];
+  tags: TagInfo[];
 }
+
+export interface TagInfo {
+  name: string;
+  color: string | null;
+  open: number;
+  total: number;
+}
+
+// Color de cada etiqueta (Ajustes > ToDos); sin color, gris.
+const tagColor = (colors: Record<string, string | null>, name: string) => colors[name.toLowerCase()] ?? "gray";
 
 interface Milestone {
   id?: number;
@@ -123,6 +134,7 @@ const TAB_LABELS: Record<Tab, string> = { todos: "ToDos", goals: "Objetivos", re
 
 export default function TodosPage() {
   const [tab, setTab] = useState<Tab>("todos");
+  const [searching, { toggle: toggleSearch, close: closeSearch }] = useDisclosure(false);
   const [enterFrom, setEnterFrom] = useState<"left" | "right" | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
 
@@ -153,9 +165,23 @@ export default function TodosPage() {
     <Stack onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ minHeight: "70vh" }}>
       <Group justify="space-between">
         <Title order={3}>{TAB_LABELS[tab]}</Title>
-        <SegmentedControl value={tab} onChange={(v) => go(v as Tab)}
-          data={TABS.map((t) => ({ value: t, label: TAB_LABELS[t] }))} />
+        <Group gap="xs">
+          <SegmentedControl value={tab} onChange={(v) => go(v as Tab)}
+            data={TABS.map((t) => ({ value: t, label: TAB_LABELS[t] }))} />
+          <ActionIcon variant={searching ? "filled" : "light"} color="accent" size="lg" onClick={toggleSearch}
+            aria-label="Buscar en ToDos, Objetivos y Avisos">
+            <IconSearch size={18} />
+          </ActionIcon>
+        </Group>
       </Group>
+      {searching && (
+        <div data-no-swipe>
+          <TodoSearch onOpen={(t) => {
+            go(t);
+            closeSearch();
+          }} />
+        </div>
+      )}
       <Stack key={tab} className={enterFrom ? `vbh-in-from-${enterFrom}` : undefined}>
         {tab === "todos" ? <TodosView /> : tab === "goals" ? <GoalsView /> : <RemindersView />}
       </Stack>
@@ -168,7 +194,9 @@ export default function TodosPage() {
 // ---------------------------------------------------------------------------------------
 
 function TodosView() {
-  const { data, error, loading, reload } = useApi<TodosData>("/api/todos/todos?done_days=7");
+  const { data, error, loading, reload } = useApi<TodosData>("/api/todos/todos?done_days=0");
+  const settings = useApi<{ settings: { default_horizon: Horizon } }>("/api/todos/settings");
+  const [doneVersion, setDoneVersion] = useState(0);
   const [tag, setTag] = useState<string | null>(null);
   const [editing, setEditing] = useState<Todo | null>(null);
   const [reminding, setReminding] = useState<Todo | null>(null);
@@ -179,7 +207,6 @@ function TodosView() {
     for (const r of reminders.data?.reminders ?? []) if (r.active && r.todo_id && !map.has(r.todo_id)) map.set(r.todo_id, r);
     return map;
   }, [reminders.data]);
-  const [showDone, { toggle: toggleDone }] = useDisclosure(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -190,6 +217,7 @@ function TodosView() {
       setActionError(e instanceof Error ? e.message : String(e));
     }
     reload();
+    setDoneVersion((v) => v + 1);
     reminders.reload(); // por si se ha creado o movido un aviso
   };
 
@@ -198,7 +226,8 @@ function TodosView() {
     [data, tag],
   );
   const open = todos.filter((t) => !t.done_at);
-  const done = todos.filter((t) => t.done_at).sort((a, b) => (a.done_at! < b.done_at! ? 1 : -1));
+  const colors = useMemo(
+    () => Object.fromEntries((data?.tags ?? []).map((t) => [t.name.toLowerCase(), t.color])), [data]);
   const sections = [
     { key: "overdue", label: "Atrasados", color: "red", items: open.filter((t) => t.group === "overdue") },
     ...SECTIONS.map((h) => ({ key: h.value, label: h.label, color: undefined,
@@ -208,7 +237,8 @@ function TodosView() {
 
   return (
     <>
-      <QuickAdd tags={tagNames} onAdd={(body) => run(() => api.post("/api/todos/todos", body))} />
+      <QuickAdd tags={tagNames} defaultHorizon={settings.data?.settings.default_horizon ?? "today"}
+        onAdd={(body) => run(() => api.post("/api/todos/todos", body))} />
       {actionError && <Text c="red" size="sm">{actionError}</Text>}
       <LoadState loading={loading} error={error} hasData={!!data} />
 
@@ -217,7 +247,7 @@ function TodosView() {
           <Group gap={6}>
             <Chip value="" size="xs" variant="light">Todas</Chip>
             {data!.tags.map((t) => (
-              <Chip key={t.name} value={t.name} size="xs" variant="light">
+              <Chip key={t.name} value={t.name} size="xs" variant="light" color={t.color ?? undefined}>
                 #{t.name}{t.open ? ` · ${t.open}` : ""}
               </Chip>
             ))}
@@ -237,7 +267,7 @@ function TodosView() {
           </Group>
           <Stack gap={2}>
             {s.items.map((t) => (
-              <TodoRow key={t.id} todo={t} onTag={setTag}
+              <TodoRow key={t.id} todo={t} onTag={setTag} colors={colors}
                 onDone={(v) => run(() => api.post("/api/todos/todos/done", { id: t.id, done: v }))}
                 onMove={(h) => run(() => api.post("/api/todos/todos", { id: t.id, horizon: h }))}
                 onItems={(items) => run(() => api.post("/api/todos/todos", { id: t.id, items }))}
@@ -250,23 +280,9 @@ function TodosView() {
         </Card>
       ))}
 
-      {done.length > 0 && (
-        <div>
-          <Button variant="subtle" color="gray" size="compact-sm" onClick={toggleDone}
-            leftSection={showDone ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}>
-            Hechos en los últimos 7 días ({done.length})
-          </Button>
-          <Collapse expanded={showDone}>
-            <Stack gap={2} mt={4}>
-              {done.map((t) => (
-                <TodoRow key={t.id} todo={t} onTag={setTag}
-                  onDone={(v) => run(() => api.post("/api/todos/todos/done", { id: t.id, done: v }))}
-                  onDelete={() => run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
-              ))}
-            </Stack>
-          </Collapse>
-        </div>
-      )}
+      <DoneList tag={tag} colors={colors} version={doneVersion} onTag={setTag}
+        onDone={(id, v) => run(() => api.post("/api/todos/todos/done", { id, done: v }))}
+        onDelete={(id) => run(() => api.post("/api/todos/todos/delete", { id }))} />
 
       <ReminderModal opened={!!reminding} title="Programar aviso" onClose={() => setReminding(null)}
         onSaved={reminders.reload} fixedTodo={reminding ? { id: reminding.id, title: reminding.title } : undefined} />
@@ -277,11 +293,94 @@ function TodosView() {
   );
 }
 
-function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Promise<void> }) {
+// Hechos: todos, sin límite de días. Plegados; al abrirlos se cargan de 50 en 50 y se agrupan por mes.
+const MONTH_FMT = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" });
+
+function DoneList({ tag, colors, version, onTag, onDone, onDelete }: {
+  tag: string | null;
+  colors: Record<string, string | null>;
+  version: number;
+  onTag: (tag: string) => void;
+  onDone: (id: number, done: boolean) => void;
+  onDelete: (id: number) => void;
+}) {
+  const [opened, { toggle }] = useDisclosure(false);
+  const [pages, setPages] = useState<Todo[][]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async (before: string, replace: boolean) => {
+    setBusy(true);
+    try {
+      const r = await api.get<{ todos: Todo[]; next_before: string | null }>(
+        `/api/todos/todos/done?limit=50&before=${encodeURIComponent(before)}`);
+      setPages((p) => (replace ? [r.todos] : [...p, r.todos]));
+      setNext(r.next_before);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  // Al abrir y tras cada cambio (marcar, desmarcar, borrar) se vuelve a cargar la primera página.
+  useEffect(() => {
+    if (opened) load("", true);
+  }, [opened, version]);
+
+  const all = pages.flat().filter((t) => !tag || t.tags.some((g) => g.toLowerCase() === tag.toLowerCase()));
+  const months: [string, Todo[]][] = [];
+  for (const t of all) {
+    const d = new Date(t.done_at!);
+    const label = MONTH_FMT.format(d);
+    const last = months[months.length - 1];
+    if (last && last[0] === label) last[1].push(t);
+    else months.push([label, [t]]);
+  }
+
+  return (
+    <div>
+      <Button variant="subtle" color="gray" size="compact-sm" onClick={toggle}
+        leftSection={opened ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}>
+        Hechos
+      </Button>
+      <Collapse expanded={opened}>
+        <Stack gap="sm" mt={4}>
+          {error && <Text c="red" size="sm">{error}</Text>}
+          {opened && !busy && all.length === 0 && !error && (
+            <Text size="sm" c="dimmed">{tag ? `Ningún hecho con #${tag}.` : "Aún no hay ToDos hechos."}</Text>
+          )}
+          {months.map(([label, items]) => (
+            <div key={label}>
+              <Text size="xs" fw={700} c="dimmed" tt="capitalize" mb={2}>{label} · {items.length}</Text>
+              <Stack gap={2}>
+                {items.map((t) => (
+                  <TodoRow key={t.id} todo={t} onTag={onTag} colors={colors}
+                    onDone={(v) => onDone(t.id, v)} onDelete={() => onDelete(t.id)} />
+                ))}
+              </Stack>
+            </div>
+          ))}
+          {next && (
+            <Button variant="light" color="gray" size="xs" loading={busy} onClick={() => load(next, false)}>
+              Cargar más
+            </Button>
+          )}
+        </Stack>
+      </Collapse>
+    </div>
+  );
+}
+
+function QuickAdd({ tags, defaultHorizon, onAdd }: {
+  tags: string[];
+  defaultHorizon: Horizon;
+  onAdd: (body: object) => Promise<void>;
+}) {
   // Primero solo el botón; al pulsarlo se despliega el formulario, empezando por el título.
   const [opened, setOpened] = useState(false);
   const [title, setTitle] = useState("");
-  const [horizon, setHorizon] = useState<Horizon>("today");
+  const [horizon, setHorizon] = useState<Horizon>(defaultHorizon);
   const [chosen, setChosen] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [items, setItems] = useState<CheckItem[]>([]);
@@ -290,10 +389,15 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
   const [urgent, setUrgent] = useState(false);
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
+  // Los ajustes llegan después de montar: si aún no se ha tocado, el plazo pasa al de Ajustes.
+  useEffect(() => {
+    if (!title) setHorizon(defaultHorizon);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultHorizon]);
 
   const reset = () => {
     setTitle("");
-    setHorizon("today");
+    setHorizon(defaultHorizon);
     setChosen([]);
     setNote("");
     setItems([]);
@@ -358,8 +462,9 @@ function QuickAdd({ tags, onAdd }: { tags: string[]; onAdd: (body: object) => Pr
   );
 }
 
-function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, reminder, onRemind }: {
+function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, reminder, onRemind, colors = {} }: {
   todo: Todo;
+  colors?: Record<string, string | null>;
   reminder?: Reminder;
   onRemind?: () => void;
   onDone: (done: boolean) => void;
@@ -406,7 +511,7 @@ function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, re
               </Group>
             )}
             {t.tags.map((g) => (
-              <Badge key={g} size="xs" variant="light" color="gray" style={{ textTransform: "none", cursor: "pointer" }}
+              <Badge key={g} size="xs" variant="light" color={tagColor(colors, g)} style={{ textTransform: "none", cursor: "pointer" }}
                 onClick={(e) => {
                   e.stopPropagation();
                   onTag(g);

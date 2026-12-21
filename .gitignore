@@ -12,6 +12,7 @@ node_modules/
 dist/
 .vscode/
 # Configuración personal de los servicios
+services/*/settings.json
 services/*/users.json
 services/*/prompt_rules.txt
 # Metadatos de Windows al copiar ficheros

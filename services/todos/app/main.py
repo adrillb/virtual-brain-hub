@@ -13,6 +13,7 @@ from svc_common.auth import require_user_id
 from . import config
 from . import logic as lg
 from . import reminders as rm
+from . import settings as st
 from .tools import authorize, prompt_context, registry, visible
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -100,10 +101,64 @@ async def todo_delete(body: IdIn) -> dict:
     return {"deleted": body.id}
 
 
+@api.get("/todos/done")
+async def get_done(before: str = Query(default="", max_length=40), limit: int = Query(default=50, ge=1, le=200)) -> dict:
+    """ToDos hechos, del más reciente al más antiguo; before = next_before de la página anterior."""
+    return await run_in_threadpool(lg.done_page, before, limit)
+
+
+@api.get("/search-index")
+async def get_search_index() -> dict:
+    """ToDos (pendientes y hechos), Objetivos y Avisos, para el buscador de la web."""
+    index = await run_in_threadpool(lg.search_index)
+    index["reminders"] = await run_in_threadpool(rm.list_reminders)
+    return index
+
+
+class TagIn(BaseModel):
+    name: str = Field(max_length=60)
+    new_name: str | None = Field(default=None, max_length=60)
+    color: str | None = Field(default=None, max_length=7)       # null (enviado) = quitar el color
+
+
+class TagNameIn(BaseModel):
+    name: str = Field(max_length=60)
+
+
+@api.get("/tags")
+async def get_tags() -> dict:
+    return {"tags": await run_in_threadpool(lg.store.tags)}
+
+
+@api.post("/tags")
+async def save_tag(body: TagIn) -> dict:
+    """Renombrar (a un nombre que ya existe = fusionar) y/o cambiar el color."""
+    color = body.color if "color" in body.model_fields_set else ...
+    return {"tags": await run_in_threadpool(lambda: lg.update_tag(body.name, body.new_name, color))}
+
+
+@api.post("/tags/delete")
+async def delete_tag(body: TagNameIn) -> dict:
+    """Quita la etiqueta de todos sus ToDos."""
+    return {"tags": await run_in_threadpool(lg.delete_tag, body.name)}
+
+
+@api.get("/settings")
+async def get_settings() -> dict:
+    return await run_in_threadpool(st.public)
+
+
+@api.post("/settings")
+async def save_settings(body: dict) -> dict:
+    """Cambia solo las claves enviadas (repaso, urgentes, aviso de hoy, plazo por defecto)."""
+    await run_in_threadpool(st.update, body)
+    return await run_in_threadpool(st.public)
+
+
 @api.get("/digest")
-async def get_digest() -> dict:
-    """Bloque de ToDos para el resumen diario de Telegram (atrasados, hoy y mañana)."""
-    return await run_in_threadpool(lg.digest)
+async def get_digest(overdue: bool = Query(True), upcoming: bool = Query(True)) -> dict:
+    """Bloque de ToDos para el resumen diario de Telegram: atrasados y/o de hoy y mañana."""
+    return await run_in_threadpool(lg.digest, overdue, upcoming)
 
 
 @api.get("/goals")

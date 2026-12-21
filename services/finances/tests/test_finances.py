@@ -249,3 +249,20 @@ def test_history_filters():
     assert client.get("/api/history?categories=nada", headers=h()).status_code == 422
     assert client.get("/api/history?from=2026-13", headers=h()).status_code == 422
     assert client.get("/api/history", headers=h(OTHER)).status_code == 403
+
+
+def test_digest(monkeypatch):
+    from datetime import date
+
+    from app import finance as fin
+    monkeypatch.setattr(fin, "today", lambda: date(2026, 12, 22))
+    client.post("/api/plan", json={"kind": "budget", "key": "groceries", "cents": 10000, "valid_from": "2026-01"}, headers=h())
+    client.post("/api/plan", json={"kind": "budget", "key": "eating_out", "cents": 9000, "valid_from": "2026-01"}, headers=h())
+    client.post("/api/transactions", json={"transactions": [
+        txn(date="2026-12-03", cents=12000), txn(date="2026-12-04", category="eating_out", cents=3000)]}, headers=h())
+    d = client.get("/api/digest", headers=h()).json()
+    assert d["text"].splitlines() == [
+        "💶 Finanzas · diciembre (día 22 de 31)",
+        "  Gastado 150 € de 190 € (79 %)",
+        "  ⚠️ Se pasan: Supermercado (120 € de 100 €)",
+    ]
