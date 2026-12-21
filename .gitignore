@@ -20,3 +20,4 @@ services/*/prompt_rules.txt
 bot/users.json
 # Colores elegidos en Ajustes (los escribe la web en la Pi)
 web/gateway/appearance.json
+web/gateway/watchdog.json

@@ -96,7 +96,7 @@ export default function AppearanceSettings() {
 
       <Group>
         <Button variant="default" leftSection={<IconArrowBackUp size={16} />}
-          onClick={() => update(() => ({ web: { preset: "pantone", sections: {} }, money: { preset: "pantone", colors: {} }, categories: {} }))}>
+          onClick={() => update((a) => ({ ...a, web: { preset: "pantone", sections: {} }, money: { preset: "pantone", colors: {} }, categories: {} }))}>
           Restablecer todo
         </Button>
       </Group>

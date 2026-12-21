@@ -339,18 +339,23 @@ def test_log_reminder(monkeypatch):
 def test_export_monefy_roundtrip():
     from app import monefy
     client.post("/api/import/monefy", json={"csv": CSV}, headers=h())
-    fin.store.upsert([fin.validate(txn(date="2026-12-09", type="set_aside", category="to_savings", cents=10000, note="hucha"))])
+    fin.store.upsert([fin.validate(txn(date="2026-12-09", type="set_aside", category="to_savings", cents=10000, note="hucha")),
+                      fin.validate(txn(date="2026-12-10", category="vehicles", cents=135949, note="Taller, ruedas"))])
     r = client.get("/api/export/monefy", headers=h()).json()
-    lines = r["csv"].splitlines()
+    raw = r["csv"]
+    assert "\r\n" in raw and not raw.endswith("\n") and not raw.startswith("\ufeff")
+    lines = raw.split("\r\n")
     assert lines[0] == "date,account,category,amount,currency,converted amount,currency,description"
-    assert lines[1] == "05/12/2026,Cash,Groceries,-12.5,EUR,-12.5,EUR,Mercadona"
-    assert "07/12/2026,Cash,Salary,1500,EUR,1500,EUR," in lines and "09/12/2026,Cash,Savings,-100,EUR,-100,EUR,hucha" in lines
-    assert r["count"] == 6 and r["filename"].endswith(".csv")
-    # Lo exportado se vuelve a leer igual (salvo lo apartado, que Monefy no distingue).
-    back = monefy.parse(r["csv"])
-    assert [(t["date"], t["category"], t["cents"]) for t in back][:4] == [
-        ("2026-12-05", "groceries", 1250), ("2026-12-05", "groceries", 1250), ("2026-12-06", "horus", 3000),
-        ("2026-12-07", "salary", 150000)]
+    assert lines[1] == "05/12/2026,Cash,Groceries,-12.5,GBP,-12.5,GBP,Mercadona"
+    assert '07/12/2026,Cash,Salary,"1,500",GBP,"1,500",GBP,' in lines
+    assert "09/12/2026,Cash,Savings,-100,GBP,-100,GBP,hucha" in lines
+    assert lines[-1] == '10/12/2026,Cash,Vehículos,"-1,359.49",GBP,"-1,359.49",GBP,"Taller, ruedas"'
+    assert r["count"] == 7 and r["filename"].endswith(".csv")
+    # Lo exportado se vuelve a leer igual, también lo apartado.
+    back = monefy.parse(raw)
+    assert [(t["date"], t["type"], t["category"], t["cents"]) for t in back][-3:] == [
+        ("2026-12-08", "expense", "eating_out", 400), ("2026-12-09", "set_aside", "to_savings", 10000),
+        ("2026-12-10", "expense", "vehicles", 135949)]
 
 
 def test_alerts_baseline_skips_what_was_already_reached(monkeypatch):

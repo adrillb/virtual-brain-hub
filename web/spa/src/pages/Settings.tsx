@@ -3,14 +3,17 @@
 
 import { ActionIcon, Card, Group, Stack, Text, Title, UnstyledButton } from "@mantine/core";
 import {
-  IconArrowLeft, IconBrandTelegram, IconChevronRight, IconListCheck, IconPalette, IconWallet,
+  IconArrowLeft, IconBrandTelegram, IconChevronRight, IconLayoutDashboard, IconListCheck, IconPalette, IconServer,
+  IconWallet,
 } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import AppearanceSettings from "./settings/Appearance";
 import FinanceSettings from "./settings/Finances";
 import TelegramSettings from "./settings/Telegram";
+import SystemSettings from "./settings/System";
 import TodosSettings from "./settings/Todos";
+import WebSettings from "./settings/Web";
 
 const SECTIONS = [
   { value: "apariencia", label: "Apariencia", icon: IconPalette, view: AppearanceSettings,
@@ -21,6 +24,10 @@ const SECTIONS = [
     hint: "Alertas de presupuesto, recordatorio de apuntar, categorías y exportar" },
   { value: "todos", label: "ToDos", icon: IconListCheck, view: TodosSettings,
     hint: "Plazo por defecto, aviso al crear para hoy y etiquetas" },
+  { value: "web", label: "Web", icon: IconLayoutDashboard, view: WebSettings,
+    hint: "Modo claro u oscuro, y qué secciones se ven en el menú y en Inicio" },
+  { value: "sistema", label: "Sistema", icon: IconServer, view: SystemSettings,
+    hint: "Avisos por Telegram si la Pi tiene problemas" },
 ] as const;
 
 export default function SettingsPage() {

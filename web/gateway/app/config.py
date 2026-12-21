@@ -26,6 +26,11 @@ SPA_DIR = Path(os.environ.get("WEB_SPA_DIR", GATEWAY_DIR.parent / "spa" / "dist"
 # Apariencia de la web y la app de gastos (colores elegidos en Ajustes). La escribe la propia web.
 APPEARANCE_FILE = Path(os.environ.get("WEB_APPEARANCE_FILE", GATEWAY_DIR / "appearance.json"))
 
+# Vigilancia de la Pi (Ajustes > Sistema): ajustes y estado mínimo. Vacío WEB_WATCHDOG=0 la apaga.
+WATCHDOG_FILE = Path(os.environ.get("WEB_WATCHDOG_FILE", GATEWAY_DIR / "watchdog.json"))
+WATCHDOG = os.environ.get("WEB_WATCHDOG", "1") != "0"
+TIMEZONE = os.environ.get("TIMEZONE", "Europe/Madrid")
+
 # Intentos de login fallidos permitidos por IP antes de bloquearla un rato.
 LOGIN_MAX_FAILURES = int(os.environ.get("WEB_LOGIN_MAX_FAILURES", "5"))
 LOGIN_LOCK_S = int(os.environ.get("WEB_LOGIN_LOCK_S", "900"))

@@ -21,6 +21,8 @@ os.environ.update({
     "WEB_SPA_DIR": str(_spa),
     "WEB_APPEARANCE_FILE": str(_spa / "appearance.json"),
     "WEB_LOGIN_MAX_FAILURES": "3",
+    "WEB_WATCHDOG_FILE": str(_spa / "watchdog.json"),
+    "WEB_WATCHDOG": "0",
 })
 
 import importlib  # noqa: E402
@@ -152,3 +154,73 @@ def test_appearance_roundtrip_and_validation(client):
                 {"web": {"preset": "neon"}}, {"categories": {"../x": "#000000"}}, []):
         assert client.post("/api/appearance", headers=headers, json=bad).status_code == 422
     assert client.post("/api/appearance", json=body).status_code == 403
+
+
+def test_appearance_layout(client):
+    headers = {"X-Requested-With": "vbh"}
+    login(client)
+    layout = client.get("/api/appearance").json()["layout"]
+    assert layout["mode"] == "auto" and layout["hidden_menu"] == ["gastos"] and layout["order"][0] == "todos"
+    saved = client.post("/api/appearance", headers=headers, json={"layout": {
+        "mode": "dark", "order": ["finanzas", "todos"], "hidden_home": ["bot"], "day": False}}).json()["layout"]
+    assert saved["mode"] == "dark" and saved["order"][:3] == ["finanzas", "todos", "gastos"] and len(saved["order"]) == 6
+    assert saved["hidden_home"] == ["bot"] and saved["day"] is False
+    for bad in ({"layout": {"mode": "sepia"}}, {"layout": {"order": ["otra"]}}, {"layout": {"hidden_menu": "bot"}}):
+        assert client.post("/api/appearance", headers=headers, json=bad).status_code == 422
+
+
+def test_watchdog_settings_api(client):
+    headers = {"X-Requested-With": "vbh"}
+    assert client.get("/api/watchdog").status_code == 401
+    login(client)
+    r = client.get("/api/watchdog").json()
+    assert r["settings"]["temperature"]["max_c"] == 75 and r["active"] == []
+    r = client.post("/api/watchdog", headers=headers, json={"temperature": {"max_c": 70}, "bot_cost": {"enabled": False}}).json()
+    assert r["settings"]["temperature"]["max_c"] == 70 and r["settings"]["bot_cost"]["enabled"] is False
+    for bad in ({"temperature": {"max_c": 200}}, {"disk": {"otra": 1}}, {"nada": {}}, {"memory": {"min_available_pct": "x"}}):
+        assert client.post("/api/watchdog", headers=headers, json=bad).status_code == 422
+    assert client.post("/api/watchdog/test", headers=headers).json() == {"sent": True}
+    assert CALLS[-1].url.path == "/notify" and b'"user_id":"42"' in CALLS[-1].content.replace(b" ", b"")
+
+
+def test_watchdog_alerts_once_and_on_recovery(monkeypatch):
+    import asyncio
+
+    from app import watchdog
+    up = {"tasks": True, "bot": True}
+    sent = []
+
+    def upstream(request):
+        if request.url.path == "/health":
+            return httpx.Response(200 if up.get(request.url.host.split(".")[0], True) else 503, json={})
+        return httpx.Response(200, json={"days": [{"date": "2000-01-01", "cost_eur": 99}]})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as http:
+            async def send(text):
+                sent.append(text)
+            w = watchdog.Watchdog(http, send=send)
+            w.last_cost_check = 1e18                       # sin coste en esta prueba
+            ok = {"temperature_c": 60, "memory_mb": {"total": 1000, "available": 500}, "disk_gb": {"total": 100, "used": 50, "free": 50}}
+            up["tasks"] = False
+            await w.check(now=0, pi=ok)                    # recién caído: aún no avisa
+            await w.check(now=60, pi=ok)
+            assert sent == []
+            await w.check(now=130, pi=ok)
+            await w.check(now=160, pi=ok)                  # solo un aviso
+            assert sent == ["🔴 tasks no responde desde hace 2 min."]
+            up["tasks"] = True
+            await w.check(now=400, pi=ok)
+            assert sent[-1] == "🟢 tasks vuelve a responder (estuvo caído unos 7 min)."
+            hot = {**ok, "temperature_c": 80, "disk_gb": {"total": 100, "used": 95, "free": 5},
+                   "memory_mb": {"total": 1000, "available": 50}}
+            await w.check(now=500, pi=hot)
+            await w.check(now=530, pi=hot)
+            assert len(sent) == 5 and "80 °C" in sent[2] and "95 %" in sent[3] and "50 MB" in sent[4]
+            await w.check(now=560, pi={**hot, "temperature_c": 73})     # dentro del margen: sin aviso
+            assert len(sent) == 5
+            await w.check(now=590, pi=ok)
+            assert len(sent) == 8 and sent[-3] == "🌡️ La Pi ha vuelto a 60 °C."
+            assert w.status()["active"] == []
+
+    asyncio.run(scenario())

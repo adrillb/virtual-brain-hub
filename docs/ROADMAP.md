@@ -200,7 +200,7 @@ de la compra; nada más (ni finanzas ni ToDos).
 - Escucha en el puerto 80 de la Pi (libre desde que se quitó Pi-hole) y se publica con **Tailscale**
   (`tailscale serve`, HTTPS) para entrar desde el móvil fuera de casa, sin abrir puertos del router.
 
-### Ajustes (diseño acordado el 2026-12-22; Apariencia, Telegram, Finanzas y ToDos hechos)
+### Ajustes (diseño acordado el 2026-12-22; hecho)
 
 Una página **Ajustes** en la web que al abrirla muestra la lista de apartados (Apariencia, Telegram,
 Finanzas, ToDos, Web y Sistema); al tocar uno se entra en su pantalla (`/ajustes/<apartado>`) y dentro se
@@ -219,8 +219,8 @@ La apariencia sigue en el gateway (`/api/appearance`), porque es solo de la web.
   - Repaso de Objetivos y ToDos a largo plazo: frecuencia semanal, quincenal, mensual o trimestral,
     y fecha y hora del próximo envío; los siguientes se calculan desde ahí y siempre se ve cuándo llega el próximo.
   - Urgentes: cada cuántos minutos insisten y durante cuántas horas.
-- **Finanzas** (hecho; el CSV sigue el formato que conocemos por el importador, pendiente de
-  comprobarlo con un ejemplo de Monefy con datos inventados). Las alertas, la primera vez, dan por
+- **Finanzas** (hecho; el CSV exportado es idéntico al de Monefy, comprobado con un export real:
+  CRLF, cuenta Cash, moneda GBP y coma de miles). Las alertas, la primera vez, dan por
   avisado lo ya alcanzado ese mes.
   - Alertas de presupuesto por Telegram al 80 % y al 100 % (porcentajes editables), por categoría
     con presupuesto y del total; cada aviso una vez al mes.
@@ -236,8 +236,8 @@ La apariencia sigue en el gateway (`/api/appearance`), porque es solo de la web.
   - Los hechos se ven **todos**, sin límite de días: sección "Hechos" plegada, agrupada por meses y
     cargando más al bajar.
   - **Buscador de ToDos, Objetivos y Avisos**, como el de Tareas.
-- **Web**: modo claro, oscuro o automático; qué secciones y tarjetas salen en el menú y en Inicio, y en qué orden.
-- **Sistema**: vigilancia de la Pi con aviso por Telegram si un servicio no responde 2 minutos (y
+- **Web** (hecho): modo claro, oscuro o automático; qué secciones y tarjetas salen en el menú y en Inicio, y en qué orden.
+- **Sistema** (hecho): vigilancia de la Pi con aviso por Telegram si un servicio no responde 2 minutos (y
   cuando vuelve), la temperatura pasa de un umbral (75 °C), el disco pasa del 90 % o la memoria se
   queda corta, o el gasto de OpenAI del mes pasa de una cifra. Umbrales editables.
 - **Pendiente de hablar** al terminar Ajustes: copias de las bases de datos y seguridad.

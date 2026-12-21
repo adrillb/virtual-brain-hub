@@ -1,6 +1,6 @@
 import { ActionIcon, AppShell, Center, Drawer, Group, Loader, NavLink, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconBrain, IconHome, IconSettings, IconLayoutSidebar, IconLayoutSidebarLeftCollapse, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
+import { IconBrain, IconChartDonut, IconHome, IconSettings, IconLayoutSidebar, IconLayoutSidebarLeftCollapse, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
 import MoneyRingIcon from "./MoneyRingIcon";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
@@ -26,6 +26,7 @@ const AUTH_FLAG = "vbh-authed";
 const PAGES: { path: string; label: string; icon: typeof IconHome; section: SectionKey | null; menu: boolean }[] = [
   { path: "/inicio", label: "Inicio", icon: IconHome, section: "inicio", menu: true },
   { path: "/todos", label: "ToDos", icon: IconListCheck, section: "todos", menu: true },
+  { path: "/dinero", label: "Gastos", icon: IconChartDonut, section: "gastos", menu: true },
   { path: "/finanzas", label: "Finanzas", icon: IconWallet, section: "finanzas", menu: true },
   { path: "/tareas", label: "Tareas", icon: IconChecklist, section: "tareas", menu: true },
   { path: "/bot", label: "Bot", icon: IconMessageChatbot, section: "bot", menu: true },
@@ -38,7 +39,7 @@ export default function App() {
   const navigate = useNavigate();
   const [menuOpen, { open: openMenu, close: closeMenu }] = useDisclosure(false);
   const location = useLocation();
-  const { refresh: refreshAppearance } = useAppearance();
+  const { refresh: refreshAppearance, appearance } = useAppearance();
 
   useEffect(() => {
     const remember = (value: boolean) => {
@@ -87,6 +88,10 @@ export default function App() {
   }
 
   const current = PAGES.find((p) => location.pathname.startsWith(p.path)) ?? PAGES[0];
+  // Menú: Inicio y luego las secciones en el orden de Ajustes > Web, sin las ocultas.
+  const { layout } = appearance;
+  const menuPages = [PAGES[0], ...layout.order.filter((k) => !layout.hidden_menu.includes(k))
+    .map((k) => PAGES.find((p) => p.section === k)).filter((p): p is (typeof PAGES)[number] => !!p)];
 
   return (
     <AppShell header={{ height: 56 }} padding="md">
@@ -111,10 +116,11 @@ export default function App() {
             </ActionIcon>
           </Group>
           <Stack gap={6} p="sm" style={{ flex: 1 }}>
-            {PAGES.filter((p) => p.menu).map(({ path, label, icon: Icon, section }) => (
+            {menuPages.map(({ path, label, icon: Icon, section }) => (
               <NavLink key={path} label={label} active={path === current.path} variant="light"
                 color={section ? sectionColor(section) : "gray"}
-                leftSection={<Icon size={26} stroke={1.7} color={section ? sectionVar(section) : undefined} />}
+                leftSection={section === "gastos" ? <MoneyRingIcon size={26} />
+                  : <Icon size={26} stroke={1.7} color={section ? sectionVar(section) : undefined} />}
                 onClick={() => {
                   navigate(path);
                   closeMenu();
@@ -123,9 +129,11 @@ export default function App() {
             ))}
           </Stack>
           <Stack gap={6} p="sm" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
-            <NavLink label="App de gastos" leftSection={<MoneyRingIcon size={22} />}
-              onClick={() => navigate("/dinero")}
-              styles={{ root: { borderRadius: 12, padding: "12px 18px" }, label: { fontSize: 16 } }} />
+            {layout.hidden_menu.includes("gastos") && (
+              <NavLink label="App de gastos" leftSection={<MoneyRingIcon size={22} />}
+                onClick={() => navigate("/dinero")}
+                styles={{ root: { borderRadius: 12, padding: "12px 18px" }, label: { fontSize: 16 } }} />
+            )}
             <NavLink label="Ajustes" leftSection={<IconSettings size={22} stroke={1.6} />}
               active={location.pathname.startsWith("/ajustes")} variant="light" color="gray"
               onClick={() => {

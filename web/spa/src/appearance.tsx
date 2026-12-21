@@ -14,10 +14,24 @@ export type SectionKey = (typeof SECTION_KEYS)[number];
 export const MONEY_KEYS = ["primary", "income", "expense", "set_aside", "bg", "ink"] as const;
 export type MoneyKey = (typeof MONEY_KEYS)[number];
 
+// Ajustes > Web: modo y qué secciones se ven (menú e Inicio) y en qué orden. Inicio va siempre primero.
+export const LAYOUT_KEYS = ["todos", "finanzas", "gastos", "tareas", "bot", "sistema"] as const;
+export type LayoutKey = (typeof LAYOUT_KEYS)[number];
+export type Mode = "auto" | "light" | "dark";
+export interface Layout {
+  mode: Mode;
+  order: LayoutKey[];
+  hidden_menu: LayoutKey[];
+  hidden_home: LayoutKey[];
+  day: boolean;
+}
+export const DEFAULT_LAYOUT: Layout = { mode: "auto", order: [...LAYOUT_KEYS], hidden_menu: ["gastos"], hidden_home: [], day: true };
+
 export interface Appearance {
   web: { preset: Preset; sections: Partial<Record<SectionKey, string>> };
   money: { preset: Preset; colors: Partial<Record<MoneyKey, string>> };
   categories: Record<string, string>;
+  layout: Layout;
 }
 
 export const PRESET_LABELS: Record<Preset, string> = { pantone: "Índigo y cian", classic: "Clásico" };
@@ -71,6 +85,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   web: { preset: "pantone", sections: {} },
   money: { preset: "pantone", colors: {} },
   categories: {},
+  layout: DEFAULT_LAYOUT,
 };
 
 // Clásico deja la app exactamente como era (también las categorías); Índigo y cian conserva tus categorías.
@@ -171,6 +186,20 @@ function normalize(raw: unknown): Appearance {
     web: { preset: preset(r.web?.preset), sections: { ...(r.web?.sections ?? {}) } },
     money: { preset: preset(r.money?.preset), colors: { ...(r.money?.colors ?? {}) } },
     categories: { ...(r.categories ?? {}) },
+    layout: normalizeLayout(r.layout),
+  };
+}
+
+function normalizeLayout(raw: Partial<Layout> | undefined): Layout {
+  const keys = (v: unknown, fallback: LayoutKey[]) =>
+    Array.isArray(v) ? v.filter((k): k is LayoutKey => (LAYOUT_KEYS as readonly string[]).includes(k)) : fallback;
+  const order = keys(raw?.order, [...LAYOUT_KEYS]);
+  return {
+    mode: raw?.mode === "light" || raw?.mode === "dark" ? raw.mode : "auto",
+    order: [...new Set([...order, ...LAYOUT_KEYS])],
+    hidden_menu: keys(raw?.hidden_menu, DEFAULT_LAYOUT.hidden_menu),
+    hidden_home: keys(raw?.hidden_home, []),
+    day: raw?.day !== false,
   };
 }
 

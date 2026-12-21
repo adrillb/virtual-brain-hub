@@ -13,7 +13,8 @@ function Themed({ appearance }: { appearance: Appearance }) {
   const theme = useMemo(() => buildTheme(appearance), [appearance]);
   const resolver = useMemo(() => buildCssResolver(appearance), [appearance]);
   return (
-    <MantineProvider theme={theme} cssVariablesResolver={resolver} defaultColorScheme="auto">
+    <MantineProvider theme={theme} cssVariablesResolver={resolver} defaultColorScheme="auto"
+      forceColorScheme={appearance.layout.mode === "auto" ? undefined : appearance.layout.mode}>
       <App />
     </MantineProvider>
   );

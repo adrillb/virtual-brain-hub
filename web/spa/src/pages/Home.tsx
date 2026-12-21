@@ -4,9 +4,9 @@ import { Badge, Card, Checkbox, Group, Progress, SimpleGrid, Stack, Text, Title,
 import {
   IconAlertTriangle, IconBell, IconChecklist, IconListCheck, IconMessageChatbot, IconServer, IconWallet,
 } from "@tabler/icons-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { type SectionKey, sectionColor, sectionVar } from "../appearance";
+import { type LayoutKey, type SectionKey, sectionColor, sectionVar, useAppearance } from "../appearance";
 import { api, type BotActivity, type SystemStatus, type TasksDashboard } from "../api";
 import { formatMoney0, formatNumber } from "../format";
 import MoneyRingIcon from "../MoneyRingIcon";
@@ -58,6 +58,91 @@ export default function HomePage() {
   const t = tasks.data?.totals;
   const today_ = longDay.format(new Date());
 
+  const tiles: Record<LayoutKey, ReactNode> = {
+    todos: (
+      <Tile to="/todos" label="ToDos" section="todos" icon={<IconListCheck size={34} stroke={1.6} />}
+        alert={overdue > 0} loading={todos.loading && !todos.data}>
+        {todos.data && (
+          <>
+            <Text size="sm">{dueToday ? `${dueToday} para hoy` : "Nada para hoy"}</Text>
+            {overdue > 0 && <Text size="sm" c="red.7" fw={600}>{overdue} atrasado{overdue > 1 ? "s" : ""}</Text>}
+            {nextReminder && (
+              <Text size="xs" c="dimmed" lineClamp={1}>🔔 {shortWhen(nextReminder.next_at!)} · {nextReminder.text || nextReminder.todo?.title}</Text>
+            )}
+          </>
+        )}
+      </Tile>
+    ),
+    finanzas: (
+      <Tile to="/finanzas" label="Finanzas" section="finanzas" icon={<IconWallet size={34} stroke={1.6} />}
+        alert={!!f && f.budget_total > 0 && f.current.expense > f.budget_total} loading={finances.loading && !f}>
+        {f && (
+          <>
+            <Text size="sm">Gastado {eur(f.current.expense)}</Text>
+            {f.budget_total > 0 ? (
+              <>
+                <Text size="xs" c="dimmed">de {eur(f.budget_total)} este mes</Text>
+                <Progress mt={4} size="sm" color={f.current.expense > f.budget_total ? "red" : sectionColor("finanzas")}
+                  value={Math.min(100, (f.current.expense / f.budget_total) * 100)} />
+              </>
+            ) : (
+              <Text size="xs" c="dimmed">este mes</Text>
+            )}
+          </>
+        )}
+      </Tile>
+    ),
+    gastos: (
+      <Tile to="/dinero" label="Gastos" section="gastos" icon={<MoneyRingIcon size={34} />}>
+        <Text size="sm">Apuntar un gasto</Text>
+        {f && <Text size="xs" c="dimmed">Ingresos {eur(f.current.income)}</Text>}
+      </Tile>
+    ),
+    tareas: (
+      <Tile to="/tareas" label="Tareas" section="tareas" icon={<IconChecklist size={34} stroke={1.6} />}
+        alert={!!t && t.overdue > 0} loading={tasks.loading && !t}>
+        {t && (
+          <>
+            <Text size="sm">{t.today ? `${t.today} para hoy` : "Nada para hoy"}</Text>
+            {t.overdue > 0 && <Text size="sm" c="red.7" fw={600}>{t.overdue} atrasada{t.overdue > 1 ? "s" : ""}</Text>}
+            <Text size="xs" c="dimmed">{t.upcoming} en los próximos días</Text>
+          </>
+        )}
+      </Tile>
+    ),
+    bot: (
+      <Tile to="/bot" label="Bot" section="bot" icon={<IconMessageChatbot size={34} stroke={1.6} />}
+        alert={!!bot.data && bot.data.totals.errors > 0} loading={bot.loading && !bot.data}>
+        {bot.data && (
+          <>
+            <Text size="sm">{formatNumber(bot.data.totals.messages)} mensajes</Text>
+            <Text size="xs" c="dimmed">
+              en 7 días · {bot.data.totals.cost_eur.toLocaleString("es-ES", { style: "currency", currency: "EUR" })}
+            </Text>
+            {bot.data.totals.errors > 0 && <Text size="xs" c="red.7">{bot.data.totals.errors} errores</Text>}
+          </>
+        )}
+      </Tile>
+    ),
+    sistema: (
+      <Tile to="/sistema" label="Sistema" section="sistema" icon={<IconServer size={34} stroke={1.6} />}
+        alert={down.length > 0} loading={system.loading && !system.data}>
+        {system.data && (
+          <>
+            <Text size="sm" c={down.length ? "red.7" : undefined} fw={down.length ? 600 : undefined}>
+              {down.length ? `${down.length} servicio${down.length > 1 ? "s" : ""} caído${down.length > 1 ? "s" : ""}` : "Todo en marcha"}
+            </Text>
+            {system.data.pi.temperature_c != null && (
+              <Text size="xs" c="dimmed">Pi a {Math.round(system.data.pi.temperature_c)} °C</Text>
+            )}
+          </>
+        )}
+      </Tile>
+    ),
+  };
+  const { layout } = useAppearance().appearance;
+  const shown = layout.order.filter((k) => !layout.hidden_home.includes(k));
+
   return (
     <Stack gap="lg">
       <div>
@@ -65,88 +150,18 @@ export default function HomePage() {
         <Text c="dimmed">{today_.charAt(0).toUpperCase() + today_.slice(1)}</Text>
       </div>
 
-      <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="sm">
-        <Tile to="/todos" label="ToDos" section="todos" icon={<IconListCheck size={34} stroke={1.6} />}
-          alert={overdue > 0} loading={todos.loading && !todos.data}>
-          {todos.data && (
-            <>
-              <Text size="sm">{dueToday ? `${dueToday} para hoy` : "Nada para hoy"}</Text>
-              {overdue > 0 && <Text size="sm" c="red.7" fw={600}>{overdue} atrasado{overdue > 1 ? "s" : ""}</Text>}
-              {nextReminder && (
-                <Text size="xs" c="dimmed" lineClamp={1}>🔔 {shortWhen(nextReminder.next_at!)} · {nextReminder.text || nextReminder.todo?.title}</Text>
-              )}
-            </>
-          )}
-        </Tile>
+      {shown.length > 0 && (
+        <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="sm">
+          {shown.map((k) => <Fragment key={k}>{tiles[k]}</Fragment>)}
+        </SimpleGrid>
+      )}
 
-        <Tile to="/finanzas" label="Finanzas" section="finanzas" icon={<IconWallet size={34} stroke={1.6} />}
-          alert={!!f && f.budget_total > 0 && f.current.expense > f.budget_total} loading={finances.loading && !f}>
-          {f && (
-            <>
-              <Text size="sm">Gastado {eur(f.current.expense)}</Text>
-              {f.budget_total > 0 ? (
-                <>
-                  <Text size="xs" c="dimmed">de {eur(f.budget_total)} este mes</Text>
-                  <Progress mt={4} size="sm" color={f.current.expense > f.budget_total ? "red" : sectionColor("finanzas")}
-                    value={Math.min(100, (f.current.expense / f.budget_total) * 100)} />
-                </>
-              ) : (
-                <Text size="xs" c="dimmed">este mes</Text>
-              )}
-            </>
-          )}
-        </Tile>
-
-        <Tile to="/dinero" label="Gastos" section="gastos" icon={<MoneyRingIcon size={34} />}>
-          <Text size="sm">Apuntar un gasto</Text>
-          {f && <Text size="xs" c="dimmed">Ingresos {eur(f.current.income)}</Text>}
-        </Tile>
-
-        <Tile to="/tareas" label="Tareas" section="tareas" icon={<IconChecklist size={34} stroke={1.6} />}
-          alert={!!t && t.overdue > 0} loading={tasks.loading && !t}>
-          {t && (
-            <>
-              <Text size="sm">{t.today ? `${t.today} para hoy` : "Nada para hoy"}</Text>
-              {t.overdue > 0 && <Text size="sm" c="red.7" fw={600}>{t.overdue} atrasada{t.overdue > 1 ? "s" : ""}</Text>}
-              <Text size="xs" c="dimmed">{t.upcoming} en los próximos días</Text>
-            </>
-          )}
-        </Tile>
-
-        <Tile to="/bot" label="Bot" section="bot" icon={<IconMessageChatbot size={34} stroke={1.6} />}
-          alert={!!bot.data && bot.data.totals.errors > 0} loading={bot.loading && !bot.data}>
-          {bot.data && (
-            <>
-              <Text size="sm">{formatNumber(bot.data.totals.messages)} mensajes</Text>
-              <Text size="xs" c="dimmed">
-                en 7 días · {bot.data.totals.cost_eur.toLocaleString("es-ES", { style: "currency", currency: "EUR" })}
-              </Text>
-              {bot.data.totals.errors > 0 && <Text size="xs" c="red.7">{bot.data.totals.errors} errores</Text>}
-            </>
-          )}
-        </Tile>
-
-        <Tile to="/sistema" label="Sistema" section="sistema" icon={<IconServer size={34} stroke={1.6} />}
-          alert={down.length > 0} loading={system.loading && !system.data}>
-          {system.data && (
-            <>
-              <Text size="sm" c={down.length ? "red.7" : undefined} fw={down.length ? 600 : undefined}>
-                {down.length ? `${down.length} servicio${down.length > 1 ? "s" : ""} caído${down.length > 1 ? "s" : ""}` : "Todo en marcha"}
-              </Text>
-              {system.data.pi.temperature_c != null && (
-                <Text size="xs" c="dimmed">Pi a {Math.round(system.data.pi.temperature_c)} °C</Text>
-              )}
-            </>
-          )}
-        </Tile>
-      </SimpleGrid>
-
-      <YourDay today={today} todos={open} reminders={reminders.data?.reminders ?? []}
+      {layout.day && <YourDay today={today} todos={open} reminders={reminders.data?.reminders ?? []}
         tasks={tasks.data} onTodoDone={async (id) => {
           await api.post("/api/todos/todos/done", { id, done: true }).catch(() => {});
           todos.reload();
           reminders.reload();
-        }} />
+        }} />}
     </Stack>
   );
 }
