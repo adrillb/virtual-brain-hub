@@ -9,7 +9,10 @@ from starlette.concurrency import run_in_threadpool
 from svc_common import create_service
 from svc_common.auth import require_user_id
 
-from . import categories, monefy, planning
+from contextlib import asynccontextmanager
+
+from . import categories, config, monefy, notify, planning
+from . import settings as st
 from . import finance as fin
 from .tools import authorize, prompt_context, registry, visible
 
@@ -65,6 +68,7 @@ async def upsert_transactions(body: UpsertBody) -> dict:
     """Crea o actualiza por ID (idempotente: la cola sin conexión puede reenviar sin duplicar)."""
     items = [fin.validate(t.model_dump()) for t in body.transactions]
     saved = await run_in_threadpool(fin.store.upsert, items, "app")
+    notify.check_alerts_async(items)
     return {"saved": saved}
 
 
@@ -72,6 +76,13 @@ async def upsert_transactions(body: UpsertBody) -> dict:
 async def delete_transactions(body: DeleteBody) -> dict:
     deleted = await run_in_threadpool(fin.store.delete, body.ids)
     return {"deleted": deleted}
+
+
+@api.get("/export/monefy")
+async def export_monefy() -> dict:
+    """Todos los movimientos en el formato CSV de Monefy (la web lo descarga como fichero)."""
+    items = await run_in_threadpool(fin.store.list)
+    return {"csv": monefy.export(items), "filename": f"vbh-movimientos-{fin.today().isoformat()}.csv", "count": len(items)}
 
 
 @api.post("/import/monefy")
@@ -195,6 +206,33 @@ async def get_summary(month: str = Query("", description="YYYY-MM; vacío = mes 
     return await run_in_threadpool(fin.summary, month)
 
 
+@api.get("/settings")
+async def get_settings() -> dict:
+    """Alertas de presupuesto, recordatorio de apuntar y categorías (nombres y casillas de la app)."""
+    return {"settings": await run_in_threadpool(st.get), "default_names": categories.DEFAULT_NAMES,
+            "expense": [c for c, _, _ in categories.EXPENSE], "income": [c for c, _, _ in categories.INCOME],
+            "set_aside": [c for c, _, _ in categories.SET_ASIDE]}
+
+
+@api.post("/settings")
+async def save_settings(body: dict) -> dict:
+    await run_in_threadpool(st.update, body)
+    return await get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    st.load()
+    await run_in_threadpool(notify.baseline)
+    # Sin BOT_URL (desarrollo y tests) no hay a quién avisar: no se arranca el hilo.
+    scheduler = notify.Scheduler() if config.BOT_URL else None
+    if scheduler:
+        scheduler.start()
+    yield
+    if scheduler:
+        scheduler.stop()
+
+
 app = create_service(
     SERVICE_NAME,
     VERSION,
@@ -203,4 +241,5 @@ app = create_service(
     visible=visible,
     prompt_context=prompt_context,
     routers=[api],
+    lifespan=lifespan,
 )

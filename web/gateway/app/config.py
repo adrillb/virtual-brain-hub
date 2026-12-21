@@ -36,6 +36,7 @@ ALLOWED_POSTS = {
     ("tasks", "daily-summary/send"),
     ("tasks", "settings"),
     ("todos", "settings"),
+    ("finances", "settings"),
     ("todos", "tags"),
     ("todos", "tags/delete"),
     ("finances", "transactions"),

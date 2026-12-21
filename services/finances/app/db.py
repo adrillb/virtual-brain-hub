@@ -62,6 +62,11 @@ CREATE TABLE IF NOT EXISTS debt_payments (
     created_at TEXT NOT NULL,
     deleted_at TEXT
 );
+-- Ajustes (JSON) y pequeño estado del servicio (alertas ya enviadas, último recordatorio).
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS goals (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -101,7 +106,21 @@ class Store:
                 self._conn.execute("DROP TABLE transactions_v0")
                 self._conn.execute("UPDATE transactions SET category='other_income' WHERE type='income' AND category='savings'")
             self._conn.executescript(_TRANSACTIONS + _OTHERS)
-            self._conn.execute("PRAGMA user_version = 1")
+            # v2: tabla meta (nueva, sin migrar datos).
+            self._conn.execute("PRAGMA user_version = 2")
+
+    def get_meta(self, key: str) -> str | None:
+        rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self._exec("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                   (key, value))
+
+    def last_created_at(self) -> str | None:
+        """Cuándo se apuntó (creó) el último movimiento, en UTC ISO."""
+        rows = self._rows("SELECT MAX(created_at) AS at FROM transactions WHERE deleted_at IS NULL")
+        return rows[0]["at"] if rows else None
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:

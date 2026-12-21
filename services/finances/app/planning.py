@@ -160,7 +160,8 @@ def dashboard(month: str = "", months: int = 12) -> dict:
     prev_with_data = [m for m in prev if per_month.get(m, {}).get("expense")]
     row = per_month.get(month, {})
     by_category = []
-    for cid, name, _ in categories.EXPENSE:
+    for cid, _, _ in categories.EXPENSE:
+        name = categories.NAMES[cid]
         spent = row.get(cid, 0)
         avg = round(sum(per_month[m].get(cid, 0) for m in prev_with_data) / len(prev_with_data)) if prev_with_data else 0
         budget = plan["budgets"].get(cid, 0)
@@ -195,7 +196,7 @@ def dashboard(month: str = "", months: int = 12) -> dict:
         "wealth_total": acc,
         "debts": [{k: d[k] for k in ("id", "creditor", "initial_cents", "paid_cents", "remaining_cents", "progress")}
                   for d in get_debts()],
-        "categories": [{"id": c, "name": n} for c, n, _ in categories.EXPENSE],
+        "categories": [{"id": c, "name": categories.NAMES[c]} for c, _, _ in categories.EXPENSE],
     }
 
 

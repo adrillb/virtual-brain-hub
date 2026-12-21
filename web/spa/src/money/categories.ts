@@ -74,11 +74,50 @@ export function setCategoryColors(overrides: Record<string, string>) {
 
 export const categoryById = (id: string): Category | undefined => ALL.find((c) => c.id === id);
 
+// --- Nombres y casillas elegidos en Ajustes > Finanzas (los guarda finances-svc) --------------
+// Se guardan también en el navegador para que la app los tenga sin conexión.
+
+const DEFAULT_NAMES = new Map(ALL.map((c) => [c.id, c.name]));
+export const defaultCategoryName = (id: string) => DEFAULT_NAMES.get(id) ?? id;
+
+// Casillas alrededor del anillo: una categoría de gasto o null (casilla vacía).
+export let ringSlots: (Category | null)[] = [...EXPENSE_CATEGORIES];
+// Las de gasto que se pueden elegir al apuntar (las que están en alguna casilla), en orden de casilla.
+export let visibleExpense: Category[] = [...EXPENSE_CATEGORIES];
+
+export interface CategorySettings {
+  names: Record<string, string>;
+  slots: (string | null)[];
+}
+
+const CACHE_KEY = "vbh-money-categories";
+
+export function applyCategorySettings(cfg: CategorySettings | null) {
+  for (const c of ALL) c.name = cfg?.names[c.id] || DEFAULT_NAMES.get(c.id)!;
+  const valid = cfg?.slots?.length === EXPENSE_CATEGORIES.length;
+  ringSlots = valid ? cfg!.slots.map((id) => (id ? categoryById(id) ?? null : null)) : [...EXPENSE_CATEGORIES];
+  visibleExpense = ringSlots.filter((c): c is Category => !!c);
+}
+
+applyCategorySettings((() => {
+  try {
+    return JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+  } catch {
+    return null;
+  }
+})());
+
+export function cacheCategorySettings(cfg: CategorySettings) {
+  localStorage.setItem(CACHE_KEY, JSON.stringify(cfg));
+  applyCategorySettings(cfg);
+}
+
 export function categoryFromMonefy(name: string, isIncome: boolean): Category {
   const list = isIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const lower = name.trim().toLowerCase();
   return (
-    list.find((c) => c.aliases.some((a) => a.toLowerCase() === lower) || c.name.toLowerCase() === lower) ??
+    list.find((c) => c.aliases.some((a) => a.toLowerCase() === lower) || c.name.toLowerCase() === lower
+      || DEFAULT_NAMES.get(c.id)!.toLowerCase() === lower) ??
     list[list.length - 1]
   );
 }

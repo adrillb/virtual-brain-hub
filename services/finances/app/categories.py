@@ -41,13 +41,22 @@ KINDS = {cid: kind for cid, _, _, kind in ALL}
 TARGETS = {"savings": "to_savings", "investment": "to_investment"}
 
 
+DEFAULT_NAMES = dict(NAMES)
+
+
+def apply_names(overrides: dict[str, str]) -> None:
+    """Nombres elegidos en Ajustes (NAMES se usa en todo el servicio: resúmenes, alertas, bot)."""
+    NAMES.clear()
+    NAMES.update({cid: overrides.get(cid) or name for cid, name in DEFAULT_NAMES.items()})
+
+
 def resolve(value: str, kind: str | None = None) -> str | None:
-    """Acepta el ID, el nombre en español o el nombre de Monefy (sin distinguir mayúsculas)."""
+    """Acepta el ID, el nombre (el de siempre o el elegido en Ajustes) o el de Monefy, sin mayúsculas."""
     v = value.strip().lower()
     for cid, name, aliases, k in ALL:
         if kind and k != kind:
             continue
-        if v in {cid, name.lower(), *(a.lower() for a in aliases)}:
+        if v in {cid, name.lower(), NAMES[cid].lower(), *(a.lower() for a in aliases)}:
             return cid
     return None
 

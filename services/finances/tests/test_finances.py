@@ -17,6 +17,9 @@ def h(user=OWNER):
 @pytest.fixture(autouse=True)
 def clean_db():
     fin.store._conn.execute("DELETE FROM transactions")
+    fin.store._conn.execute("DELETE FROM meta")
+    from app import categories
+    categories.apply_names({})
     fin.store._conn.commit()
 
 
@@ -266,3 +269,100 @@ def test_digest(monkeypatch):
         "  Gastado 150 € de 190 € (79 %)",
         "  ⚠️ Se pasan: Supermercado (120 € de 100 €)",
     ]
+
+
+def test_settings_validation_and_names():
+    r = client.get("/api/settings", headers=h()).json()
+    assert r["settings"]["budget_alerts"]["thresholds"] == [80, 100] and len(r["settings"]["categories"]["slots"]) == 14
+    slots = r["settings"]["categories"]["slots"]
+    hidden = [None if c == "horus" else c for c in slots]
+    ok = client.post("/api/settings", headers=h(), json={
+        "categories": {"names": {"eating_out": "Restaurantes", "groceries": "Supermercado"}, "slots": hidden},
+        "log_reminder": {"days": 5, "time": "20:30"}, "budget_alerts": {"thresholds": [100, 90]}})
+    assert ok.status_code == 200
+    s = ok.json()["settings"]
+    assert s["categories"]["names"] == {"eating_out": "Restaurantes"}      # igual que el de siempre = sin cambio
+    assert s["budget_alerts"]["thresholds"] == [90, 100] and s["log_reminder"]["days"] == 5
+    # El nombre nuevo se usa en todo el servicio y se acepta al apuntar desde el bot.
+    from app import categories
+    assert categories.resolve("restaurantes", "expense") == "eating_out"
+    assert categories.resolve("Eating out", "expense") == "eating_out"
+    for bad in ({"categories": {"slots": slots[:13]}}, {"categories": {"slots": ["groceries"] * 14}},
+                {"categories": {"slots": [None] * 14}}, {"categories": {"names": {"nada": "x"}}},
+                {"log_reminder": {"time": "9:00"}}, {"budget_alerts": {"thresholds": [5]}}, {"otro": {}}):
+        assert client.post("/api/settings", headers=h(), json=bad).status_code == 422, bad
+
+
+def test_budget_alerts_once_per_threshold(monkeypatch):
+    from datetime import date
+
+    from app import notify
+    monkeypatch.setattr(fin, "today", lambda: date(2026, 12, 22))
+    client.post("/api/plan", json={"kind": "budget", "key": "groceries", "cents": 10000, "valid_from": "2026-01"}, headers=h())
+    client.post("/api/plan", json={"kind": "budget", "key": "eating_out", "cents": 100000, "valid_from": "2026-01"}, headers=h())
+    sent = []
+    fin.store.upsert([fin.validate(txn(date="2026-12-03", cents=8500))])
+    assert notify.check_alerts({"2026-12"}, sent.append) == ["⚠️ Llevas el 85 % de Supermercado: 85 € de 100 €"]
+    assert notify.check_alerts({"2026-12"}, sent.append) == []                 # ya avisado
+    fin.store.upsert([fin.validate(txn(date="2026-12-04", cents=3000))])
+    assert notify.check_alerts({"2026-12"}, sent.append) == ["🚨 Te has pasado de Supermercado: 115 € de 100 € (115 %)"]
+    # Meses pasados no avisan; y desactivadas, nada.
+    assert notify.check_alerts({"2026-11"}, sent.append) == []
+    client.post("/api/settings", headers=h(), json={"budget_alerts": {"enabled": False}})
+    fin.store.upsert([fin.validate(txn(date="2026-12-05", category="eating_out", cents=95000))])
+    assert notify.check_alerts({"2026-12"}, sent.append) == []
+    # Solo el total: 85 + 30 + 950 = 1.065 € de 1.100 €.
+    client.post("/api/settings", headers=h(), json={"budget_alerts": {"enabled": True, "categories": False}})
+    assert notify.check_alerts({"2026-12"}, sent.append) == ["⚠️ Llevas el 97 % del presupuesto total: 1.065 € de 1.100 €"]
+    assert len(sent) == 3
+
+
+def test_log_reminder(monkeypatch):
+    from datetime import datetime
+
+    from app import notify
+    sent = []
+    D = lambda s: datetime.strptime(s, "%Y-%m-%d %H:%M")  # noqa: E731
+    assert notify.tick(D("2026-12-22 21:00"), sent.append) and "Aún no has apuntado" in sent[-1]
+    assert not notify.tick(D("2026-12-22 22:00"), sent.append)                 # una vez al día
+    fin.store.upsert([fin.validate(txn(date="2026-12-22", cents=500))])
+    c = fin.store._conn
+    c.execute("UPDATE transactions SET created_at = '2026-12-21T10:00:00+00:00'")
+    c.commit()
+    assert not notify.tick(D("2026-12-23 21:00"), sent.append)                 # 3 días aún no
+    assert not notify.tick(D("2026-12-24 20:59"), sent.append)                 # aún no es la hora
+    assert notify.tick(D("2026-12-24 21:00"), sent.append) and sent[-1].startswith("✍️ Llevas 3 días")
+    client.post("/api/settings", headers=h(), json={"log_reminder": {"enabled": False}})
+    assert not notify.tick(D("2026-12-25 21:00"), sent.append)
+
+
+def test_export_monefy_roundtrip():
+    from app import monefy
+    client.post("/api/import/monefy", json={"csv": CSV}, headers=h())
+    fin.store.upsert([fin.validate(txn(date="2026-12-09", type="set_aside", category="to_savings", cents=10000, note="hucha"))])
+    r = client.get("/api/export/monefy", headers=h()).json()
+    lines = r["csv"].splitlines()
+    assert lines[0] == "date,account,category,amount,currency,converted amount,currency,description"
+    assert lines[1] == "05/12/2026,Cash,Groceries,-12.5,EUR,-12.5,EUR,Mercadona"
+    assert "07/12/2026,Cash,Salary,1500,EUR,1500,EUR," in lines and "09/12/2026,Cash,Savings,-100,EUR,-100,EUR,hucha" in lines
+    assert r["count"] == 6 and r["filename"].endswith(".csv")
+    # Lo exportado se vuelve a leer igual (salvo lo apartado, que Monefy no distingue).
+    back = monefy.parse(r["csv"])
+    assert [(t["date"], t["category"], t["cents"]) for t in back][:4] == [
+        ("2026-12-05", "groceries", 1250), ("2026-12-05", "groceries", 1250), ("2026-12-06", "horus", 3000),
+        ("2026-12-07", "salary", 150000)]
+
+
+def test_alerts_baseline_skips_what_was_already_reached(monkeypatch):
+    from datetime import date
+
+    from app import notify
+    monkeypatch.setattr(fin, "today", lambda: date(2026, 12, 22))
+    client.post("/api/plan", json={"kind": "budget", "key": "groceries", "cents": 10000, "valid_from": "2026-01"}, headers=h())
+    fin.store.upsert([fin.validate(txn(date="2026-12-03", cents=9000))])
+    assert notify.baseline() == 2 and notify.baseline() == 0      # 80 % de Supermercado y del total: no se avisan
+    sent = []
+    assert notify.check_alerts({"2026-12"}, sent.append) == []
+    fin.store.upsert([fin.validate(txn(date="2026-12-04", cents=2000))])
+    assert notify.check_alerts({"2026-12"}, sent.append) == ["🚨 Te has pasado de Supermercado: 110 € de 100 € (110 %)",
+                                                             "🚨 Te has pasado del presupuesto total: 110 € de 100 € (110 %)"]

@@ -1,6 +1,8 @@
 import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconTrash, IconWallet } from "@tabler/icons-react";
 import { useRef, useState } from "react";
-import { type Category, categoryById, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SET_ASIDE_CATEGORIES } from "./categories";
+import {
+  type Category, categoryById, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SET_ASIDE_CATEGORIES, visibleExpense,
+} from "./categories";
 import { splitEuros, todayIso, type Txn } from "./store";
 
 const OPS = ["+", "−", "×", "÷"];
@@ -54,7 +56,10 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, o
   const [picking, setPicking] = useState(false);
   const dateRef = useRef<HTMLInputElement>(null);
 
-  const categories = { expense: EXPENSE_CATEGORIES, income: INCOME_CATEGORIES, set_aside: SET_ASIDE_CATEGORIES }[type];
+  // Gasto: las visibles en el anillo (y la del movimiento que editas, aunque esté oculta).
+  const expense = preset && type === "expense" && !visibleExpense.includes(preset) && EXPENSE_CATEGORIES.includes(preset)
+    ? [...visibleExpense, preset] : visibleExpense;
+  const categories = { expense, income: INCOME_CATEGORIES, set_aside: SET_ASIDE_CATEGORIES }[type];
   const text = {
     expense: { title: editing ? "Editar gasto" : "Nuevo gasto", pick: "Gasto de", cls: "is-expense" },
     income: { title: editing ? "Editar ingreso" : "Nuevo ingreso", pick: "Ingreso de", cls: "is-income" },

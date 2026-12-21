@@ -1478,3 +1478,8 @@
   opacity: 0.45;
 }
 
+
+/* Casilla sin categoría (oculta en Ajustes > Finanzas) */
+.money-app .money-cat-empty {
+  pointer-events: none;
+}

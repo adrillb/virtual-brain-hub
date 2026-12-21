@@ -4,7 +4,7 @@ from typing import Any
 
 from svc_common import ServiceError, Tool, ToolRegistry
 
-from . import categories, config
+from . import categories, config, notify
 from . import finance as fin
 
 registry = ToolRegistry()
@@ -102,6 +102,7 @@ def add_transaction(user_id: str, type: str, category: str, amount: float, note:
         "date": date or fin.today().isoformat(),
     })
     fin.store.upsert([t], source="telegram")
+    notify.check_alerts_async([t])
     return {"saved": True, "date": t["date"], "category": categories.NAMES[cat], "amount": _euros(t["cents"]),
             "type": type, "note": t["note"]}
 
@@ -117,12 +118,18 @@ def visible(user_id: str, tool: Tool) -> bool:
     return user_id in config.USER_IDS
 
 
+def _names(group) -> str:
+    """Nombres de las herramientas; si en Ajustes le puso otro nombre, entre paréntesis."""
+    return ", ".join(name + (f" (la llama {categories.NAMES[cid]})" if categories.NAMES[cid] != name else "")
+                     for cid, name, _ in group)
+
+
 def prompt_context(user_id: str) -> str:
     if user_id not in config.USER_IDS:
         return ""
     return (
         "Llevas las finanzas personales del usuario, en euros. "
-        f"Categorías de gasto: {', '.join(_EXPENSE_NAMES)}. Categorías de ingreso: {', '.join(_INCOME_NAMES)}. "
+        f"Categorías de gasto: {_names(categories.EXPENSE)}. Categorías de ingreso: {_names(categories.INCOME)}. "
         "Además existe el apartado (set_aside): dinero que manda a Ahorro o a Inversión; no es un gasto, "
         "pero resta de lo que le sobra en el mes. "
         "Cuando el usuario cuente que ha gastado o cobrado algo, apúntalo con add_transaction y confirma "

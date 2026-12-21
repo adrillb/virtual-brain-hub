@@ -1,29 +1,64 @@
-// Ajustes: una pestaña por apartado. En el móvil se cambia de pestaña deslizando, como en ToDos.
+// Ajustes: al abrir, la lista de apartados; al tocar uno, su pantalla (/ajustes/<apartado>).
+// Dentro de un apartado se pasa al siguiente o al anterior deslizando, como en ToDos.
 
-import { Stack, Tabs, Title } from "@mantine/core";
-import { IconBrandTelegram, IconListCheck, IconPalette } from "@tabler/icons-react";
+import { ActionIcon, Card, Group, Stack, Text, Title, UnstyledButton } from "@mantine/core";
+import {
+  IconArrowLeft, IconBrandTelegram, IconChevronRight, IconListCheck, IconPalette, IconWallet,
+} from "@tabler/icons-react";
 import { useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import AppearanceSettings from "./settings/Appearance";
+import FinanceSettings from "./settings/Finances";
 import TelegramSettings from "./settings/Telegram";
 import TodosSettings from "./settings/Todos";
 
-const TABS = [
-  { value: "apariencia", label: "Apariencia", icon: IconPalette, view: AppearanceSettings },
-  { value: "telegram", label: "Telegram", icon: IconBrandTelegram, view: TelegramSettings },
-  { value: "todos", label: "ToDos", icon: IconListCheck, view: TodosSettings },
+const SECTIONS = [
+  { value: "apariencia", label: "Apariencia", icon: IconPalette, view: AppearanceSettings,
+    hint: "Estilo y colores de la web, la app de gastos y las categorías" },
+  { value: "telegram", label: "Telegram", icon: IconBrandTelegram, view: TelegramSettings,
+    hint: "Resumen diario, repaso de objetivos y avisos urgentes" },
+  { value: "finanzas", label: "Finanzas", icon: IconWallet, view: FinanceSettings,
+    hint: "Alertas de presupuesto, recordatorio de apuntar, categorías y exportar" },
+  { value: "todos", label: "ToDos", icon: IconListCheck, view: TodosSettings,
+    hint: "Plazo por defecto, aviso al crear para hoy y etiquetas" },
 ] as const;
-type Tab = (typeof TABS)[number]["value"];
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<Tab>("apariencia");
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const current = SECTIONS.findIndex((s) => pathname === `/ajustes/${s.value}`);
   const [enterFrom, setEnterFrom] = useState<"left" | "right" | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const index = TABS.findIndex((t) => t.value === tab);
 
-  const go = (next: Tab) => {
-    if (next === tab) return;
-    setEnterFrom(TABS.findIndex((t) => t.value === next) > index ? "right" : "left");
-    setTab(next);
+  if (current < 0) {
+    return (
+      <Stack gap="md" maw={860}>
+        <Title order={2}>Ajustes</Title>
+        {SECTIONS.map(({ value, label, icon: Icon, hint }) => (
+          <UnstyledButton key={value} onClick={() => { setEnterFrom(null); navigate(`/ajustes/${value}`); }}>
+            <Card withBorder radius="lg" padding="md">
+              <Group wrap="nowrap" gap="md">
+                <Icon size={28} stroke={1.6} color="var(--mantine-color-accent-6)" style={{ flex: "none" }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Text fw={700} fz="lg">{label}</Text>
+                  <Text size="sm" c="dimmed">{hint}</Text>
+                </div>
+                <IconChevronRight size={20} color="var(--mantine-color-dimmed)" />
+              </Group>
+            </Card>
+          </UnstyledButton>
+        ))}
+      </Stack>
+    );
+  }
+
+  const section = SECTIONS[current];
+  const View = section.view;
+  const go = (index: number) => {
+    const next = SECTIONS[index];
+    if (!next) return;
+    setEnterFrom(index > current ? "right" : "left");
+    navigate(`/ajustes/${next.value}`, { replace: true });
   };
 
   return (
@@ -40,24 +75,18 @@ export default function SettingsPage() {
         const dx = e.changedTouches[0].clientX - start.x;
         const dy = e.changedTouches[0].clientY - start.y;
         if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-        const next = TABS[index + (dx < 0 ? 1 : -1)];
-        if (next) go(next.value);
+        go(current + (dx < 0 ? 1 : -1));
       }}>
-      <Title order={2}>Ajustes</Title>
-      <Tabs value={tab} onChange={(v) => v && go(v as Tab)} keepMounted={false}>
-        <Tabs.List>
-          {TABS.map(({ value, label, icon: Icon }) => (
-            <Tabs.Tab key={value} value={value} leftSection={<Icon size={16} />}>{label}</Tabs.Tab>
-          ))}
-        </Tabs.List>
-      </Tabs>
-      {TABS.map(({ value, view: View }) =>
-        value === tab ? (
-          <div key={value} className={enterFrom ? `vbh-in-from-${enterFrom}` : undefined}>
-            <View />
-          </div>
-        ) : null,
-      )}
+      <Group gap="xs">
+        <ActionIcon variant="subtle" color="gray" size="lg" onClick={() => navigate("/ajustes")} aria-label="Volver a Ajustes">
+          <IconArrowLeft size={22} />
+        </ActionIcon>
+        <Text c="dimmed">Ajustes /</Text>
+        <Title order={3}>{section.label}</Title>
+      </Group>
+      <div key={section.value} className={enterFrom ? `vbh-in-from-${enterFrom}` : undefined}>
+        <View />
+      </div>
     </Stack>
   );
 }

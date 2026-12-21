@@ -200,10 +200,11 @@ de la compra; nada más (ni finanzas ni ToDos).
 - Escucha en el puerto 80 de la Pi (libre desde que se quitó Pi-hole) y se publica con **Tailscale**
   (`tailscale serve`, HTTPS) para entrar desde el móvil fuera de casa, sin abrir puertos del router.
 
-### Ajustes (diseño acordado el 2026-12-22, por construir)
+### Ajustes (diseño acordado el 2026-12-22; Apariencia, Telegram, Finanzas y ToDos hechos)
 
-Una página **Ajustes** en la web con pestañas (en el móvil se cambian deslizando, como ToDos/Objetivos):
-Apariencia, Telegram, Finanzas, ToDos, Web y Sistema. Los ajustes viven **solo en la web** y valen
+Una página **Ajustes** en la web que al abrirla muestra la lista de apartados (Apariencia, Telegram,
+Finanzas, ToDos, Web y Sistema); al tocar uno se entra en su pantalla (`/ajustes/<apartado>`) y dentro se
+pasa al siguiente o al anterior deslizando, como ToDos/Objetivos. Los ajustes viven **solo en la web** y valen
 para todo: la app de gastos pierde su pestaña Apariencia y conserva Presupuesto, Fijos, Deudas y
 Bucket list. **Cada servicio guarda sus ajustes** (tabla de ajustes propia, API para leerlos y
 cambiarlos, el `.env` solo da los valores por defecto), así que un cambio vale al momento sin desplegar.
@@ -211,14 +212,16 @@ La apariencia sigue en el gateway (`/api/appearance`), porque es solo de la web.
 
 - **Apariencia** (hecho): estilo Índigo y cian o Clásico para la web y la app, colores por sección,
   de la app y de cada categoría.
-- **Telegram**
+- **Telegram** (hecho)
   - Hora del resumen diario (la misma todos los días).
   - Bloques del resumen, cada uno activable: ToDos de hoy y mañana, ToDos atrasados, tareas de
     MeisterTask y uno nuevo de Finanzas (gastado en el mes frente al presupuesto y las categorías que se pasan).
   - Repaso de Objetivos y ToDos a largo plazo: frecuencia semanal, quincenal, mensual o trimestral,
     y fecha y hora del próximo envío; los siguientes se calculan desde ahí y siempre se ve cuándo llega el próximo.
   - Urgentes: cada cuántos minutos insisten y durante cuántas horas.
-- **Finanzas**
+- **Finanzas** (hecho; el CSV sigue el formato que conocemos por el importador, pendiente de
+  comprobarlo con un ejemplo de Monefy con datos inventados). Las alertas, la primera vez, dan por
+  avisado lo ya alcanzado ese mes.
   - Alertas de presupuesto por Telegram al 80 % y al 100 % (porcentajes editables), por categoría
     con presupuesto y del total; cada aviso una vez al mes.
   - Recordatorio de apuntar gastos, activable: tras N días sin apuntar (por defecto 3), a una hora (21:00).
@@ -226,7 +229,7 @@ La apariencia sigue en el gateway (`/api/appearance`), porque es solo de la web.
     (casilla vacía; sus movimientos antiguos se siguen viendo).
   - Exportar todos los movimientos en CSV con el **mismo formato que exporta Monefy** (pedir un
     ejemplo al usuario, con datos inventados, antes de implementarlo).
-- **ToDos**
+- **ToDos** (hecho)
   - Gestionar etiquetas: renombrar, color, fusionar y borrar.
   - Plazo por defecto de un ToDo nuevo (ahora Hoy).
   - Aviso de Telegram al crear un ToDo para hoy, activable.

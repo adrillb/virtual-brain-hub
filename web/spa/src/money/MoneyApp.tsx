@@ -6,7 +6,10 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom";
 import { moneyVars, useAppearance } from "../appearance";
 import AddSheet from "./AddSheet";
-import { type Category, EXPENSE_CATEGORIES } from "./categories";
+import { api } from "../api";
+import {
+  cacheCategorySettings, type Category, type CategorySettings, EXPENSE_CATEGORIES, ringSlots, visibleExpense,
+} from "./categories";
 import Donut from "./Donut";
 import "./money.css";
 import Money from "./MoneyText";
@@ -48,7 +51,22 @@ function useExit<T>(value: T | null): [T | null, boolean] {
   return [shown, closing];
 }
 
+// Nombres y casillas de Ajustes > Finanzas: se aplican los guardados en el navegador al instante
+// y se refrescan del servidor al abrir (sin conexión, siguen los guardados).
+function useCategorySettings() {
+  const [, setVersion] = useState(0);
+  useEffect(() => {
+    api.get<{ settings: { categories: CategorySettings } }>("/api/finances/settings")
+      .then((r) => {
+        cacheCategorySettings(r.settings.categories);
+        setVersion((v) => v + 1);
+      })
+      .catch(() => {});
+  }, []);
+}
+
 export default function MoneyApp() {
+  useCategorySettings();
   const navigate = useNavigate();
   const { appearance } = useAppearance();
   const { txns, add, update, remove, pending, sync, syncNow, importMonefy } = useTxns((msg) => flash(msg));
@@ -105,7 +123,9 @@ export default function MoneyApp() {
   const setAside = monthTxns.filter((t) => t.type === "set_aside").reduce((s, t) => s + t.cents, 0);
   // Lo que sobra: lo apartado a ahorro o inversión no es gasto, pero tampoco queda libre.
   const balance = income - expense - setAside;
-  const slices = EXPENSE_CATEGORIES.map((c) => ({ color: c.color, cents: byCategory.get(c.id) ?? 0 }));
+  // El anillo reparte todo el gasto, también el de categorías ocultas (para que sume lo que gastaste).
+  const slices = [...visibleExpense, ...EXPENSE_CATEGORIES.filter((c) => !visibleExpense.includes(c))]
+    .map((c) => ({ color: c.color, cents: byCategory.get(c.id) ?? 0 }));
 
   const goMonth = (delta: number) => {
     if (!canShift(period)) return;
@@ -235,7 +255,8 @@ export default function MoneyApp() {
       <div className={`money-body ${listOpen ? "list-open" : ""}`}>
         <div className="money-board-wrap" aria-hidden={listOpen}>
           <main className="money-board" key={pkey} data-dir={direction ?? ""}>
-            {EXPENSE_CATEGORIES.map((c, i) => {
+            {ringSlots.map((c, i) => {
+              if (!c) return <div key={`empty-${i}`} className="money-cat-empty" style={{ gridRow: SLOTS[i][0], gridColumn: SLOTS[i][1] }} />;
               const sum = byCategory.get(c.id) ?? 0;
               const pct = expense ? Math.round((sum / expense) * 100) : 0;
               return (

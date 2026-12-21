@@ -48,3 +48,20 @@ def parse(text: str) -> list[dict]:
             "note": row[i_note].strip() if i_note is not None and i_note < len(row) else "",
         })
     return items
+
+
+def export(items: list[dict], account: str = "Cash", currency: str = "EUR") -> str:
+    """CSV con el mismo formato que exporta Monefy (el que lee parse): gastos en negativo,
+    fechas dd/mm/yyyy, punto decimal y el nombre de categoría de Monefy. Lo apartado a Ahorro o
+    Inversión sale en negativo con su categoría (Savings, Investments)."""
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    w.writerow(["date", "account", "category", "amount", "currency", "converted amount", "currency", "description"])
+    monefy_names = {cid: (aliases[0] if aliases else name) for cid, name, aliases, _ in categories.ALL}
+    for t in sorted(items, key=lambda t: (t["date"], t.get("created_at", ""))):
+        y, m, d = t["date"].split("-")
+        amount = t["cents"] / 100 * (1 if t["type"] == "income" else -1)
+        text = f"{amount:.2f}".rstrip("0").rstrip(".")
+        w.writerow([f"{d}/{m}/{y}", account, monefy_names.get(t["category"], t["category"]), text, currency,
+                    text, currency, t.get("note", "")])
+    return out.getvalue()

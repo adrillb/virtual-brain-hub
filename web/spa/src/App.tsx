@@ -127,7 +127,7 @@ export default function App() {
               onClick={() => navigate("/dinero")}
               styles={{ root: { borderRadius: 12, padding: "12px 18px" }, label: { fontSize: 16 } }} />
             <NavLink label="Ajustes" leftSection={<IconSettings size={22} stroke={1.6} />}
-              active={current.path === "/ajustes"} variant="light" color="gray"
+              active={location.pathname.startsWith("/ajustes")} variant="light" color="gray"
               onClick={() => {
                 navigate("/ajustes");
                 closeMenu();
@@ -181,7 +181,7 @@ export default function App() {
           />
           <Route path="/sistema" element={<SystemPage />} />
           <Route
-            path="/ajustes"
+            path="/ajustes/*"
             element={
               <Suspense fallback={<Center p="xl"><Loader /></Center>}>
                 <SettingsPage />
