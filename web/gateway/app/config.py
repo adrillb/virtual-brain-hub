@@ -42,6 +42,8 @@ ALLOWED_POSTS = {
     ("tasks", "settings"),
     ("todos", "settings"),
     ("finances", "settings"),
+    ("backups", "settings"),
+    ("backups", "run"),
     ("todos", "tags"),
     ("todos", "tags/delete"),
     ("finances", "transactions"),

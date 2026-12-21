@@ -34,6 +34,14 @@ changed_under() {  # ¿hay cambios bajo alguna de las rutas dadas?
   return 1
 }
 
+# 0. Copia de seguridad antes de tocar nada (por si una migración de base de datos sale mal).
+#    Solo en la Pi, sin canal. Si falla se avisa y se sigue: el despliegue puede ser el arreglo.
+if [[ -x services/backups/.venv/bin/python && -f services/backups/.env ]]; then
+  echo "==> Copia de seguridad antes de desplegar"
+  ( set -a; . ./.env; . services/backups/.env; set +a
+    cd services/backups && .venv/bin/python -m app.cli pre-deploy ) || echo "!! La copia previa ha fallado; se sigue con el despliegue"
+fi
+
 # 1. Units systemd: se instalan si la versión instalada difiere (cambio en el repo o repo movido).
 UNITS_CHANGED=false
 for unit in deploy/systemd/*.service; do

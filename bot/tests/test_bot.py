@@ -227,3 +227,33 @@ def test_button_error_is_reported_and_can_retry(core):
     ok, text = run(core.run_action(ADMIN, data))
     assert not ok and "No existe" in text
     assert core.store.get_action(data[2:])["used_at"] is None
+
+
+def test_backup_channel_endpoints(core):
+    import base64
+    client = TestClient(build_app(core), raise_server_exceptions=False)
+    h = {"X-Internal-Token": "test-token"}
+    body = {"filename": "vbh-backup-2026-12-22.tar.gz.age", "content_b64": base64.b64encode(b"datos").decode(), "caption": "copia"}
+    assert client.post("/backup/send", json=body).status_code == 401
+    assert client.post("/backup/send", json=body, headers=h).status_code == 503       # sin canal configurado
+
+    class FakeChannel:
+        def __init__(self):
+            self.files, self.deleted = [], []
+
+        async def send_document(self, filename, data, caption):
+            self.files.append((filename, data, caption))
+            return 77
+
+        async def delete(self, message_id):
+            if message_id == 1:
+                raise RuntimeError("message can't be deleted")
+            self.deleted.append(message_id)
+
+    core.channel = FakeChannel()
+    assert client.post("/backup/send", json=body, headers=h).json() == {"message_id": 77}
+    assert core.channel.files == [("vbh-backup-2026-12-22.tar.gz.age", b"datos", "copia")]
+    assert client.post("/backup/send", json={**body, "filename": "../x"}, headers=h).status_code == 422
+    assert client.post("/backup/send", json={**body, "content_b64": "%%%"}, headers=h).status_code == 422
+    assert client.post("/backup/delete", json={"message_id": 77}, headers=h).json() == {"deleted": True}
+    assert client.post("/backup/delete", json={"message_id": 1}, headers=h).json()["deleted"] is False

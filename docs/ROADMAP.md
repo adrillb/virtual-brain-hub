@@ -242,6 +242,39 @@ La apariencia sigue en el gateway (`/api/appearance`), porque es solo de la web.
   queda corta, o el gasto de OpenAI del mes pasa de una cifra. Umbrales editables.
 - **Pendiente de hablar** al terminar Ajustes: copias de las bases de datos y seguridad.
 
+### Copias de seguridad (plan acordado y construido el 2026-12-22)
+
+Todo vive en la SD de la Pi (sin disco USB) y finanzas y ToDos solo existen ahí. Ojo: las BD están en
+modo WAL (el `.db` ocupa 4 KB y lo reciente está en `-wal`), así que se copian con la copia nativa de
+SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, comprimidos).
+
+- **Qué entra:** las BD (finanzas, ToDos, bot), los ajustes en JSON (apariencia, vigilancia, resumen
+  diario), los secretos (`.env`, `users.json`, `prompt_rules.txt`) y los logs de systemd de la
+  plataforma de los últimos 7 días. Cada BD pasa `integrity_check` antes de dar la copia por buena.
+- **Cifrado:** con `age`. La Pi solo tiene la clave pública (cifra); la privada la genero en el PC, se
+  la enseño al usuario en un fichero que abre él, la guarda en su gestor de contraseñas y la borro.
+- **Cuándo:** cada día a una hora editable en Ajustes > Sistema (empieza a las 03:30); antes de cada
+  despliegue (`deploy.sh`, solo en la Pi), y con un botón «Copia ahora» en Ajustes > Sistema (con
+  opción de mandarla también al canal).
+- **En la Pi:** 7 diarias, 4 semanales y 12 mensuales.
+- **Fuera de la Pi:** un canal privado de Telegram con el bot actual como administrador. Cada día se
+  sube la copia y se borra la del día anterior salvo si era la del domingo o la del día 1 (el bot solo
+  puede borrar mensajes de menos de 48 h). El canal tiene la de hoy más las semanales y mensuales:
+  ~6-7 MB al año, sin límites que vigilar (50 MB por fichero). Cada mensaje lleva fecha, tamaño y
+  cuántos movimientos, ToDos y avisos contiene.
+- **Control:** la vigilancia avisa en el chat normal si una copia falla o la última tiene más de 26 h;
+  Ajustes > Sistema muestra la última copia, su tamaño, las copias de la Pi y si llegó al canal.
+- **Restaurar:** `scripts/restore.sh` desde el PC con la clave privada (nunca toca la Pi): descifra,
+  para los servicios, aparta lo que había, pone la copia (todo o una pieza, p. ej. solo finanzas) y
+  arranca. Un test hace copia y restauración de verdad.
+- **Si muere la SD:** `docs/RECOVERY.md` paso a paso (sistema, clonar, push-config, restaurar), probada
+  una vez en seco. Dónde guardar una imagen completa de la SD queda para más adelante (no cabe en
+  Telegram: ~2-3 GB comprimida).
+- **Limpieza:** tras la primera copia buena (en la Pi y en el canal) se borran los
+  `finances-before-*.db` de migraciones, confirmándolo antes.
+- **Pieza:** un servicio nuevo `backups-svc` (puerto 8104, mismo patrón que el resto: API de estado,
+  ajustes y «copia ahora», programador propio) y un endpoint del bot para mandar ficheros al canal.
+
 ## 7. Restricciones por Pi 4 con 1-2 GB
 
 - Cada proceso FastAPI/uvicorn consume unos 40-70 MB; con pandas, `finances-svc` puede pasar de 150 MB.

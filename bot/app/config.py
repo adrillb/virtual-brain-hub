@@ -35,3 +35,7 @@ DB_FILE = Path(os.environ.get("BOT_DB_FILE", BOT_DIR / "bot.db"))
 # Valores por defecto aproximados para gpt-4o-mini: revísalos si cambias de modelo o de tarifa.
 PRICE_INPUT_EUR_PER_1M = float(os.environ.get("OPENAI_PRICE_INPUT_EUR_PER_1M", "0.14"))
 PRICE_OUTPUT_EUR_PER_1M = float(os.environ.get("OPENAI_PRICE_OUTPUT_EUR_PER_1M", "0.55"))
+
+# Canal privado de Telegram para las copias de seguridad (el bot es administrador). Vacío = sin canal.
+# Es el único chat al que backups-svc puede mandar ficheros a través del bot.
+BACKUP_CHAT_ID = os.environ.get("BOT_BACKUP_CHAT_ID", "").strip()

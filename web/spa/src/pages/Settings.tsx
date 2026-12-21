@@ -27,7 +27,7 @@ const SECTIONS = [
   { value: "web", label: "Web", icon: IconLayoutDashboard, view: WebSettings,
     hint: "Modo claro u oscuro, y qué secciones se ven en el menú y en Inicio" },
   { value: "sistema", label: "Sistema", icon: IconServer, view: SystemSettings,
-    hint: "Avisos por Telegram si la Pi tiene problemas" },
+    hint: "Copias de seguridad y avisos por Telegram si la Pi tiene problemas" },
 ] as const;
 
 export default function SettingsPage() {

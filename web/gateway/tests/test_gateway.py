@@ -224,3 +224,42 @@ def test_watchdog_alerts_once_and_on_recovery(monkeypatch):
             assert w.status()["active"] == []
 
     asyncio.run(scenario())
+
+
+def test_watchdog_backups(monkeypatch):
+    import asyncio
+    from datetime import datetime, timedelta
+
+    from app import config as cfg
+    from app import watchdog
+    monkeypatch.setitem(cfg.SERVICES, "backups", "http://backups.test")
+    st = {"last": {"ok": True}, "last_ok_at": datetime.now().astimezone().isoformat()}
+    sent = []
+
+    def upstream(request):
+        if request.url.path == "/api/status":
+            return httpx.Response(200, json=st)
+        return httpx.Response(200, json={})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as http:
+            async def send(text):
+                sent.append(text)
+            w = watchdog.Watchdog(http, send=send)
+            w.last_cost_check = 1e18
+            ok = {"temperature_c": 50}
+            now = datetime.now().timestamp()
+            await w.check(now=now, pi=ok)
+            assert sent == []
+            st["last"] = {"ok": False, "error": "disco lleno"}
+            st["last_ok_at"] = (datetime.now().astimezone() - timedelta(hours=30)).isoformat()
+            await w.check(now=now, pi=ok)
+            await w.check(now=now, pi=ok)
+            assert sent == ["❌ La copia de seguridad ha fallado: disco lleno"] or len(sent) == 2
+            assert any(t.startswith("⏰ No hay copia de seguridad buena") for t in sent) and len(sent) == 2
+            st["last"] = {"ok": True}
+            st["last_ok_at"] = datetime.now().astimezone().isoformat()
+            await w.check(now=now, pi=ok)
+            assert len(sent) == 4 and set(w.status()["active"]) == set()
+
+    asyncio.run(scenario())

@@ -5,6 +5,7 @@
   debajo de `min_available_pct`. Aviso al pasar el umbral y al volver (con margen, para no repetir
   avisos si el valor baila alrededor del umbral).
 - Coste del bot en el mes por encima de `max_eur`: un aviso al mes.
+- Copias de seguridad (backups-svc): aviso si la última falla o si la última buena tiene más de 26 h.
 
 Los ajustes y el mes del último aviso de coste se guardan en un JSON junto al gateway (fuera de git).
 Si el que está caído es el propio bot, el aviso no puede llegar; se reintenta mientras siga caído.
@@ -36,7 +37,9 @@ DEFAULTS = {
     "disk": {"enabled": True, "max_pct": 90},
     "memory": {"enabled": True, "min_available_pct": 10},
     "bot_cost": {"enabled": True, "max_eur": 5},
+    "backups": {"enabled": True},
 }
+BACKUP_LATE_H = 26
 # (mínimo, máximo) de cada número editable.
 LIMITS = {
     ("services", "minutes"): (1, 60), ("temperature", "max_c"): (40, 95), ("disk", "max_pct"): (50, 99),
@@ -193,10 +196,39 @@ class Watchdog:
             if not cfg[key]["enabled"]:
                 self.alerted.discard(key)
 
+        # Copias de seguridad
+        if cfg["backups"]["enabled"] and "backups" in config.SERVICES:
+            await self.check_backups(now)
+        else:
+            self.alerted -= {"backup_failed", "backup_late"}
+
         # Coste del bot (cada media hora)
         if cfg["bot_cost"]["enabled"] and now - self.last_cost_check >= COST_EVERY_S:
             self.last_cost_check = now
             await self.check_cost(cfg["bot_cost"]["max_eur"])
+
+    async def check_backups(self, now: float) -> None:
+        try:
+            r = await self.http.get(f"{config.SERVICES['backups']}/api/status", headers=_headers(), timeout=10)
+            r.raise_for_status()
+            st = r.json()
+        except Exception:
+            return                              # si backups-svc está caído, ya avisa la regla de servicios
+        last = st.get("last") or {}
+        if last:
+            if last.get("ok") is False:
+                await self._notify("backup_failed", f"❌ La copia de seguridad ha fallado: {last.get('error', '?')}", True)
+            else:
+                await self._notify("backup_failed", "✅ Las copias de seguridad vuelven a funcionar.", False)
+        ok_at = st.get("last_ok_at")
+        if ok_at:
+            age_h = (now - datetime.fromisoformat(ok_at).timestamp()) / 3600
+            self.readings["backup_age_h"] = round(age_h, 1)
+            if age_h > BACKUP_LATE_H:
+                when = datetime.fromisoformat(ok_at).strftime("%d/%m %H:%M")
+                await self._notify("backup_late", f"⏰ No hay copia de seguridad buena desde el {when}.", True)
+            else:
+                await self._notify("backup_late", "🗄️ Vuelve a haber copia de seguridad reciente.", False)
 
     async def month_cost(self) -> float | None:
         bot = config.SERVICES.get("bot")
@@ -228,7 +260,8 @@ class Watchdog:
             _write_file(file)
 
     def status(self) -> dict:
-        labels = {"temperature": "Temperatura", "disk": "Disco", "memory": "Memoria"}
+        labels = {"temperature": "Temperatura", "disk": "Disco", "memory": "Memoria",
+                  "backup_failed": "Copia fallida", "backup_late": "Copia atrasada"}
         active = [labels.get(k) or f"{k.split(':', 1)[1]} caído" for k in sorted(self.alerted)]
         return {"readings": self.readings, "active": active, "down": sorted(self.down_since)}
 

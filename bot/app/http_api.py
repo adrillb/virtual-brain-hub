@@ -1,4 +1,7 @@
-"""API HTTP del bot: /notify para los servicios y /api/interactions para la web."""
+"""API HTTP del bot: /notify para los servicios, /backup/* para backups-svc y /api/* para la web."""
+
+import base64
+import binascii
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
@@ -22,6 +25,16 @@ class Notification(BaseModel):
     buttons: list[ButtonIn] = Field(default_factory=list, max_length=4)
 
 
+class BackupFile(BaseModel):
+    filename: str = Field(pattern=r"^[\w.\-]{1,100}$")
+    content_b64: str = Field(min_length=1)
+    caption: str = Field(default="", max_length=1000)
+
+
+class BackupDelete(BaseModel):
+    message_id: int
+
+
 def build_app(core: BotCore, lifespan=None):
     notify_router = APIRouter()
 
@@ -35,6 +48,38 @@ def build_app(core: BotCore, lifespan=None):
         except Exception as exc:
             raise ServiceError("telegram_error", f"Telegram rechazó el mensaje: {exc}", 502)
         return {"sent": True}
+
+    def _channel():
+        if core.channel is None:
+            raise ServiceError("no_backup_channel", "El bot no tiene canal de copias (BOT_BACKUP_CHAT_ID)", 503)
+        return core.channel
+
+    @notify_router.post("/backup/send")
+    async def backup_send(body: BackupFile) -> dict:
+        """Sube un fichero al canal de copias. Solo a ese canal: el chat no se elige desde fuera."""
+        channel = _channel()
+        try:
+            data = base64.b64decode(body.content_b64, validate=True)
+        except (binascii.Error, ValueError):
+            raise ServiceError("bad_file", "content_b64 no es base64", 422)
+        if len(data) > 49 * 1024 * 1024:
+            raise ServiceError("too_big", "Telegram no acepta ficheros de más de 50 MB", 413)
+        try:
+            message_id = await channel.send_document(body.filename, data, body.caption)
+        except Exception as exc:
+            raise ServiceError("telegram_error", f"Telegram rechazó el fichero: {exc}", 502)
+        return {"message_id": message_id}
+
+    @notify_router.post("/backup/delete")
+    async def backup_delete(body: BackupDelete) -> dict:
+        """Borra un mensaje del canal de copias (Telegram solo deja si tiene menos de 48 h)."""
+        try:
+            await _channel().delete(body.message_id)
+        except ServiceError:
+            raise
+        except Exception as exc:
+            return {"deleted": False, "error": str(exc)}
+        return {"deleted": True}
 
     api = APIRouter()
 

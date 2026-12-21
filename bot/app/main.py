@@ -109,11 +109,32 @@ def build_handlers(core: BotCore, llm: AsyncOpenAI):
                 logger.warning("[Botón] no se pudo editar el mensaje: %s", exc)
                 await query.edit_message_reply_markup(None)
 
+    async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        chat = update.effective_chat
+        logger.info("[Canal] publicación en «%s»: BOT_BACKUP_CHAT_ID=%s", chat.title, chat.id)
+
     return [
+        # Primero: los mensajes de canales no tienen usuario y no son conversaciones con el bot.
+        MessageHandler(filters.UpdateType.CHANNEL_POSTS, on_channel_post),
         MessageHandler(filters.TEXT & ~filters.COMMAND, on_text),
         MessageHandler(filters.VOICE | filters.AUDIO, on_voice),
         CallbackQueryHandler(on_button, pattern=f"^{ACTION_PREFIX}"),
     ]
+
+
+class BackupChannel:
+    """El canal privado de copias de seguridad."""
+
+    def __init__(self, telegram: Application, chat_id: str):
+        self.telegram, self.chat_id = telegram, int(chat_id)
+
+    async def send_document(self, filename: str, data: bytes, caption: str) -> int:
+        msg = await self.telegram.bot.send_document(self.chat_id, document=data, filename=filename,
+                                                    caption=caption or None, disable_notification=True)
+        return msg.message_id
+
+    async def delete(self, message_id: int) -> None:
+        await self.telegram.bot.delete_message(self.chat_id, message_id)
 
 
 async def main() -> None:
@@ -131,7 +152,8 @@ async def main() -> None:
                 lambda t, mode, extra=extra: telegram.bot.send_message(
                     chat_id=int(chat_id), text=t, parse_mode=mode, reply_markup=extra), chunk)
 
-    core = BotCore(llm, hub, BotUsers(config.USERS_FILE), InteractionStore(config.DB_FILE), send)
+    core = BotCore(llm, hub, BotUsers(config.USERS_FILE), InteractionStore(config.DB_FILE), send,
+                   channel=BackupChannel(telegram, config.BACKUP_CHAT_ID) if config.BACKUP_CHAT_ID else None)
     for handler in build_handlers(core, llm):
         telegram.add_handler(handler)
 

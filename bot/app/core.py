@@ -51,8 +51,10 @@ def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:
 
 
 class BotCore:
-    def __init__(self, llm, hub: ServiceHub, users: BotUsers, store: InteractionStore, send: Sender):
+    def __init__(self, llm, hub: ServiceHub, users: BotUsers, store: InteractionStore, send: Sender, channel=None):
         self.llm, self.hub, self.users, self.store, self.send = llm, hub, users, store, send
+        # Canal privado de copias de seguridad: objeto con send_document(...) y delete(...), o None.
+        self.channel = channel
 
     def is_allowed(self, user_id: str) -> bool:
         return self.users.get(user_id) is not None
