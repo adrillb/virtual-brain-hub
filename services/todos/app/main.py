@@ -42,6 +42,9 @@ class TodoIn(BaseModel):
     horizon: str | None = None
     tags: list[str] | None = Field(default=None, max_length=20)
     items: list[ItemIn] | None = Field(default=None, max_length=60)  # lista de control completa
+    due_date: str | None = Field(default=None, max_length=10)       # día de 'Fecha concreta'
+    remind_time: str | None = Field(default=None, max_length=5)     # 'HH:MM': aviso ese día
+    remind_urgent: bool | None = None                               # ese aviso, urgente
 
 
 class DoneIn(BaseModel):
@@ -82,7 +85,7 @@ async def save_todo(body: TodoIn, user_id: str = Depends(require_user_id)) -> di
     Si queda para hoy, el bot lo avisa por Telegram."""
     fields = body.model_dump(exclude={"id", "items"}, exclude_none=True)
     items = [it.model_dump() for it in body.items] if body.items is not None else None
-    todo = await run_in_threadpool(lambda: lg.save_todo(body.id, **fields, items=items, user_id=user_id))
+    todo = await run_in_threadpool(lambda: rm.save_todo(body.id, **fields, items=items, user_id=user_id))
     return {"todo": todo}
 
 
@@ -136,6 +139,8 @@ class ReminderIn(BaseModel):
     at: str | None = Field(default=None, max_length=20)        # 'YYYY-MM-DD HH:MM' local
     repeat: str | None = Field(default=None, max_length=20)
     todo_id: int | None = None                                  # null para desligarlo del ToDo
+    add_todo: bool = False                                      # crear también un ToDo (solo al crear)
+    urgent: bool | None = None                                  # repetir hasta confirmarlo en Telegram
 
 
 @api.get("/reminders")
@@ -146,11 +151,18 @@ async def get_reminders() -> dict:
 @api.post("/reminders")
 async def save_reminder(body: ReminderIn, user_id: str = Depends(require_user_id)) -> dict:
     """Crea (sin id) o actualiza los campos enviados. todo_id a null lo desliga del ToDo."""
-    kwargs: dict = {k: getattr(body, k) for k in ("text", "at", "repeat") if getattr(body, k) is not None}
+    kwargs: dict = {k: getattr(body, k) for k in ("text", "at", "repeat", "urgent") if getattr(body, k) is not None}
     if "todo_id" in body.model_fields_set:
         kwargs["todo_id"] = body.todo_id
-    reminder = await run_in_threadpool(lambda: rm.save_reminder(body.id, user_id=user_id, **kwargs))
+    reminder = await run_in_threadpool(
+        lambda: rm.save_reminder(body.id, user_id=user_id, add_todo=body.add_todo, **kwargs))
     return {"reminder": reminder}
+
+
+@api.post("/reminders/ack")
+async def reminder_ack(body: IdIn) -> dict:
+    """Confirma un aviso urgente: deja de repetirse."""
+    return {"reminder": await run_in_threadpool(rm.ack_reminder, body.id)}
 
 
 @api.post("/reminders/delete")

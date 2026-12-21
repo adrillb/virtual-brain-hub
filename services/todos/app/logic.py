@@ -25,13 +25,15 @@ HORIZONS = {
     "next_3_days": "Próximos 3 días",
     "week": "Esta semana",
     "month": "Este mes",
+    "date": "Fecha concreta",
     "long_term": "Largo plazo",
 }
 # Nombres que puede usar el bot o la web además de la clave.
 _ALIASES = {
     "hoy": "today", "mañana": "tomorrow", "manana": "tomorrow", "3 dias": "next_3_days", "3 días": "next_3_days", "proximos 3 dias": "next_3_days",
     "próximos 3 días": "next_3_days", "semana": "week", "esta semana": "week", "mes": "month",
-    "este mes": "month", "largo plazo": "long_term", "largo": "long_term",
+    "este mes": "month", "largo plazo": "long_term", "largo": "long_term", "fecha": "date",
+    "fecha concreta": "date", "dia": "date", "día": "date",
 }
 MAX_TAGS = 10
 
@@ -103,18 +105,20 @@ def check_date(value: str | None) -> str | None:
 
 # --- ToDos -------------------------------------------------------------------------------
 
-def group_for(due: str | None, day: date) -> str:
+def group_for(due: str | None, day: date, horizon: str | None = None) -> str:
     """Grupo en que se muestra un ToDo según lo que le queda HOY, no la etiqueta con que se puso:
-    uno de 'mañana' puesto ayer sale hoy en Hoy; uno de 'esta semana' a un día del domingo, en Mañana."""
+    uno de 'mañana' puesto ayer sale hoy en Hoy; uno de 'esta semana' a un día del domingo, en Mañana.
+    Uno de fecha concreta va bajando de sección según se acerca; más allá de este mes, en Largo plazo."""
     if due is None:
         return "long_term"
     left = (date.fromisoformat(due) - day).days
     if left < 0:
         return "overdue"
-    for horizon in ("today", "tomorrow", "next_3_days", "week", "month"):
-        if due <= due_for(horizon, day):
-            return horizon
-    return "month"  # un 'este mes' puesto a final de mes cuyo plazo cae ya en el mes siguiente
+    for h in ("today", "tomorrow", "next_3_days", "week", "month"):
+        if due <= due_for(h, day):
+            return h
+    # Fecha concreta lejana; o una semana puesta a final de mes cuyo domingo cae ya en el siguiente.
+    return "long_term" if horizon == "date" else "month"
 
 
 def with_status(todo: dict, day: date | None = None) -> dict:
@@ -122,7 +126,7 @@ def with_status(todo: dict, day: date | None = None) -> dict:
     d = day or today()
     due = todo.get("due_date")
     days_left = (date.fromisoformat(due) - d).days if due else None
-    group = group_for(due, d)
+    group = group_for(due, d, todo.get("horizon"))
     if todo.get("done_at") and group == "overdue":
         group = todo["horizon"]
     return {**todo, "days_left": days_left, "group": group,
@@ -147,7 +151,7 @@ def get_todo(todo_id: int) -> dict:
 
 def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None = None,
               horizon: str | None = None, tags: list[str] | None = None, source: str = "web",
-              user_id: str | None = None, items: list[dict] | None = None) -> dict:
+              user_id: str | None = None, items: list[dict] | None = None, due_date: str | None = None) -> dict:
     fields: dict = {}
     before = get_todo(todo_id) if todo_id is not None else None
     if before is None and (not title or not horizon):
@@ -156,10 +160,20 @@ def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None
         fields["title"] = clean_title(title)
     if note is not None:
         fields["note"] = note.strip()[:2000]
+    if due_date and horizon is None:
+        horizon = "date"   # dar un día es poner fecha concreta
     if horizon is not None:
-        # Cambiar la etiqueta recalcula la fecha límite desde hoy.
+        # Cambiar la etiqueta recalcula la fecha límite desde hoy (en fecha concreta, el día elegido).
         fields["horizon"] = resolve_horizon(horizon)
-        fields["due_date"] = due_for(fields["horizon"])
+        if fields["horizon"] == "date":
+            chosen = check_date(due_date) or (before["due_date"] if before and before["horizon"] == "date" else None)
+            if not chosen:
+                raise ServiceError("invalid_arguments", "Con 'Fecha concreta' hay que elegir el día (YYYY-MM-DD).", 422)
+            if chosen < today().isoformat() and chosen != (before or {}).get("due_date"):
+                raise ServiceError("invalid_arguments", "Esa fecha ya ha pasado.", 422)
+            fields["due_date"] = chosen
+        else:
+            fields["due_date"] = due_for(fields["horizon"])
     if items is not None:
         if len(items) > 50:
             raise ServiceError("invalid_arguments", "Máximo 50 elementos en la lista de control.", 422)
@@ -167,7 +181,7 @@ def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None
     saved = store.save_todo(todo_id, fields, clean_tags(tags) if tags is not None else None, source, items)
     todo = get_todo(saved)
     # Aviso por Telegram si pasa a ser para hoy. Desde Telegram no: el bot ya lo confirma en la conversación.
-    if (user_id and source != "telegram" and fields.get("horizon") == "today"
+    if (user_id and source != "telegram" and "horizon" in fields and todo["group"] == "today"
             and (before is None or before["group"] != "today")):
         notify_today(user_id, todo)
     return todo

@@ -1,8 +1,12 @@
 // Avisos por Telegram a un día y hora (una vez o repetidos), opcionalmente ligados a un ToDo. Datos de todos-svc.
 
-import { ActionIcon, Badge, Button, Card, Chip, Collapse, Group, Menu, Modal, Select, Stack, Text, TextInput } from "@mantine/core";
+import {
+  ActionIcon, Badge, Button, Card, Checkbox, Chip, Collapse, Group, Menu, Modal, Select, Stack, Text, TextInput,
+} from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconBell, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconRepeat, IconTrash } from "@tabler/icons-react";
+import {
+  IconBell, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconRefresh, IconRepeat, IconTrash,
+} from "@tabler/icons-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { LoadState } from "../components";
@@ -21,6 +25,8 @@ export interface Reminder {
   repeat: Repeat;
   repeat_label: string;
   active: boolean;
+  urgent: boolean;
+  waiting: boolean; // urgente enviado y sin confirmar
 }
 
 export const REPEATS: { value: Repeat; label: string }[] = [
@@ -49,11 +55,31 @@ export function whenText(at: string | null): string {
   return `${label} a las ${time}`;
 }
 
+// Para reactivar un aviso ya enviado: mañana a la misma hora (se puede cambiar antes de guardar).
+function reactivateAt(firstAt: string): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return `${isoDay(d)}T${firstAt.slice(11, 16)}`;
+}
+
+// "el 21/12 a las 18:00" (last_sent_at viene en UTC).
+function sentText(utc: string): string {
+  const d = new Date(utc);
+  return `el ${d.getDate()}/${d.getMonth() + 1} a las ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function useReminders() {
   return useApi<{ reminders: Reminder[] }>("/api/todos/reminders");
 }
 
 // --- Formulario (alta inline y edición en ventana) -------------------------------------------
+
+export function UrgentCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <Checkbox color="red" label="Urgente" checked={checked} onChange={(e) => onChange(e.currentTarget.checked)}
+      description="Se repite cada 10 min hasta que lo confirmes con el botón de Telegram (como mucho 12 h)." />
+  );
+}
 
 export interface ReminderBody {
   id?: number;
@@ -61,6 +87,8 @@ export interface ReminderBody {
   at: string;
   repeat: Repeat;
   todo_id: number | null;
+  add_todo?: boolean; // crear también un ToDo con fecha concreta (solo al crear)
+  urgent?: boolean;
 }
 
 export function ReminderForm({ initial, todos, fixedTodo, submitLabel, onSubmit, onCancel, autoFocus }: {
@@ -79,6 +107,10 @@ export function ReminderForm({ initial, todos, fixedTodo, submitLabel, onSubmit,
   const [time, setTime] = useState(initial?.at?.slice(11, 16) ?? "09:00");
   const [repeat, setRepeat] = useState<Repeat>(initial?.repeat ?? "none");
   const [todoId, setTodoId] = useState<number | null>(fixedTodo?.id ?? initial?.todo_id ?? null);
+  const [addTodo, setAddTodo] = useState(false);
+  const [urgent, setUrgent] = useState(initial?.urgent ?? false);
+  // La casilla solo tiene sentido al crear, sin ToDo elegido y sin repetición.
+  const canAddTodo = !initial?.id && !fixedTodo && todoId === null && repeat === "none";
   const [busy, setBusy] = useState(false);
   const textRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -90,12 +122,15 @@ export function ReminderForm({ initial, todos, fixedTodo, submitLabel, onSubmit,
     e.preventDefault();
     if (!valid) return;
     setBusy(true);
-    const ok = await onSubmit({ id: initial?.id, text: text.trim(), at: `${day} ${time}`, repeat, todo_id: todoId });
+    const ok = await onSubmit({ id: initial?.id, text: text.trim(), at: `${day} ${time}`, repeat, todo_id: todoId, urgent,
+      ...(canAddTodo && addTodo ? { add_todo: true } : {}) });
     setBusy(false);
     if (ok && !initial?.id) {
       setText("");
       if (!fixedTodo) setTodoId(null);
       setRepeat("none");
+      setAddTodo(false);
+      setUrgent(false);
     }
   };
 
@@ -124,6 +159,12 @@ export function ReminderForm({ initial, todos, fixedTodo, submitLabel, onSubmit,
             data={todos.map((t) => ({ value: String(t.id), label: t.title }))}
             value={todoId !== null ? String(todoId) : null} onChange={(v) => setTodoId(v ? Number(v) : null)} />
         )}
+        <UrgentCheckbox checked={urgent} onChange={setUrgent} />
+        {canAddTodo && (
+          <Checkbox color="teal" label="Añadir también a ToDos" checked={addTodo}
+            description="Con fecha concreta el día del aviso, y el aviso llevará el botón ✅ Hecho."
+            onChange={(e) => setAddTodo(e.currentTarget.checked)} />
+        )}
         <Group justify="flex-end">
           <Button variant="default" onClick={onCancel}>{initial?.id ? "Cancelar" : "Cerrar"}</Button>
           <Button type="submit" color="teal" loading={busy} disabled={!valid}>{submitLabel}</Button>
@@ -134,9 +175,10 @@ export function ReminderForm({ initial, todos, fixedTodo, submitLabel, onSubmit,
 }
 
 // Ventana para programar o editar un aviso (desde un ToDo o desde la lista).
-export function ReminderModal({ opened, title, initial, fixedTodo, todos, onClose, onSaved }: {
+export function ReminderModal({ opened, title, submitLabel = "Guardar", initial, fixedTodo, todos, onClose, onSaved }: {
   opened: boolean;
   title: string;
+  submitLabel?: string;
   initial?: Partial<ReminderBody>;
   fixedTodo?: { id: number; title: string };
   todos?: { id: number; title: string }[];
@@ -149,7 +191,7 @@ export function ReminderModal({ opened, title, initial, fixedTodo, todos, onClos
       {opened && (
         <Stack gap="xs">
           {error && <Text c="red" size="sm">{error}</Text>}
-          <ReminderForm initial={initial} fixedTodo={fixedTodo} todos={todos} submitLabel="Guardar" onCancel={onClose}
+          <ReminderForm initial={initial} fixedTodo={fixedTodo} todos={todos} submitLabel={submitLabel} onCancel={onClose}
             onSubmit={async (body) => {
               try {
                 await api.post("/api/todos/reminders", body);
@@ -182,6 +224,16 @@ export function RemindersView() {
 
   const active = (data?.reminders ?? []).filter((r) => r.active);
   const past = (data?.reminders ?? []).filter((r) => !r.active).slice(0, 20);
+
+  const ack = async (r: Reminder) => {
+    try {
+      await api.post("/api/todos/reminders/ack", { id: r.id });
+      setActionError(null);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+    reload();
+  };
 
   const remove = async (r: Reminder) => {
     if (!confirm(`¿Borrar el aviso «${r.text || r.todo?.title}»?`)) return;
@@ -229,7 +281,9 @@ export function RemindersView() {
       {active.length > 0 && (
         <Card withBorder padding="sm">
           <Stack gap={2}>
-            {active.map((r) => <ReminderRow key={r.id} r={r} onEdit={() => setEditing(r)} onDelete={() => remove(r)} />)}
+            {active.map((r) => (
+              <ReminderRow key={r.id} r={r} onEdit={() => setEditing(r)} onDelete={() => remove(r)} onAck={() => ack(r)} />
+            ))}
           </Stack>
         </Card>
       )}
@@ -242,20 +296,27 @@ export function RemindersView() {
           </Button>
           <Collapse expanded={showPast}>
             <Stack gap={2} mt={4}>
-              {past.map((r) => <ReminderRow key={r.id} r={r} onDelete={() => remove(r)} />)}
+              {past.map((r) => <ReminderRow key={r.id} r={r} onEdit={() => setEditing(r)} onDelete={() => remove(r)} />)}
             </Stack>
           </Collapse>
         </div>
       )}
 
-      <ReminderModal opened={!!editing} title="Editar aviso" todos={todos} onClose={() => setEditing(null)} onSaved={reload}
-        initial={editing ? { id: editing.id, text: editing.text, at: editing.next_at ?? editing.first_at,
-          repeat: editing.repeat, todo_id: editing.todo_id } : undefined} />
+      <ReminderModal opened={!!editing} title={editing?.active === false ? "Reactivar aviso" : "Editar aviso"}
+        submitLabel={editing?.active === false ? "Reactivar" : "Guardar"}
+        todos={todos} onClose={() => setEditing(null)} onSaved={reload}
+        initial={editing ? { id: editing.id, text: editing.text, at: editing.next_at ?? reactivateAt(editing.first_at),
+          repeat: editing.repeat, todo_id: editing.todo_id, urgent: editing.urgent } : undefined} />
     </>
   );
 }
 
-function ReminderRow({ r, onEdit, onDelete }: { r: Reminder; onEdit?: () => void; onDelete: () => void }) {
+function ReminderRow({ r, onEdit, onDelete, onAck }: {
+  r: Reminder;
+  onEdit?: () => void;
+  onDelete: () => void;
+  onAck?: () => void;
+}) {
   return (
     <Group gap="sm" wrap="nowrap" align="flex-start" py={6} style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
       <IconBell size={18} style={{ marginTop: 2, flex: "none", opacity: r.active ? 1 : 0.4 }} />
@@ -264,9 +325,19 @@ function ReminderRow({ r, onEdit, onDelete }: { r: Reminder; onEdit?: () => void
           {r.text || r.todo?.title}
         </Text>
         <Group gap={6} mt={2}>
-          <Text size="xs" c="dimmed">{whenText(r.next_at)}</Text>
+          <Text size="xs" c="dimmed">
+            {r.active ? whenText(r.next_at) : r.last_sent_at ? `Enviado ${sentText(r.last_sent_at)}` : "No se envió"}
+          </Text>
           {r.repeat !== "none" && (
             <Group gap={2}><IconRepeat size={12} color="var(--mantine-color-dimmed)" /><Text size="xs" c="dimmed">{r.repeat_label}</Text></Group>
+          )}
+          {r.urgent && <Badge size="xs" variant="light" color="red" style={{ textTransform: "none" }}>Urgente</Badge>}
+          {r.waiting && (
+            <Badge size="xs" color="red" style={{ textTransform: "none", cursor: "pointer" }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onAck?.();
+              }}>Insistiendo · confirmar</Badge>
           )}
           {r.todo && (
             <Badge size="xs" variant="light" color={r.todo.done ? "gray" : "teal"} style={{ textTransform: "none" }}>
@@ -280,7 +351,11 @@ function ReminderRow({ r, onEdit, onDelete }: { r: Reminder; onEdit?: () => void
           <ActionIcon variant="subtle" color="gray" aria-label="Opciones del aviso"><IconDots size={16} /></ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
-          {onEdit && <Menu.Item leftSection={<IconPencil size={14} />} onClick={onEdit}>Editar</Menu.Item>}
+          {onEdit && (
+            <Menu.Item leftSection={r.active ? <IconPencil size={14} /> : <IconRefresh size={14} />} onClick={onEdit}>
+              {r.active ? "Editar" : "Reactivar"}
+            </Menu.Item>
+          )}
           <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={onDelete}>Borrar</Menu.Item>
         </Menu.Dropdown>
       </Menu>

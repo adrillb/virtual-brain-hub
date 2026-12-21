@@ -1,7 +1,8 @@
 """ToDos y Objetivos en SQLite.
 
 - ToDos: título, nota, etiquetas (0-N, reutilizables) y una etiqueta temporal (horizon). Las
-  temporales con plazo guardan su fecha límite (due_date) al ponerlas; largo plazo no tiene.
+  temporales con plazo guardan su fecha límite (due_date) al ponerlas; en 'date' es el día elegido;
+  largo plazo no tiene.
 - Objetivos: título, nota y, opcionales, fecha objetivo, progreso manual e hitos.
 - Avisos: recordatorios por Telegram a un día y hora (puntuales o repetidos), opcionalmente de un ToDo.
 - Borrar es lógico (deleted_at). Los IDs son enteros cortos para poder decir "el 12" al bot.
@@ -20,8 +21,8 @@ CREATE TABLE IF NOT EXISTS todos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
-    horizon TEXT NOT NULL CHECK (horizon IN ('today', 'tomorrow', 'next_3_days', 'week', 'month', 'long_term')),
-    due_date TEXT,                            -- YYYY-MM-DD local; NULL en largo plazo
+    horizon TEXT NOT NULL CHECK (horizon IN ('today', 'tomorrow', 'next_3_days', 'week', 'month', 'date', 'long_term')),
+    due_date TEXT,                            -- YYYY-MM-DD local; NULL en largo plazo; el día elegido en 'date'
     source TEXT NOT NULL DEFAULT 'web',       -- web | telegram
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -75,6 +76,9 @@ CREATE TABLE IF NOT EXISTS reminders (
     repeat TEXT NOT NULL CHECK (repeat IN ('none', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly')),
     next_at TEXT,
     last_sent_at TEXT,                         -- UTC
+    urgent INTEGER NOT NULL DEFAULT 0,         -- 1 = se repite cada pocos minutos hasta confirmarlo
+    nag_at TEXT,                               -- próxima insistencia (local); NULL = no está esperando
+    nag_count INTEGER NOT NULL DEFAULT 0,      -- insistencias enviadas desde el último envío
     source TEXT NOT NULL DEFAULT 'web',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -107,17 +111,25 @@ class Store:
         # Las claves foráneas se desactivan mientras se recrea la tabla (no se puede dentro de una transacción).
         self._conn.execute("PRAGMA foreign_keys=OFF")
         with self._conn:
-            if exists and version < 2:
-                # v2: etiqueta temporal 'tomorrow'. SQLite no cambia un CHECK: se crea la tabla nueva,
-                # se copia y se cambia el nombre (así todo_tags sigue apuntando a "todos").
+            if exists and version < 5:
+                # v2: etiqueta temporal 'tomorrow'; v5: 'date' (fecha concreta). SQLite no cambia un CHECK:
+                # se crea la tabla nueva, se copia y se cambia el nombre (así las demás siguen apuntando a "todos").
                 ddl = _SCHEMA[_SCHEMA.index("CREATE TABLE IF NOT EXISTS todos ("):_SCHEMA.index(");") + 2]
                 self._conn.execute(ddl.replace("IF NOT EXISTS todos (", "todos_new ("))
                 self._conn.execute("INSERT INTO todos_new SELECT * FROM todos")
                 self._conn.execute("DROP TABLE todos")
                 self._conn.execute("ALTER TABLE todos_new RENAME TO todos")
             self._conn.executescript(_SCHEMA)
-            # v3: todo_items; v4: reminders y meta (tablas nuevas, sin migrar datos).
-            self._conn.execute("PRAGMA user_version = 4")
+            if exists and version < 6:
+                # v6: avisos urgentes (columnas nuevas en reminders, que existe desde v4).
+                cols = {r[1] for r in self._conn.execute("PRAGMA table_info(reminders)")}
+                if cols and "urgent" not in cols:
+                    self._conn.execute("ALTER TABLE reminders ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0")
+                    self._conn.execute("ALTER TABLE reminders ADD COLUMN nag_at TEXT")
+                    self._conn.execute("ALTER TABLE reminders ADD COLUMN nag_count INTEGER NOT NULL DEFAULT 0")
+            # v3: todo_items; v4: reminders y meta (tablas nuevas, sin migrar datos); v5: horizon 'date';
+            # v6: avisos urgentes.
+            self._conn.execute("PRAGMA user_version = 6")
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:
@@ -275,7 +287,8 @@ class Store:
 
     # --- Avisos ----------------------------------------------------------------------------
 
-    _REMINDER_COLS = "id, user_id, text, todo_id, first_at, repeat, next_at, last_sent_at, source, created_at"
+    _REMINDER_COLS = ("id, user_id, text, todo_id, first_at, repeat, next_at, last_sent_at, source, created_at, "
+                      "urgent, nag_at, nag_count")
 
     def reminders(self, include_finished: bool = True) -> list[dict]:
         where = "deleted_at IS NULL" + ("" if include_finished else " AND next_at IS NOT NULL")
@@ -290,6 +303,15 @@ class Store:
     def due_reminders(self, now_local: str) -> list[dict]:
         return self._rows(f"SELECT {self._REMINDER_COLS} FROM reminders WHERE deleted_at IS NULL "
                           "AND next_at IS NOT NULL AND next_at <= ? ORDER BY next_at", (now_local,))
+
+    def nagging_reminders(self, now_local: str) -> list[dict]:
+        return self._rows(f"SELECT {self._REMINDER_COLS} FROM reminders WHERE deleted_at IS NULL "
+                          "AND nag_at IS NOT NULL AND nag_at <= ? ORDER BY nag_at", (now_local,))
+
+    def set_nag(self, reminder_id: int, nag_at: str | None, nag_count: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE reminders SET nag_at = ?, nag_count = ? WHERE id = ?",
+                               (nag_at, nag_count, reminder_id))
 
     def save_reminder(self, reminder_id: int | None, fields: dict) -> int:
         now = _now()

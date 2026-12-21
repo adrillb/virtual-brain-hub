@@ -1,6 +1,7 @@
 import { ActionIcon, AppShell, Burger, Center, Drawer, Group, Loader, NavLink, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconBrain, IconChartPie, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
+import { IconBrain, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
+import MoneyRingIcon from "./MoneyRingIcon";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError, setUnauthorizedHandler } from "./api";
@@ -106,7 +107,7 @@ export default function App() {
             ))}
           </Stack>
           <Stack gap={6} p="sm" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
-            <NavLink label="App de gastos" leftSection={<IconChartPie size={22} stroke={1.6} />}
+            <NavLink label="App de gastos" leftSection={<MoneyRingIcon size={22} />}
               onClick={() => navigate("/dinero")}
               styles={{ root: { borderRadius: 12, padding: "12px 18px" }, label: { fontSize: 16 } }} />
             <NavLink label="Cerrar sesión" leftSection={<IconLogout size={22} stroke={1.6} />} c="dimmed"
@@ -132,7 +133,7 @@ export default function App() {
           <Group gap={4}>
           <Tooltip label="Gastos">
             <ActionIcon variant="subtle" color="teal" onClick={() => navigate("/dinero")} aria-label="Gastos">
-              <IconChartPie size={18} />
+              <MoneyRingIcon size={19} />
             </ActionIcon>
           </Tooltip>
           <Tooltip label="Cerrar sesión">

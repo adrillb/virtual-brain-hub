@@ -10,16 +10,23 @@ from . import reminders as rm
 
 registry = ToolRegistry()
 
+_DUE_PARAM = {"type": "string", "description": "Día (YYYY-MM-DD) cuando la etiqueta es date (fecha concreta)."}
+_REMIND_PARAM = {"type": "string", "description": "Hora 'HH:MM' opcional: con fecha concreta, programa un aviso "
+                                                  "por Telegram ese día a esa hora."}
+_URGENT_PARAM = {"type": "boolean", "description": "Urgente: el aviso se repite cada 10 minutos hasta que el usuario "
+                                                   "lo confirme con el botón de Telegram. Solo si lo pide."}
+
 _HORIZON_PARAM = {
     "type": "string",
     "enum": list(lg.HORIZONS),
     "description": "Etiqueta temporal: today (hoy), tomorrow (mañana), next_3_days (próximos 3 días), week (esta semana, hasta el "
-                   "domingo), month (este mes) o long_term (largo plazo, sin fecha).",
+                   "domingo), month (este mes), date (fecha concreta: indica due_date) o long_term (largo plazo, sin fecha).",
 }
 
 
 def _todo_out(t: dict) -> dict:
-    return {"id": t["id"], "title": t["title"], "when": "Atrasado" if t["group"] == "overdue" else lg.HORIZONS[t["group"]], "due_date": t["due_date"],
+    return {"id": t["id"], "title": t["title"], "when": "Atrasado" if t["group"] == "overdue" else lg.HORIZONS[t["group"]],
+            "fecha_concreta": t["horizon"] == "date", "due_date": t["due_date"],
             "overdue": t["overdue"], "tags": t["tags"], "note": t["note"] or None,
             "done": t["done_at"] is not None, "checklist": t.get("items") or None}
 
@@ -70,16 +77,21 @@ def list_todos(user_id: str, horizon: str = "", tag: str = "") -> dict:
             "note": {"type": "string", "description": "Detalles (opcional)."},
             "checklist": {"type": "array", "items": {"type": "string"},
                           "description": "Lista de control opcional: pasos o cosas a marcar dentro del ToDo."},
+            "due_date": _DUE_PARAM,
+            "remind_time": _REMIND_PARAM,
+            "remind_urgent": _URGENT_PARAM,
         },
         "required": ["title", "horizon"],
     },
     access="write",
 )
 def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = None, note: str = "",
-             checklist: list[str] | None = None) -> dict:
+             checklist: list[str] | None = None, due_date: str | None = None, remind_time: str | None = None,
+             remind_urgent: bool | None = None) -> dict:
     items = [{"title": t, "done": False} for t in checklist or []]
-    return _todo_out(lg.save_todo(None, title=title, horizon=horizon, tags=tags or [], note=note, source="telegram",
-                                  items=items))
+    return _todo_out(rm.save_todo(None, title=title, horizon=horizon, tags=tags or [], note=note, source="telegram",
+                                  items=items, due_date=due_date, remind_time=remind_time,
+                                  remind_urgent=remind_urgent, user_id=user_id))
 
 
 @registry.tool(
@@ -96,6 +108,9 @@ def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = No
             "horizon": _HORIZON_PARAM,
             "tags": {"type": "array", "items": {"type": "string"}, "description": "Sustituye todas las etiquetas."},
             "note": {"type": "string"},
+            "due_date": _DUE_PARAM,
+            "remind_time": _REMIND_PARAM,
+            "remind_urgent": _URGENT_PARAM,
             "add_items": {"type": "array", "items": {"type": "string"}, "description": "Añade a la lista de control."},
             "check_items": {"type": "array", "items": {"type": "integer"}, "description": "Marca como hechos (ids)."},
             "uncheck_items": {"type": "array", "items": {"type": "integer"}, "description": "Desmarca (ids)."},
@@ -110,6 +125,7 @@ def update_todo(user_id: str, todo_id: int, done: bool | None = None, title: str
                 horizon: str | None = None, tags: list[str] | None = None, note: str | None = None,
                 add_items: list[str] | None = None, check_items: list[int] | None = None,
                 uncheck_items: list[int] | None = None, remove_items: list[int] | None = None,
+                due_date: str | None = None, remind_time: str | None = None, remind_urgent: bool | None = None,
                 delete: bool = False) -> dict:
     if delete:
         lg.delete_todo(todo_id)
@@ -121,8 +137,10 @@ def update_todo(user_id: str, todo_id: int, done: bool | None = None, title: str
         items = [{**it, "done": (it["done"] or it["id"] in check) and it["id"] not in uncheck}
                  for it in todo["items"] if it["id"] not in remove]
         items += [{"title": t, "done": False} for t in add_items or []]
-    if items is not None or any(v is not None for v in (title, horizon, tags, note)):
-        todo = lg.save_todo(todo_id, title=title, horizon=horizon, tags=tags, note=note, items=items)
+    if items is not None or any(v is not None for v in (title, horizon, tags, note, due_date, remind_time, remind_urgent)):
+        todo = rm.save_todo(todo_id, title=title, horizon=horizon, tags=tags, note=note, items=items,
+                            due_date=due_date, remind_time=remind_time, remind_urgent=remind_urgent,
+                            source="telegram", user_id=user_id)
     if done is not None:
         todo = lg.set_done(todo_id, done)
     return _todo_out(todo)
@@ -191,6 +209,7 @@ def visible(user_id: str, tool: Tool) -> bool:
 
 def _reminder_out(r: dict) -> dict:
     return {"id": r["id"], "text": r["text"] or None, "when": rm.when_text(r["next_at"]),
+            "urgent": r["urgent"], "esperando_confirmacion": r["waiting"],
             "next_at": r["next_at"], "repeat": r["repeat_label"],
             "todo": r["todo"]["title"] if r["todo"] else None, "todo_id": r["todo_id"]}
 
@@ -213,14 +232,16 @@ _REPEAT_PARAM = {"type": "string", "enum": list(rm.REPEATS),
             "at": _AT_PARAM,
             "repeat": _REPEAT_PARAM,
             "todo_id": {"type": "integer", "description": "ToDo al que va ligado (opcional)."},
+            "urgent": _URGENT_PARAM,
         },
         "required": ["at"],
     },
     access="write",
 )
-def add_reminder(user_id: str, at: str, text: str = "", repeat: str = "none", todo_id: int | None = None) -> dict:
+def add_reminder(user_id: str, at: str, text: str = "", repeat: str = "none", todo_id: int | None = None,
+                 urgent: bool = False) -> dict:
     return _reminder_out(rm.save_reminder(None, user_id=user_id, text=text, at=at, repeat=repeat,
-                                          todo_id=todo_id, source="telegram"))
+                                          todo_id=todo_id, source="telegram", urgent=urgent))
 
 
 @registry.tool(
@@ -242,6 +263,7 @@ def list_reminders(user_id: str) -> list[dict]:
             "text": {"type": "string"},
             "at": _AT_PARAM,
             "repeat": _REPEAT_PARAM,
+            "urgent": _URGENT_PARAM,
             "delete": {"type": "boolean", "description": "true = borrarlo."},
         },
         "required": ["reminder_id"],
@@ -249,11 +271,22 @@ def list_reminders(user_id: str) -> list[dict]:
     access="write",
 )
 def update_reminder(user_id: str, reminder_id: int, text: str | None = None, at: str | None = None,
-                    repeat: str | None = None, delete: bool = False) -> dict:
+                    repeat: str | None = None, urgent: bool | None = None, delete: bool = False) -> dict:
     if delete:
         rm.delete_reminder(reminder_id)
         return {"deleted": reminder_id}
-    return _reminder_out(rm.save_reminder(reminder_id, user_id=user_id, text=text, at=at, repeat=repeat))
+    return _reminder_out(rm.save_reminder(reminder_id, user_id=user_id, text=text, at=at, repeat=repeat,
+                                          urgent=urgent))
+
+
+@registry.tool(
+    name="ack_reminder",
+    description="Confirma un aviso urgente para que deje de repetirse (p. ej. 'ya lo he visto', 'para de avisarme').",
+    parameters={"type": "object", "properties": {"reminder_id": {"type": "integer"}}, "required": ["reminder_id"]},
+    access="write",
+)
+def ack_reminder(user_id: str, reminder_id: int) -> dict:
+    return _reminder_out(rm.ack_reminder(reminder_id))
 
 
 def prompt_context(user_id: str) -> str:
@@ -263,7 +296,9 @@ def prompt_context(user_id: str) -> str:
     return (
         "Además de MeisterTask, el usuario lleva ToDos y Objetivos propios. "
         "ToDos: cosas que tiene que hacer, pequeñas o sin prisa, que no merecen una tarea de MeisterTask; cada uno "
-        "tiene una etiqueta temporal (hoy, mañana, próximos 3 días, esta semana, este mes o largo plazo) y etiquetas libres. "
+        "tiene una etiqueta temporal (hoy, mañana, próximos 3 días, esta semana, este mes, fecha concreta o largo plazo) "
+        "y etiquetas libres. Si dice un día concreto ('el 15 de enero', 'el jueves'), usa horizon date con due_date; "
+        "si además da una hora, pásala en remind_time y le llegará un aviso ese día a esa hora. "
         "Objetivos: cosas que quiere hacer pero no está obligado. "
         "Si pide 'apunta / recuérdame X' sin mencionar MeisterTask ni un proyecto, usa add_todo. "
         "Si pide que le avises a un día y hora concretos ('recuérdame mañana a las 9…', 'avísame cada lunes…'), "

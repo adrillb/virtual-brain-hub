@@ -173,6 +173,13 @@ Servicio nuevo, personal (solo Adri). Dos cosas:
     Avisos de la web, desde el menú de un ToDo o por Telegram (`add_reminder`, `list_reminders`,
     `update_reminder`). Las horas se guardan en hora local; si el servicio estuvo parado, se envían al
     volver si no han pasado más de 12 h. El aviso de "ToDo para hoy" también lleva el botón.
+  - **Fecha concreta**: etiqueta temporal con un día elegido. El ToDo baja de sección según se acerca
+    (más allá de este mes se ve en Largo plazo). Hora opcional: crea un aviso ese día a esa hora, que se
+    mueve si cambia el día. Desde Avisos, la casilla "Añadir también a ToDos" crea el ToDo con esa fecha.
+    Los avisos ya enviados se pueden reactivar con otra fecha.
+  - **Avisos urgentes**: casilla "Urgente" (en Avisos y en los ToDos con hora). El aviso se repite cada
+    10 min hasta que se confirma con el botón de Telegram (✅ Hecho, o 👀 Visto si es de un ToDo), se marca
+    el ToDo como hecho o se confirma en la web; como mucho 12 h (`TODOS_NAG_MINUTES`, `TODOS_NAG_MAX_HOURS`).
   - **Repaso mensual** el día 1 a las 09:00 (`TODOS_REVIEW_DAY`, `TODOS_REVIEW_TIME`): Objetivos abiertos
     y ToDos a largo plazo.
 

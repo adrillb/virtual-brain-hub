@@ -99,7 +99,9 @@ def describe(r: dict) -> dict:
     """Aviso con textos listos para la web y el bot."""
     out = dict(r)
     out["repeat_label"] = REPEATS[r["repeat"]]
-    out["active"] = r["next_at"] is not None
+    out["urgent"] = bool(r.get("urgent"))
+    out["waiting"] = r.get("nag_at") is not None   # urgente enviado y sin confirmar: sigue insistiendo
+    out["active"] = r["next_at"] is not None or out["waiting"]
     if r.get("todo_id"):
         todo = lg.store.todo(r["todo_id"])
         out["todo"] = {"id": todo["id"], "title": todo["title"], "done": todo["done_at"] is not None} if todo else None
@@ -133,7 +135,9 @@ def get_reminder(reminder_id: int) -> dict:
 
 def save_reminder(reminder_id: int | None, *, user_id: str, text: str | None = None, at: str | None = None,
                   repeat: str | None = None, todo_id: int | None | object = lg._UNSET,
-                  source: str = "web") -> dict:
+                  source: str = "web", add_todo: bool = False, urgent: bool | None = None) -> dict:
+    """Crea o cambia un aviso. add_todo (solo al crear, sin ToDo y sin repetición): crea también un ToDo
+    con fecha concreta el día del aviso, ya ligado."""
     current = lg.store.reminder(reminder_id) if reminder_id is not None else None
     if reminder_id is not None and current is None:
         raise ServiceError("not_found", f"No existe el aviso {reminder_id}", 404)
@@ -149,6 +153,10 @@ def save_reminder(reminder_id: int | None, *, user_id: str, text: str | None = N
         fields["todo_id"] = todo_id
     if repeat is not None:
         fields["repeat"] = clean_repeat(repeat)
+    if urgent is not None:
+        fields["urgent"] = int(bool(urgent))
+        if not urgent:
+            fields.update(nag_at=None, nag_count=0)
     if at is not None:
         fields["first_at"] = parse_at(at).strftime(FMT)
 
@@ -169,8 +177,59 @@ def save_reminder(reminder_id: int | None, *, user_id: str, text: str | None = N
         if nxt is None:
             raise ServiceError("invalid_arguments", "Esa hora ya ha pasado: elige una fecha futura.", 422)
         fields["next_at"] = nxt.strftime(FMT)
+        fields.update(nag_at=None, nag_count=0)   # reprogramado: deja de insistir en el envío anterior
+    if add_todo and current is None and not fields.get("todo_id"):
+        if fields["repeat"] != "none":
+            raise ServiceError("invalid_arguments", "Solo los avisos de una vez pueden crear un ToDo.", 422)
+        todo = lg.save_todo(None, title=fields["text"], horizon="date", due_date=fields["next_at"][:10], source=source)
+        fields["todo_id"] = todo["id"]
     saved = lg.store.save_reminder(reminder_id, fields)
     return get_reminder(saved)
+
+
+def _clean_time(value: str) -> str:
+    try:
+        return datetime.strptime(value.strip(), "%H:%M").strftime("%H:%M")
+    except ValueError:
+        raise ServiceError("invalid_arguments", "La hora del aviso debe ser HH:MM.", 422) from None
+
+
+def save_todo(todo_id: int | None, *, remind_time: str | None = None, remind_urgent: bool | None = None,
+              user_id: str | None = None, **kwargs) -> dict:
+    """Guarda un ToDo y mantiene su aviso de fecha concreta:
+    - remind_time ('HH:MM'): crea el aviso ese día a esa hora, o mueve el que ya tenga (de una vez).
+    - si cambia el día de un ToDo de fecha concreta, sus avisos de una vez pendientes se mueven a ese día."""
+    if remind_time:
+        remind_time = _clean_time(remind_time)
+    before = lg.store.todo(todo_id) if todo_id is not None else None
+    todo = lg.save_todo(todo_id, user_id=user_id, **kwargs)
+    pending = [r for r in lg.store.reminders(include_finished=False)
+               if r["todo_id"] == todo["id"] and r["repeat"] == "none"]
+    if todo["horizon"] == "date" and todo["due_date"]:
+        if remind_time:
+            at = f"{todo['due_date']} {remind_time}"
+            if pending:
+                save_reminder(pending[0]["id"], user_id=user_id or pending[0]["user_id"], at=at, urgent=remind_urgent)
+            else:
+                save_reminder(None, user_id=user_id or next(iter(sorted(config.USER_IDS)), ""), at=at,
+                              todo_id=todo["id"], source=kwargs.get("source", "web"), urgent=remind_urgent)
+        elif remind_urgent is not None and pending:
+            save_reminder(pending[0]["id"], user_id=pending[0]["user_id"], urgent=remind_urgent)
+        elif before and before["due_date"] != todo["due_date"]:
+            for r in pending:
+                at = f"{todo['due_date']} {r['next_at'][11:16]}"
+                if parse_at(at) > now_local():
+                    save_reminder(r["id"], user_id=r["user_id"], at=at)
+    elif remind_time:
+        raise ServiceError("invalid_arguments", "La hora del aviso solo vale con 'Fecha concreta'.", 422)
+    return lg.get_todo(todo["id"])
+
+
+def ack_reminder(reminder_id: int) -> dict:
+    """Confirma un aviso urgente: deja de repetirse (hasta su próximo envío, si se repite)."""
+    get_reminder(reminder_id)
+    lg.store.set_nag(reminder_id, None, 0)
+    return get_reminder(reminder_id)
 
 
 def delete_reminder(reminder_id: int) -> None:
@@ -191,23 +250,38 @@ def done_button(todo_id: int) -> dict:
             "done_text": "✅ ToDo marcado como hecho"}
 
 
-def reminder_message(r: dict) -> dict | None:
-    """Texto y botones del aviso. None si su ToDo ya está hecho o borrado (no tiene sentido avisar)."""
+def ack_button(reminder_id: int, text: str = "✅ Hecho") -> dict:
+    """Botón que confirma un aviso urgente: deja de insistir."""
+    return {"text": text, "tool": "todos__ack_reminder", "args": {"reminder_id": reminder_id},
+            "done_text": "✅ Aviso confirmado"}
+
+
+def reminder_message(r: dict, nag: int = 0) -> dict | None:
+    """Texto y botones del aviso (nag = número de insistencia de un urgente; 0 = el envío normal).
+    None si su ToDo ya está hecho o borrado (no tiene sentido avisar)."""
     lines, buttons = [], []
+    icon = "🚨" if r.get("urgent") else "⏰"
     if r["todo_id"]:
         todo = lg.store.todo(r["todo_id"])
         if todo is None or todo["done_at"]:
             return None
-        lines.append(f"⏰ {r['text'] or todo['title']}")
+        lines.append(f"{icon} {r['text'] or todo['title']}")
         if r["text"]:
             lines.append(f"📌 ToDo: {todo['title']}")
         if todo["note"]:
             lines.append(todo["note"])
         buttons.append(done_button(todo["id"]))
+        if r.get("urgent"):
+            buttons.append(ack_button(r["id"], "👀 Visto"))
     else:
-        lines.append(f"⏰ {r['text']}")
-    if r["repeat"] != "none":
+        lines.append(f"{icon} {r['text']}")
+        if r.get("urgent"):
+            buttons.append(ack_button(r["id"]))
+    if r["repeat"] != "none" and not nag:
         lines.append(f"🔁 {REPEATS[r['repeat']]}")
+    if r.get("urgent"):
+        lines.append(f"Urgente: te lo repito cada {config.NAG_MINUTES} min hasta que lo confirmes"
+                     + (f" (aviso nº {nag + 1})." if nag else "."))
     return {"user_id": r["user_id"], "text": "\n".join(lines), "buttons": buttons}
 
 
@@ -257,6 +331,25 @@ def tick(now: datetime | None = None, send=_post_notify) -> dict:
             continue
         lg.store.mark_reminder_sent(r["id"], nxt_s, sent=True)
         report["sent"].append(r["id"])
+        if r.get("urgent"):
+            lg.store.set_nag(r["id"], (now + timedelta(minutes=config.NAG_MINUTES)).strftime(FMT), 0)
+
+    # Urgentes sin confirmar: se repiten cada NAG_MINUTES (hasta NAG_MAX_HOURS).
+    report["nagged"] = []
+    max_nags = int(config.NAG_MAX_HOURS * 60 // max(config.NAG_MINUTES, 1))
+    for r in lg.store.nagging_reminders(now_s):
+        message = reminder_message(r, nag=r["nag_count"] + 1)
+        if message is None or r["nag_count"] >= max_nags:
+            lg.store.set_nag(r["id"], None, 0)   # ToDo hecho por otro lado, o ya se insistió bastante
+            continue
+        try:
+            send(message)
+        except Exception:
+            logger.exception("[Avisos] no se pudo reenviar el aviso urgente %s", r["id"])
+            report["failed"].append(r["id"])
+            continue
+        lg.store.set_nag(r["id"], (now + timedelta(minutes=config.NAG_MINUTES)).strftime(FMT), r["nag_count"] + 1)
+        report["nagged"].append(r["id"])
 
     if config.REVIEW_TIME and now.day == config.REVIEW_DAY and now_s[11:] >= config.REVIEW_TIME:
         month = now_s[:7]
@@ -292,8 +385,9 @@ class Scheduler:
         while not self._stop.is_set():
             try:
                 report = tick()
-                if report["sent"] or report["review"]:
-                    logger.info("[Avisos] enviados %s%s", report["sent"], " + repaso mensual" if report["review"] else "")
+                if report["sent"] or report["nagged"] or report["review"]:
+                    logger.info("[Avisos] enviados %s, insistencias %s%s", report["sent"], report["nagged"],
+                                " + repaso mensual" if report["review"] else "")
             except Exception:
                 logger.exception("[Avisos] fallo revisando avisos")
             self._stop.wait(TICK_S)

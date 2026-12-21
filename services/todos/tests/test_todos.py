@@ -34,7 +34,7 @@ def test_only_owner():
     assert client.get("/api/todos").status_code == 401
     assert client.get("/api/todos", headers=h(OTHER)).status_code == 403
     assert client.get("/tools", headers=h(OTHER)).json()["tools"] == []
-    assert len(client.get("/tools", headers=h()).json()["tools"]) == 8   # 5 de ToDos/Objetivos + 3 de avisos
+    assert len(client.get("/tools", headers=h()).json()["tools"]) == 9   # 5 de ToDos/Objetivos + 4 de avisos
 
 
 def test_groups_follow_the_date():

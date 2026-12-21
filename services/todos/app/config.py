@@ -19,3 +19,8 @@ INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "")
 # REVIEW_TIME vacío = sin repaso.
 REVIEW_DAY = int(os.environ.get("TODOS_REVIEW_DAY", "1"))
 REVIEW_TIME = os.environ.get("TODOS_REVIEW_TIME", "09:00").strip()
+
+# Avisos urgentes: se repiten cada NAG_MINUTES hasta que se confirman en Telegram, como mucho NAG_MAX_HOURS
+# (por si el botón no llega a pulsarse nunca, que no siga toda la noche).
+NAG_MINUTES = int(os.environ.get("TODOS_NAG_MINUTES", "10"))
+NAG_MAX_HOURS = float(os.environ.get("TODOS_NAG_MAX_HOURS", "12"))
