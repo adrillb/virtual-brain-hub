@@ -44,6 +44,7 @@ ALLOWED_POSTS = {
     ("finances", "settings"),
     ("backups", "settings"),
     ("backups", "run"),
+    ("backups", "sd-image"),
     ("todos", "tags"),
     ("todos", "tags/delete"),
     ("finances", "transactions"),

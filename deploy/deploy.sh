@@ -70,9 +70,9 @@ fi
 
 # 1. Units systemd: se instalan si la versión instalada difiere (cambio en el repo o repo movido).
 UNITS_CHANGED=false
-for unit in deploy/systemd/*.service; do
+for unit in deploy/systemd/*.service deploy/systemd/*.path; do
   target="/etc/systemd/system/$(basename "$unit")"
-  rendered="$(sed -e "s|__USER__|$(id -un)|g" -e "s|__ROOT__|$ROOT|g" "$unit")"
+  rendered="$(sed -e "s|__USER__|$(id -un)|g" -e "s|__ROOT__|$ROOT|g" -e "s|__HOME__|$HOME|g" "$unit")"
   if [[ "$rendered" != "$(cat "$target" 2>/dev/null)" ]]; then
     echo "==> Instalando $(basename "$unit")"
     printf '%s\n' "$rendered" | sudo tee "$target" >/dev/null
@@ -80,6 +80,14 @@ for unit in deploy/systemd/*.service; do
   fi
 done
 $UNITS_CHANGED && sudo systemctl daemon-reload
+
+# Script de la imagen de la SD: se ejecuta como root, así que se instala como fichero de root.
+if ! cmp -s deploy/sbin/vbh-sdimage /usr/local/sbin/vbh-sdimage; then
+  echo "==> Instalando vbh-sdimage"
+  sudo install -o root -g root -m 755 deploy/sbin/vbh-sdimage /usr/local/sbin/vbh-sdimage
+fi
+mkdir -p -m 700 "$HOME/vbh-sdimage"
+systemctl is-active --quiet vbh-sdimage.path || sudo systemctl enable --quiet --now vbh-sdimage.path
 
 # 2. Componentes
 while read -r -u 3 dir unit; do

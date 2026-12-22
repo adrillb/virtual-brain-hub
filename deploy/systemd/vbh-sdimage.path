@@ -1,0 +1,9 @@
+# Lanza vbh-sdimage.service cuando la web pide una imagen (backups-svc crea el fichero).
+[Unit]
+Description=virtual-brain-hub: petición de imagen de la SD
+
+[Path]
+PathExists=__HOME__/vbh-sdimage/request
+
+[Install]
+WantedBy=multi-user.target

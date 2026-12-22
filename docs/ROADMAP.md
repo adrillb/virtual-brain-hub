@@ -269,11 +269,19 @@ SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, com
   arranca. Un test hace copia y restauración de verdad.
 - **Si muere la SD:** `docs/RECOVERY.md` paso a paso (sistema, clonar, push-config, restaurar), probada
   una vez en seco. La imagen completa de la SD (~2-3 GB comprimida, no cabe en Telegram) irá a
-  OneDrive: decidido el 2026-12-22, sin configurar todavía.
+  OneDrive: decidido el 2026-12-22, ver «Imagen de la SD».
 - **Limpieza:** tras la primera copia buena (en la Pi y en el canal) se borran los
   `finances-before-*.db` de migraciones, confirmándolo antes.
 - **Pieza:** un servicio nuevo `backups-svc` (puerto 8104, mismo patrón que el resto: API de estado,
   ajustes y «copia ahora», programador propio) y un endpoint del bot para mandar ficheros al canal.
+
+### Imagen de la SD (acordada y construida el 2026-12-22)
+- A demanda, sin calendario: una basta, y se repite tras un cambio grande en la Pi. Los datos van en la copia diaria.
+- Botón en Ajustes > Copias de seguridad → `backups-svc` crea `~/vbh-sdimage/request` → `vbh-sdimage.path` lanza
+  `/usr/local/sbin/vbh-sdimage` como root (fichero de root, sin parámetros). El cifrado lo hace el usuario.
+- Imagen nueva con las mismas particiones e identificadores y solo lo ocupado, no los 60 GB de la tarjeta.
+- El PC la recoge (`scripts/sd-image.sh`, tarea de Windows cada 30 min), comprueba la huella y la deja en OneDrive; la
+  anterior pasa al PC. La Pi no tiene acceso a la cuenta de Microsoft: rclone pide permiso sobre todo OneDrive.
 
 ## 7. Restricciones por Pi 4 con 1-2 GB
 

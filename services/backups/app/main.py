@@ -4,6 +4,8 @@ API (con el token interno, a través del gateway para la web):
   GET  /api/status     ajustes, última copia, próxima, copias en la Pi y cuántas hay en el canal
   POST /api/settings   {"time": "HH:MM", "channel": bool}
   POST /api/run        {"channel": bool}: hace una copia ahora
+  GET  /api/sd-image   estado de la imagen completa de la SD
+  POST /api/sd-image   pide una imagen nueva (la prepara vbh-sdimage.service, ver sdimage.py)
 """
 
 import logging
@@ -15,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from svc_common import create_service
 
-from . import service
+from . import sdimage, service
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -42,6 +44,16 @@ async def save_settings(body: dict) -> dict:
 async def run_now(body: RunBody) -> dict:
     record = await run_in_threadpool(service.run, "manual", body.channel)
     return {"record": record, "status": await get_status()}
+
+
+@api.get("/sd-image")
+async def get_sd_image() -> dict:
+    return await run_in_threadpool(sdimage.status)
+
+
+@api.post("/sd-image")
+async def request_sd_image() -> dict:
+    return await run_in_threadpool(sdimage.request)
 
 
 @asynccontextmanager

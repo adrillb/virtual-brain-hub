@@ -10,6 +10,9 @@ ROOT = Path(os.environ.get("VBH_ROOT", SERVICE_DIR.parent.parent))
 TIMEZONE = os.environ.get("TIMEZONE", "Europe/Madrid")
 PUBLIC_KEY = os.environ.get("BACKUP_PUBLIC_KEY", "").strip()
 BACKUPS_DIR = Path(os.environ.get("BACKUPS_DIR", Path.home() / "vbh-backups"))
+# Imagen completa de la SD (sdimage.py). La unidad de systemd usa esta misma carpeta.
+SDIMAGE_DIR = Path(os.environ.get("VBH_SDIMAGE_DIR", Path.home() / "vbh-sdimage"))
+SDIMAGE_STATUS = Path(os.environ.get("VBH_SDIMAGE_STATUS", "/var/lib/vbh-sdimage/status.json"))
 BOT_URL = os.environ.get("BOT_URL", "").rstrip("/")
 INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "")
 DEFAULT_TIME = os.environ.get("BACKUP_TIME", "03:30").strip() or "03:30"

@@ -1,0 +1,15 @@
+# Imagen completa de la SD a petición (deploy/sbin/vbh-sdimage). La lanza vbh-sdimage.path; no se activa sola.
+[Unit]
+Description=virtual-brain-hub: imagen completa de la SD
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vbh-sdimage
+Environment=VBH_USER=__USER__ VBH_ROOT=__ROOT__ VBH_OUT=__HOME__/vbh-sdimage
+StateDirectory=vbh-sdimage
+TimeoutStartSec=3h
+# Que el bot y la web sigan respondiendo mientras tanto.
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20
+MemoryHigh=500M

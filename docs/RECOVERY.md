@@ -35,7 +35,34 @@ de `sudo` de la Pi.
 
 Si te arrepientes, lo anterior sigue en `~/vbh-restore-<fecha>/antes`, con las mismas rutas.
 
-## Si muere la tarjeta SD (rehacer la Pi)
+## Con la imagen de la SD (lo más rápido si muere la tarjeta)
+
+La imagen se pide en la web (Ajustes > Copias de seguridad > Crear imagen). La última está en
+la carpeta de OneDrive y la anterior en la del PC que elegiste (`~/.config/vbh/sd-image.conf`). Está cifrada
+con la misma clave que las copias. En otro PC, descárgala de OneDrive y pásasela al comando del paso 1.
+
+1. **Descifrarla** en el PC. Pide la clave y deja un `.img` en Descargas (necesita unos 10 GB libres):
+   ```bash
+   ./scripts/sd-image.sh open
+   ```
+2. **Grabarla** en una SD nueva (32 GB o más) con Raspberry Pi Imager: «Usar personalizado» y ese fichero.
+   Si pregunta por personalizar ajustes, que no. Ponla en la Pi y enciéndela.
+3. **Usar toda la tarjeta** (la imagen solo ocupa lo que había usado). En la Pi:
+   ```bash
+   sudo raspi-config --expand-rootfs && sudo reboot
+   ```
+4. **Poner al día el código**, desde el PC:
+   ```bash
+   ./scripts/push-config.sh usuario@pi --deploy && ./scripts/deploy-web.sh usuario@pi
+   ```
+5. **Restaurar los datos** con la última copia del canal de Telegram. Hazlo siempre: la imagen se copia con
+   todo en marcha y sus bases de datos pueden no ser exactas.
+   ```bash
+   ./scripts/restore.sh vbh-backup-AAAA-MM-DD_HHMM.tar.gz.age usuario@pi
+   ```
+6. **Borrar el `.img`** de Descargas: va sin cifrar. Si la web https no responde, `sudo tailscale up` en la Pi.
+
+## Sin imagen: rehacer la Pi desde cero
 
 1. **Sistema.** Con Raspberry Pi Imager, Raspberry Pi OS Lite (64 bits) en una SD nueva. En las
    opciones: el mismo usuario, SSH con tu clave pública y la Wi-Fi. Arranca la Pi.
@@ -64,5 +91,3 @@ Si te arrepientes, lo anterior sigue en `~/vbh-restore-<fecha>/antes`, con las m
    ```
 7. **Comprobar.** La web (Sistema: todo en marcha), un mensaje al bot y, en Ajustes > Sistema,
    «Copia ahora» para que la nueva Pi empiece a hacer copias.
-
-Pendiente: configurar la imagen completa de la SD en OneDrive (no cabe en Telegram).

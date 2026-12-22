@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Imagen completa y arrancable de la SD, comprimida y cifrada. Lo ejecuta systemd como root (vbh-sdimage.service)
+# cuando aparece ~/vbh-sdimage/request, que crea el botón de la web.
+#
+# deploy.sh lo instala en /usr/local/sbin, propiedad de root: así nadie sin permisos de administrador puede
+# cambiar lo que se ejecuta. No acepta parámetros de la petición. El cifrado y la escritura en la carpeta del
+# usuario los hace el propio usuario (runuser), no root.
+#
+# No copia la SD bloque a bloque (la SD está en uso y casi vacía): crea una imagen nueva con las mismas
+# particiones e identificadores, y copia dentro los ficheros.
+set -Eeuo pipefail
+export LC_ALL=C PATH="${VBH_TEST_PATH:-}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+: "${VBH_USER:?}" "${VBH_ROOT:?}" "${VBH_OUT:?}"
+STATE="${STATE_DIRECTORY:-/var/lib/vbh-sdimage}"
+WORK="$STATE/work"
+SRC="${VBH_SRC:-/}"
+IMG="$WORK/sd.img"
+MNT="$WORK/mnt"
+LOOP=""
+STARTED="$(date +%s)"
+MESSAGE=""
+
+status() {  # fase [error]: lo lee backups-svc para la web
+  python3 - "$STATE/status.json" "$1" "${2:-}" "$STARTED" <<'PY'
+import json, os, sys, time
+path, stage, error, started = sys.argv[1:]
+with open(path + ".tmp", "w") as f:
+    json.dump({"stage": stage, "error": error or None, "started": int(started), "at": int(time.time())}, f)
+os.chmod(path + ".tmp", 0o644)
+os.replace(path + ".tmp", path)
+PY
+}
+fail() { MESSAGE="$1"; echo "!! $1" >&2; exit 1; }
+as_user() { runuser -u "$VBH_USER" -- "$@"; }
+tool() { as_user env -C "$VBH_ROOT/services/backups" VBH_SDIMAGE_DIR="$VBH_OUT" .venv/bin/python -m app.sdimage "$@"; }
+
+cleanup() {
+  local code=$?
+  trap - EXIT
+  set +e
+  mountpoint -q "$MNT/boot/firmware" && umount "$MNT/boot/firmware"
+  mountpoint -q "$MNT" && umount "$MNT"
+  [[ -n "$LOOP" ]] && losetup -d "$LOOP"
+  # Si algo siguiera montado, borrar la carpeta borraría dentro de la imagen: solo se quita si está libre.
+  mountpoint -q "$MNT" || rm -rf --one-file-system "${STATE:?}/work"
+  if [[ $code -ne 0 ]]; then
+    tool discard
+    status error "${MESSAGE:-Ha fallado la fase «${STAGE:-inicio}» (ver journalctl -u vbh-sdimage)}"
+  fi
+  exit "$code"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM INT
+
+STAGE="preparar"
+as_user rm -f "$VBH_OUT/request"       # lo primero: si no, systemd volvería a lanzarlo
+status copying
+rm -rf --one-file-system "${STATE:?}/work"
+mkdir -p "$MNT"
+chmod 700 "$WORK"
+
+ROOT_DEV="${VBH_ROOT_DEV:-$(findmnt -no SOURCE /)}"
+BOOT_DEV="${VBH_BOOT_DEV:-$(findmnt -no SOURCE /boot/firmware)}"
+DISK="${VBH_DISK:-/dev/$(lsblk -no PKNAME "$ROOT_DEV")}"
+
+# --- Tamaño: lo ocupado más un margen, no los 60 GB de la tarjeta -------------------------------
+used_mb=$(( $(df -B1M --output=used "$SRC" | tail -1) ))
+free_mb=$(( $(df -B1M --output=avail "$STATE" | tail -1) ))
+root_mb=$(( used_mb * 115 / 100 + 1024 ))
+(( free_mb > used_mb * 17 / 10 + 1024 )) || fail "No hay sitio en la SD para preparar la imagen (libres: $((free_mb / 1024)) GB)"
+
+# --- Mismas particiones: mismo identificador de disco (PARTUUID), que es por el que arranca ------
+STAGE="crear las particiones"
+table="$(sfdisk -d "$DISK")"
+label_id="$(sed -n 's/^label-id: *//p' <<<"$table")"
+grep -q '^label: dos' <<<"$table" || fail "La tarjeta no tiene la tabla de particiones esperada"
+field() { sed -n "s|^$1 *:.*$2= *\([0-9a-fA-Fx]*\).*|\1|p" <<<"$table"; }
+boot_start="$(field "$BOOT_DEV" start)" boot_size="$(field "$BOOT_DEV" size)" boot_type="$(field "$BOOT_DEV" type)"
+root_start="$(field "$ROOT_DEV" start)"
+[[ -n "$label_id" && -n "$boot_start" && -n "$boot_size" && -n "$root_start" ]] || fail "No se pudo leer la tabla de particiones"
+root_size=$(( root_mb * 2048 ))
+truncate -s $(( (root_start + root_size + 2048) * 512 )) "$IMG"
+sfdisk --quiet "$IMG" <<PT
+label: dos
+label-id: $label_id
+unit: sectors
+
+start=$boot_start, size=$boot_size, type=$boot_type
+start=$root_start, size=$root_size, type=83
+PT
+
+LOOP="$(losetup --find --show --partscan "$IMG")"
+udevadm settle 2>/dev/null || true
+for _ in $(seq 20); do [[ -e "${LOOP}p2" ]] && break; sleep 0.5; done
+[[ -e "${LOOP}p2" ]] || fail "No aparecen las particiones de la imagen"
+
+id_of() { blkid -s "$2" -o value "$1" || true; }
+boot_id="$(id_of "$BOOT_DEV" UUID)" boot_label="$(id_of "$BOOT_DEV" LABEL)"
+root_uuid="$(id_of "$ROOT_DEV" UUID)" root_label="$(id_of "$ROOT_DEV" LABEL)"
+mkfs.vfat -F 32 -i "${boot_id//-/}" -n "${boot_label:-bootfs}" "${LOOP}p1" >/dev/null
+mkfs.ext4 -q -F -U "$root_uuid" -L "${root_label:-rootfs}" "${LOOP}p2"
+# El disco y su imagen comparten identificador: montar siempre por dispositivo, nunca por UUID.
+mount "${LOOP}p2" "$MNT"
+mkdir -p "$MNT/boot/firmware"
+mount "${LOOP}p1" "$MNT/boot/firmware"
+
+# --- Ficheros. Sin lo que se regenera solo (swap, cachés, temporales) ni la propia imagen ---------
+STAGE="copiar los ficheros"
+copy() {
+  local code=0
+  rsync "$@" || code=$?
+  # 24: algún fichero (un log, un temporal) desapareció mientras se copiaba. Es normal en un sistema en marcha.
+  [[ $code -eq 0 || $code -eq 24 ]] || return "$code"
+}
+copy -aHAXx --numeric-ids \
+  --exclude="$STATE/*" --exclude="$VBH_OUT/*" --exclude=/lost+found --exclude=/boot/firmware/'*' \
+  --exclude=/var/swap --exclude=/tmp/'*' --exclude=/var/tmp/'*' --exclude=/var/cache/apt/archives/'*.deb' \
+  --exclude="/home/*/.cache/*" \
+  "${SRC%/}/" "$MNT/"
+copy -rt "${SRC%/}/boot/firmware/" "$MNT/boot/firmware/"
+[[ -s "$MNT/boot/firmware/cmdline.txt" && -s "$MNT/etc/fstab" && -d "$MNT/usr/bin" ]] || fail "La copia ha salido incompleta"
+sync -f "$MNT"
+umount "$MNT/boot/firmware"
+umount "$MNT"
+
+STAGE="comprobar la imagen"
+status checking
+e2fsck -fn "${LOOP}p2" >/dev/null || fail "El sistema de ficheros de la imagen tiene errores"
+fsck.vfat -n "${LOOP}p1" >/dev/null || fail "La partición de arranque de la imagen tiene errores"
+losetup -d "$LOOP"
+LOOP=""
+
+STAGE="comprimir y cifrar"
+status compressing
+raw_bytes="$(stat -c %s "$IMG")"
+zstd -q -c -T3 -5 "$IMG" | tool encrypt
+rm -f "$IMG"
+tool finish "$raw_bytes"
+status done
+echo "Imagen lista en $VBH_OUT ($(( ($(date +%s) - STARTED) / 60 )) min)"
