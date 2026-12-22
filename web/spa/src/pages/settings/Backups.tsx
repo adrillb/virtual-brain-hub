@@ -135,7 +135,7 @@ export default function BackupsSettings() {
               </>
             )}
             <Text size="xs" c="dimmed">
-              Cifradas: solo se abren con tu clave privada. En la Pi se guardan 7 diarias, 4 semanales y 12 mensuales.
+              Cifradas: solo se abren con tu clave privada. En la Pi se guardan todas las de las últimas 48 horas y, de antes, 7 diarias, 4 semanales y 12 mensuales.
             </Text>
           </Stack>
         )}

@@ -7,7 +7,8 @@ Contenido (rutas dentro del .tar.gz):
   secrets/<ruta>           .env, users.json y prompt_rules.txt
   logs/journal.txt         logs de systemd de la plataforma de los últimos días
 
-Retención en la Pi: 7 diarias, 4 semanales y 12 mensuales (la más reciente de cada día, semana y mes).
+Retención en la Pi: todas las de las últimas 48 horas y, de las anteriores, 7 diarias, 4 semanales y 12
+mensuales (la más reciente de cada día, semana y mes).
 """
 
 import hashlib
@@ -33,6 +34,8 @@ from . import config
 
 logger = logging.getLogger(__name__)
 NAME = re.compile(r"^vbh-backup-(\d{4}-\d{2}-\d{2})_(\d{4})(?:-[a-z-]+)?\.tar\.gz\.age$")
+# Con una sola por día, dos despliegues seguidos borrarían la copia previa al primero, que puede ser la buena.
+KEEP_ALL_H = 48
 KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 4, 12
 
 
@@ -184,15 +187,17 @@ def list_files() -> list[dict]:
     return sorted(out, key=lambda f: f["file"], reverse=True)
 
 
-def keep_set(files: list[dict], today: date) -> set[str]:
-    """Qué copias conservar: la más reciente de cada uno de los últimos 7 días, 4 semanas y 12 meses."""
+def keep_set(files: list[dict], now: datetime) -> set[str]:
+    """Qué copias conservar: todas las de 48 h y la más reciente de cada uno de los últimos 7 días, 4 semanas y 12 meses."""
+    today = now.date()
     newest: dict[tuple, str] = {}
     for f in sorted(files, key=lambda f: f["at"]):            # la última que se ve de cada periodo gana
         d = date.fromisoformat(f["date"])
         newest[("d", d)] = f["file"]
         newest[("w", d.isocalendar()[:2])] = f["file"]
         newest[("m", (d.year, d.month))] = f["file"]
-    keep = set()
+    recent = (now - timedelta(hours=KEEP_ALL_H)).strftime("%Y-%m-%dT%H:%M")
+    keep = {f["file"] for f in files if f["at"] >= recent}
     for i in range(KEEP_DAILY):
         keep.add(newest.get(("d", today - timedelta(days=i))))
     for i in range(KEEP_WEEKLY):
@@ -207,9 +212,9 @@ def keep_set(files: list[dict], today: date) -> set[str]:
     return keep
 
 
-def prune(today: date | None = None) -> list[str]:
+def prune(now: datetime | None = None) -> list[str]:
     files = list_files()
-    keep = keep_set(files, today or now_local().date())
+    keep = keep_set(files, now or now_local())
     removed = []
     for f in files:
         if f["file"] not in keep:

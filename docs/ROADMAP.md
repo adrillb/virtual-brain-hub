@@ -256,7 +256,8 @@ SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, com
 - **Cuándo:** cada día a una hora editable en Ajustes > Sistema (empieza a las 03:30); antes de cada
   despliegue (`deploy.sh`; desde el 2026-12-23 también va al canal, con la misma rotación), y con un botón «Copia ahora» en Ajustes > Sistema (con
   opción de mandarla también al canal).
-- **En la Pi:** 7 diarias, 4 semanales y 12 mensuales.
+- **En la Pi:** todas las de las últimas 48 horas (así un segundo despliegue el mismo día no borra la copia
+  previa al primero) y, de antes, 7 diarias, 4 semanales y 12 mensuales.
 - **Fuera de la Pi:** un canal privado de Telegram con el bot actual como administrador. Cada día se
   sube la copia y se borra la del día anterior salvo si era la del domingo o la del día 1 (el bot solo
   puede borrar mensajes de menos de 48 h). El canal tiene la de hoy más las semanales y mensuales:

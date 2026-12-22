@@ -6,6 +6,9 @@ seguridad»): cifradas con `age`, en la Pi (`~/vbh-backups`) y en el canal priva
 Necesitas la **clave privada de las copias** (la línea `AGE-SECRET-KEY-…` de tu gestor de contraseñas).
 Sin ella las copias no se pueden abrir. Nunca la copies a la Pi: todo se descifra en el PC.
 
+Qué claves usa el proyecto, dónde están y cómo se renueva cada una: `./scripts/keys.py` (no enseña valores).
+Con `./scripts/keys.py copy` se copian todas, agrupadas, para el gestor de contraseñas.
+
 ## Ver qué hay en una copia (sin tocar nada)
 
 ```bash

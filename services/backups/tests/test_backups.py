@@ -75,7 +75,7 @@ def test_no_key_no_backup(monkeypatch):
     assert not config.BACKUPS_DIR.exists() or not backup.list_files()
 
 
-def test_retention_7_daily_4_weekly_12_monthly():
+def test_retention_48_hours_7_daily_4_weekly_12_monthly():
     config.BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
     start = date(2025, 1, 1)
     names = []
@@ -85,11 +85,12 @@ def test_retention_7_daily_4_weekly_12_monthly():
             n = f"vbh-backup-{d}_{hm}.tar.gz.age"
             (config.BACKUPS_DIR / n).write_bytes(b"x")
             names.append(n)
-    today = date(2026, 12, 31)
-    backup.prune(today)
+    backup.prune(datetime(2026, 12, 31, 16, 0))
     left = {f["file"] for f in backup.list_files()}
-    assert len(left) <= 7 + 4 + 12 and len(left) >= 12
-    assert "vbh-backup-2026-12-31_1500.tar.gz.age" in left and "vbh-backup-2026-12-31_0330.tar.gz.age" not in left
+    assert 12 <= len(left) <= 2 + 7 + 4 + 12
+    # De las últimas 48 h, todas; de antes, solo la última del día.
+    assert {n[11:26] for n in left if n >= "vbh-backup-2026-12-29"} == {
+        "2026-12-31_1500", "2026-12-31_0330", "2026-12-30_1500", "2026-12-30_0330", "2026-12-29_1500"}
     assert all(f"vbh-backup-2026-12-{d:02d}_1500.tar.gz.age" in left for d in range(25, 32))
     assert "vbh-backup-2026-01-31_1500.tar.gz.age" in left                      # mensual de hace 11 meses
     assert not any(n.startswith("vbh-backup-2025-") for n in left)
