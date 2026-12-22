@@ -6,6 +6,7 @@
 #                                              # una vez: tarea de Windows que la recoge sola cada 30 min
 #   ./scripts/sd-image.sh fetch                # recogerla ahora, sin esperar a la tarea
 #   ./scripts/sd-image.sh open [fichero]       # descifrarla para grabar una SD nueva (pide tu clave)
+#   ./scripts/sd-image.sh check [fichero]      # abrirla, revisarla por dentro y borrar lo descifrado (pide tu clave)
 #   ./scripts/sd-image.sh uninstall            # quitar la tarea de Windows
 #
 # La última imagen queda en la carpeta de OneDrive y la anterior en la del PC. De esas carpetas solo toca los
@@ -44,14 +45,15 @@ fetch() {
   if [[ ! -f "$CLOUD_DIR/$file" ]]; then
     find "${PC_DIR:?}/${PART:?}" -maxdepth 1 -type f -name "$PATTERN" ! -name "$file" -delete   # restos de otra a medias
     echo "Recogiendo $file ($((bytes / 1024 / 1024)) MB)"
+    # A 500 KB/s como mucho: sin límite, la descarga llegó a tirar la wifi de la Pi (VBH_BWLIMIT=0 con cable).
     # Con mala wifi se corta: sigue por donde iba, aquí o en la siguiente pasada de la tarea.
     local try ok=false
-    for try in 1 2 3 4 5 6; do
-      if rsync --inplace --partial --append --timeout=60 --info=progress2 -e "${SSH[*]}" "$HOST:vbh-sdimage/$file" "$PC_DIR/$PART/$file"; then
+    for try in 1 2 3 4 5 6 7 8; do
+      if rsync --bwlimit="${VBH_BWLIMIT:-500}" --inplace --partial --append --timeout=60 --info=progress2 -e "${SSH[*]}" "$HOST:vbh-sdimage/$file" "$PC_DIR/$PART/$file"; then
         ok=true; break
       fi
-      echo "Se ha cortado (intento $try); se reanuda en unos segundos"
-      sleep "${VBH_RETRY_S:-15}"
+      echo "Se ha cortado (intento $try); se reanuda en un momento"
+      sleep "$((try * ${VBH_RETRY_S:-20}))"
     done
     $ok || { echo "No se ha podido terminar; la próxima vez sigue por donde iba."; exit 1; }
     echo "Comprobando"
@@ -73,8 +75,8 @@ fetch() {
   echo "Guardada en $CLOUD_DIR/$file"
 }
 
-open_image() {
-  local dir="$ROOT/services/backups" file="${1:-}" out
+decrypt_to() {  # carpeta [fichero]: deja el .img en la carpeta y su ruta en OUT
+  local dir="$ROOT/services/backups" file="${2:-}"
   if [[ -z "$file" ]]; then
     load_conf
     file="$CLOUD_DIR/$(images "$CLOUD_DIR" | tail -1)"
@@ -86,8 +88,45 @@ open_image() {
     "$dir/.venv/bin/pip" install --quiet -r "$dir/requirements.txt"
   fi
   "$dir/.venv/bin/python" -c "import zstandard" 2>/dev/null || "$dir/.venv/bin/pip" install --quiet zstandard
-  out="${VBH_OPEN_DIR:-$(win_env USERPROFILE)/Downloads}/$(basename "$file" .zst.age)"
-  "$dir/.venv/bin/python" "$ROOT/scripts/open_sd_image.py" "$file" "$out" ${VBH_KEY_FILE:+--key "$VBH_KEY_FILE"}
+  OUT="$1/$(basename "$file" .zst.age)"
+  "$dir/.venv/bin/python" "$ROOT/scripts/open_sd_image.py" "$file" "$OUT" ${VBH_KEY_FILE:+--key "$VBH_KEY_FILE"}
+}
+
+check_image() {
+  export PATH="$PATH:/usr/sbin:/sbin" LC_ALL=C
+  [[ -n "${HOST:-}" ]] || load_conf
+  local table boot_start boot_size root_start fs id path bad=0
+  TMP_CHECK="$(mktemp -d "$HOME/.vbh-revision.XXXXXX")"
+  trap 'rm -rf "${TMP_CHECK:?}"' EXIT      # va sin cifrar: no dejarla nunca, ni al interrumpir
+  decrypt_to "$TMP_CHECK" "${1:-}"
+  ok() { echo "  ✓ $1"; }
+  ko() { echo "  ✗ $1"; bad=1; }
+  echo "Revisando"
+  table="$(sfdisk -d "$OUT")"
+  read -r boot_start boot_size < <(sed -n 's/.*img1 *: start= *\([0-9]*\), size= *\([0-9]*\).*/\1 \2/p' <<<"$table")
+  root_start="$(sed -n 's/.*img2 *: start= *\([0-9]*\).*/\1/p' <<<"$table")"
+  id="$(sed -n 's/^label-id: 0x//p' <<<"$table")"
+  [[ -n "$boot_start" && -n "$root_start" && -n "$id" ]] || { ko "tabla de particiones"; return 1; }
+  ok "tabla de particiones"
+  fs="$OUT?offset=$((root_start * 512))"
+  if e2fsck -fn "$fs" >/dev/null 2>&1; then ok "sistema de ficheros sin errores"; else ko "sistema de ficheros con errores"; fi
+  for path in /usr/bin/python3 /etc/fstab /etc/systemd/system/vbh-web.service /var/lib/tailscale/tailscaled.state \
+              "/home/${HOST%%@*}/$REMOTE_DIR/bot/.env" "/home/${HOST%%@*}/$REMOTE_DIR/services/finances/finances.db" \
+              "/home/${HOST%%@*}/.ssh/authorized_keys"; do
+    if debugfs -R "stat \"$path\"" "$fs" 2>/dev/null | grep '^Inode:' >/dev/null; then ok "$path"; else ko "falta $path"; fi
+  done
+  if debugfs -R "cat /etc/fstab" "$fs" 2>/dev/null | grep "PARTUUID=$id-02" >/dev/null; then ok "fstab apunta a esta imagen"; else ko "fstab no apunta a esta imagen"; fi
+  # Sin grep -q: al salir antes cortaría la tubería y, con pipefail, parecería un fallo.
+  if dd if="$OUT" bs=512 skip="$boot_start" count="$boot_size" status=none | grep -a "root=PARTUUID=$id-02" >/dev/null; then
+    ok "arranque apunta a esta imagen"; else ko "el arranque no apunta a esta imagen"; fi
+  if [[ $bad -eq 0 ]]; then echo "La imagen está bien. Lo descifrado se borra ahora."; else echo "Hay problemas: crea otra imagen."; fi
+  return $bad
+}
+
+open_image() {
+  local out
+  decrypt_to "${VBH_OPEN_DIR:-$(win_env USERPROFILE)/Downloads}" "${1:-}"
+  out="$OUT"
   cat <<TXT
 
 Lista para grabar: $(wslpath -w "$out")
@@ -133,6 +172,7 @@ case "${1:-}" in
   install) install_task "${@:2}" ;;
   uninstall) powershell.exe -NoProfile -Command "Unregister-ScheduledTask -TaskName '$TASK' -Confirm:\$false" </dev/null; echo "Tarea quitada; las imágenes siguen en su sitio." ;;
   fetch) fetch ;;
+  check) check_image "${2:-}" ;;
   open) open_image "${2:-}" ;;
-  *) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

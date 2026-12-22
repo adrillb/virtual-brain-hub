@@ -41,6 +41,8 @@ La imagen se pide en la web (Ajustes > Copias de seguridad > Crear imagen). La �
 la carpeta de OneDrive y la anterior en la del PC que elegiste (`~/.config/vbh/sd-image.conf`). Está cifrada
 con la misma clave que las copias. En otro PC, descárgala de OneDrive y pásasela al comando del paso 1.
 
+Para revisar que una imagen está bien sin grabarla: `./scripts/sd-image.sh check` (borra lo descifrado al acabar).
+
 1. **Descifrarla** en el PC. Pide la clave y deja un `.img` en Descargas (necesita unos 10 GB libres):
    ```bash
    ./scripts/sd-image.sh open
