@@ -104,6 +104,29 @@ export interface ActivityDay {
   cost_eur: number;
 }
 
+export interface OpenAIConsumption {
+  cost: number;
+  requests: number;
+  input_tokens: number; // incluye los cacheados
+  cached_tokens: number;
+  output_tokens: number;
+  audio_seconds: number;
+}
+
+// Datos reales de OpenAI. Sin clave de administración en el bot solo llega configured: false.
+export type OpenAIUsage = { configured: false } | {
+  configured: true;
+  stale: boolean;
+  currency: string;
+  from: string;
+  to: string;
+  days: (OpenAIConsumption & { date: string })[];
+  totals: OpenAIConsumption;
+  month_cost: number;
+  models: (OpenAIConsumption & { model: string })[];
+  fetched_at: string;
+};
+
 export interface BotActivity {
   from: string;
   to: string;

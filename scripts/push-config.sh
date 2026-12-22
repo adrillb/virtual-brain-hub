@@ -17,6 +17,9 @@ REPO_URL="$(git -C "$ROOT" remote get-url origin)"
 
 cd "$ROOT"
 
+# Si la red de la Pi se corta, fallar en menos de un minuto en vez de quedarse esperando.
+SSH=(ssh -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=4)
+
 # Ficheros de configuración local: los que git ignora con estos nombres.
 mapfile -t FILES < <(
   git ls-files --others --ignored --exclude-standard \
@@ -32,16 +35,16 @@ printf '    %s\n' "${FILES[@]}"
 if [[ "$MODE" == "--dry-run" ]]; then exit 0; fi
 
 # Clonar el repo si todavía no está en la Pi.
-ssh "$HOST" "test -d ~/$REMOTE_DIR/.git || { mkdir -p ~/$(dirname "$REMOTE_DIR") && git clone --quiet '$REPO_URL' ~/$REMOTE_DIR; }"
+"${SSH[@]}" "$HOST" "test -d ~/$REMOTE_DIR/.git || { mkdir -p ~/$(dirname "$REMOTE_DIR") && git clone --quiet '$REPO_URL' ~/$REMOTE_DIR; }"
 
 # --relative conserva las rutas (bot/.env -> ~/Projects/virtual-brain-hub/bot/.env).
 # --chmod: solo el usuario puede leerlos, llevan secretos.
-rsync -a --relative --chmod=F600 "${FILES[@]}" "$HOST:$REMOTE_DIR/"
+rsync -a --timeout=40 -e "${SSH[*]}" --relative --chmod=F600 "${FILES[@]}" "$HOST:$REMOTE_DIR/"
 echo "==> Configuración copiada."
 
 if [[ "$MODE" == "--deploy" ]]; then
   # -t para que sudo pueda pedir la contraseña en esta terminal.
-  ssh -t "$HOST" "cd ~/$REMOTE_DIR && ./deploy/deploy.sh --all"
+  "${SSH[@]}" -t "$HOST" "cd ~/$REMOTE_DIR && ./deploy/deploy.sh --all"
 else
   echo "Siguiente paso: ./scripts/push-config.sh $HOST --deploy"
 fi

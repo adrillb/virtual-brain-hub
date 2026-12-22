@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 
 // Carga un GET de la API, con recarga manual y, opcionalmente, periódica. Con path null no carga nada.
@@ -7,19 +7,25 @@ export function useApi<T>(path: string | null, refreshMs?: number) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Con mala red las respuestas pueden llegar desordenadas: solo vale la de la última petición.
+  const last = useRef(0);
+
   const reload = useCallback(async () => {
     if (path === null) {
       setLoading(false);
       return;
     }
+    const mine = ++last.current;
     setLoading(true);
     try {
-      setData(await api.get<T>(path));
+      const fresh = await api.get<T>(path);
+      if (mine !== last.current) return;
+      setData(fresh);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (mine === last.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (mine === last.current) setLoading(false);
     }
   }, [path]);
 

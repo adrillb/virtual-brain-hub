@@ -22,6 +22,13 @@ export const formatEur = (value: number) =>
     maximumFractionDigits: value < 1 ? 4 : 2,
   }).format(value);
 
+// Importes muy pequeños (fracciones de céntimo): dos cifras significativas, sin llegar a "0,00".
+export const formatCost = (value: number, currency: string) =>
+  new Intl.NumberFormat("es-ES", {
+    style: "currency", currency, currencyDisplay: "narrowSymbol",
+    ...(value > 0 && value < 1 ? { maximumSignificantDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  }).format(value);
+
 export const formatNumber = (value: number) => new Intl.NumberFormat("es-ES").format(value);
 
 export function formatDuration(seconds: number | null | undefined): string {

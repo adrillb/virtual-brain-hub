@@ -11,6 +11,7 @@ import { api, type BotActivity, type SystemStatus, type TasksDashboard } from ".
 import { formatMoney0, formatNumber } from "../format";
 import MoneyRingIcon from "../MoneyRingIcon";
 import { useApi } from "../useApi";
+import { Leaving, useCompleting } from "../completing";
 import type { Reminder } from "./Reminders";
 
 interface HomeTodo {
@@ -47,6 +48,17 @@ export default function HomePage() {
   const finances = useApi<{ current: MonthTotals; budget_total: number }>("/api/finances/dashboard");
   const bot = useApi<BotActivity>("/api/bot/activity?days=7");
   const system = useApi<SystemStatus>("/api/system", 60_000);
+
+  const [doneError, setDoneError] = useState<string | null>(null);
+  const { leaving, complete } = useCompleting({
+    openIds: todos.data ? todos.data.todos.filter((t) => !t.done_at).map((t) => t.id) : null,
+    save: (id) => api.post("/api/todos/todos/done", { id, done: true }).then(() => setDoneError(null)),
+    onSettled: () => {
+      todos.reload();
+      reminders.reload();
+    },
+    onError: setDoneError,
+  });
 
   const today = todayIso();
   const open = (todos.data?.todos ?? []).filter((t) => !t.done_at);
@@ -157,11 +169,7 @@ export default function HomePage() {
       )}
 
       {layout.day && <YourDay today={today} todos={open} reminders={reminders.data?.reminders ?? []}
-        tasks={tasks.data} onTodoDone={async (id) => {
-          await api.post("/api/todos/todos/done", { id, done: true }).catch(() => {});
-          todos.reload();
-          reminders.reload();
-        }} />}
+        tasks={tasks.data} leaving={leaving} error={doneError} onTodoDone={complete} />}
     </Stack>
   );
 }
@@ -217,15 +225,16 @@ interface DayItem {
   todoId?: number;
 }
 
-function YourDay({ today, todos, reminders, tasks, onTodoDone }: {
+function YourDay({ today, todos, reminders, tasks, leaving, error, onTodoDone }: {
   today: string;
   todos: HomeTodo[];
   reminders: Reminder[];
   tasks: TasksDashboard | null;
-  onTodoDone: (id: number) => Promise<void>;
+  leaving: ReadonlySet<number>;
+  error: string | null;
+  onTodoDone: (id: number) => void;
 }) {
   const navigate = useNavigate();
-  const [checking, setChecking] = useState<number | null>(null);
 
   const items = useMemo(() => {
     const out: DayItem[] = [];
@@ -257,26 +266,24 @@ function YourDay({ today, todos, reminders, tasks, onTodoDone }: {
     <Card withBorder radius="lg">
       <Group justify="space-between" mb="xs">
         <Text fw={700} fz="lg">Tu día</Text>
-        <Badge variant="light" color="gray">{items.length}</Badge>
+        <Badge variant="light" color="gray">{items.filter((it) => !it.todoId || !leaving.has(it.todoId)).length}</Badge>
       </Group>
+      {error && <Text c="red" size="sm">{error}</Text>}
       {items.length === 0 ? (
         <Text c="dimmed" ta="center" py="md">Nada pendiente para hoy. 🎉</Text>
       ) : (
         <Stack gap={0}>
           {items.map((it) => (
-            <Group key={it.key} gap="sm" wrap="nowrap" align="flex-start" py={8}
+            <Leaving key={it.key} leaving={!!it.todoId && leaving.has(it.todoId)}>
+            <Group gap="sm" wrap="nowrap" align="flex-start" py={8}
               style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
               <Text size="sm" fw={600} w={44} ta="right" c={it.time ? undefined : "dimmed"} style={{ flex: "none" }}>
                 {it.time ?? "—"}
               </Text>
               <div style={{ flex: "none", marginTop: 1 }}>
                 {it.kind === "todo" ? (
-                  <Checkbox radius="xl" color="accent" size="sm" checked={checking === it.todoId} aria-label={`Hecho: ${it.title}`}
-                    onChange={async () => {
-                      setChecking(it.todoId!);
-                      await onTodoDone(it.todoId!);
-                      setChecking(null);
-                    }} />
+                  <Checkbox radius="xl" color="accent" size="sm" checked={leaving.has(it.todoId!)} aria-label={`Hecho: ${it.title}`}
+                    classNames={{ inner: "vbh-check" }} onChange={() => onTodoDone(it.todoId!)} />
                 ) : it.kind === "reminder" ? (
                   <IconBell size={18} color={`var(--mantine-color-${it.urgent ? "red" : "accent"}-6)`} />
                 ) : (
@@ -285,7 +292,7 @@ function YourDay({ today, todos, reminders, tasks, onTodoDone }: {
               </div>
               <UnstyledButton style={{ flex: 1, minWidth: 0 }}
                 onClick={() => navigate(it.kind === "task" ? "/tareas" : "/todos")}>
-                <Text size="sm" fw={500} style={{ overflowWrap: "anywhere" }}>{it.title}</Text>
+                <Text size="sm" fw={500} style={{ overflowWrap: "anywhere" }}><span className="vbh-strike">{it.title}</span></Text>
                 <Group gap={6}>
                   {it.overdue && <Text size="xs" c="red.7" fw={600}>Atrasado</Text>}
                   {it.urgent && <Text size="xs" c="red.7">Urgente</Text>}
@@ -293,6 +300,7 @@ function YourDay({ today, todos, reminders, tasks, onTodoDone }: {
                 </Group>
               </UnstyledButton>
             </Group>
+            </Leaving>
           ))}
         </Stack>
       )}

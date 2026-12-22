@@ -10,6 +10,7 @@ from svc_common import ServiceError, create_service
 
 from . import config
 from .core import BotCore, Button
+from .openai_usage import OpenAIUsage
 
 
 class ButtonIn(BaseModel):
@@ -35,7 +36,8 @@ class BackupDelete(BaseModel):
     message_id: int
 
 
-def build_app(core: BotCore, lifespan=None):
+def build_app(core: BotCore, lifespan=None, openai_usage: OpenAIUsage | None = None):
+    usage = openai_usage or OpenAIUsage()
     notify_router = APIRouter()
 
     @notify_router.post("/notify")
@@ -93,6 +95,11 @@ def build_app(core: BotCore, lifespan=None):
         return core.store.activity(days=days, tz_name=config.TIMEZONE, names=names,
                                    price_in=config.PRICE_INPUT_EUR_PER_1M,
                                    price_out=config.PRICE_OUTPUT_EUR_PER_1M)
+
+    @api.get("/openai-usage")
+    async def get_openai_usage(days: int = Query(30, ge=1, le=180)) -> dict:
+        """Consumo y coste reales según OpenAI; {"configured": false} si no hay clave de administración."""
+        return await usage.get(days)
 
     app = create_service("bot", "0.1.0", routers=[api], lifespan=lifespan)
     app.include_router(notify_router)

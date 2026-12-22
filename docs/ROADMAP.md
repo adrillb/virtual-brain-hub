@@ -290,7 +290,7 @@ SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, com
 
 1. En el PC (Node en WSL): un script compila la SPA (`npm run build` en `web/spa`) y copia `dist/` a la Pi
    con `rsync`, como `push-config.sh`. `dist/` no entra en git.
-2. En la Pi, `deploy/deploy.sh`: `git pull`, actualiza el venv solo de los servicios cuyo `requirements.txt`
+2. En la Pi, `deploy/deploy.sh`: `git pull`, descarga dependencias solo de los servicios cuyo `requirements.txt`
    cambió, coloca el build de la SPA y reinicia solo los servicios systemd afectados.
 3. Copia de seguridad diaria de todas las SQLite (`sqlite3 .backup`) fuera de la tarjeta SD.
 

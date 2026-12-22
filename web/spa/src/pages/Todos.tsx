@@ -11,6 +11,7 @@ import {
 } from "@tabler/icons-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
+import { Leaving, useCompleting } from "../completing";
 import { LoadState } from "../components";
 import { askDelete } from "../dialogs";
 import { useApi } from "../useApi";
@@ -222,6 +223,16 @@ function TodosView() {
     reminders.reload(); // por si se ha creado o movido un aviso
     return ok;
   };
+  const { leaving, complete } = useCompleting({
+    openIds: data ? data.todos.filter((t) => !t.done_at).map((t) => t.id) : null,
+    save: (id) => api.post("/api/todos/todos/done", { id, done: true }).then(() => setActionError(null)),
+    onSettled: () => {
+      reload();
+      setDoneVersion((v) => v + 1);
+      reminders.reload();
+    },
+    onError: setActionError,
+  });
   // Total de hechos, o los de la etiqueta por la que se filtra.
   const doneTotal = tag
     ? data?.tags.filter((t) => t.name.toLowerCase() === tag.toLowerCase()).reduce((n, t) => n + t.total - t.open, 0)
@@ -266,27 +277,31 @@ function TodosView() {
       )}
 
       {sections.filter((s) => s.items.length).map((s) => (
-        <Card key={s.key} withBorder padding="sm" style={s.color ? { borderColor: "var(--mantine-color-red-6)" } : undefined}>
+        <Leaving key={s.key} leaving={s.items.every((t) => leaving.has(t.id))}>
+        <Card withBorder padding="sm" style={s.color ? { borderColor: "var(--mantine-color-red-6)" } : undefined}>
           <Group gap={8} mb={6}>
             <Text fw={700} c={s.color}>{s.label}</Text>
-            <Badge size="sm" variant="light" color={s.color ?? "gray"}>{s.items.length}</Badge>
+            <Badge size="sm" variant="light" color={s.color ?? "gray"}>{s.items.filter((t) => !leaving.has(t.id)).length}</Badge>
           </Group>
           <Stack gap={2}>
             {s.items.map((t) => (
-              <TodoRow key={t.id} todo={t} onTag={setTag} colors={colors}
-                onDone={(v) => run(() => api.post("/api/todos/todos/done", { id: t.id, done: v }))}
+              <Leaving key={t.id} leaving={leaving.has(t.id)}>
+              <TodoRow todo={t} completing={leaving.has(t.id)} onTag={setTag} colors={colors}
+                onDone={() => complete(t.id)}
                 onMove={(h) => run(() => api.post("/api/todos/todos", { id: t.id, horizon: h }))}
                 onItems={(items) => run(() => api.post("/api/todos/todos", { id: t.id, items }))}
                 reminder={nextReminder.get(t.id)}
                 onRemind={() => setReminding(t)}
                 onEdit={() => setEditing(t)}
                 onDelete={async () => await askDelete("¿Borrar este ToDo?", `«${t.title}»`) && run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
+              </Leaving>
             ))}
           </Stack>
         </Card>
+        </Leaving>
       ))}
 
-      <DoneList total={doneTotal} tag={tag} colors={colors} version={doneVersion} onTag={setTag}
+      <DoneList total={doneTotal === undefined ? undefined : doneTotal + todos.filter((t) => !t.done_at && leaving.has(t.id)).length} tag={tag} colors={colors} version={doneVersion} onTag={setTag}
         onDone={(id, v) => run(() => api.post("/api/todos/todos/done", { id, done: v }))}
         onDelete={(id) => run(() => api.post("/api/todos/todos/delete", { id }))} />
 
@@ -469,8 +484,9 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
   );
 }
 
-function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, reminder, onRemind, colors = {} }: {
+function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete, onTag, onItems, reminder, onRemind, colors = {} }: {
   todo: Todo;
+  completing?: boolean; // recién marcado: se anima y se pliega
   colors?: Record<string, string | null>;
   reminder?: Reminder;
   onRemind?: () => void;
@@ -482,22 +498,30 @@ function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, re
   onTag: (tag: string) => void;
 }) {
   const due = dueText(t);
+  // La lista de control también se marca al momento; al llegar los datos nuevos manda lo guardado.
+  const [draft, setDraft] = useState<CheckItem[] | null>(null);
+  useEffect(() => setDraft(null), [t]);
+  const items = draft ?? t.items;
   return (
     <Group gap="sm" wrap="nowrap" align="flex-start" py={6} style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
-      <Checkbox mt={2} radius="xl" color="accent" checked={!!t.done_at} onChange={(e) => onDone(e.currentTarget.checked)}
+      <Checkbox mt={2} radius="xl" color="accent" checked={completing || !!t.done_at} classNames={{ inner: "vbh-check" }} onChange={(e) => onDone(e.currentTarget.checked)}
         aria-label={`Marcar «${t.title}»`} />
       <div style={{ flex: 1, minWidth: 0 }} onClick={onEdit} role={onEdit ? "button" : undefined}>
         <Text size="sm" fw={500} td={t.done_at ? "line-through" : undefined} c={t.done_at ? "dimmed" : undefined}
           style={{ cursor: onEdit ? "pointer" : undefined, overflowWrap: "anywhere" }}>
-          {t.title}
+          <span className="vbh-strike">{t.title}</span>
         </Text>
         {t.note && <Text size="xs" c="dimmed" lineClamp={2}>{t.note}</Text>}
         {t.items.length > 0 && (
           <Stack gap={2} mt={4} onClick={(e) => e.stopPropagation()}>
-            {t.items.map((it, i) => (
+            {items.map((it, i) => (
               <Checkbox key={it.id ?? i} size="xs" color="accent" checked={it.done} label={it.title} disabled={!onItems}
                 styles={{ label: { textDecoration: it.done ? "line-through" : undefined, color: it.done ? "var(--mantine-color-dimmed)" : undefined } }}
-                onChange={(e) => onItems?.(t.items.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
+                onChange={(e) => {
+                  const next = items.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x));
+                  setDraft(next);
+                  onItems?.(next);
+                }} />
             ))}
           </Stack>
         )}
@@ -507,7 +531,7 @@ function TodoRow({ todo: t, onDone, onMove, onEdit, onDelete, onTag, onItems, re
               <Text size="xs" c={t.overdue ? "red" : "dimmed"} fw={t.overdue ? 600 : undefined}>{due}</Text>
             )}
             {t.items.length > 0 && (
-              <Text size="xs" c="dimmed">☑ {t.items.filter((x) => x.done).length}/{t.items.length}</Text>
+              <Text size="xs" c="dimmed">☑ {items.filter((x) => x.done).length}/{items.length}</Text>
             )}
             {reminder && (
               <Group gap={2} wrap="nowrap">

@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 # Despliegue en la Raspberry: git pull, venvs de lo que cambió y reinicio de lo afectado.
 #   ./deploy/deploy.sh          # despliega los cambios desde el último pull
-#   ./deploy/deploy.sh --all    # reinstala y reinicia todos los componentes
+#   ./deploy/deploy.sh --all    # reinicia todos los componentes (p. ej. tras cambiar un .env)
+#   ./deploy/deploy.sh --deps   # además, reinstala las dependencias de todos
+# Las dependencias solo se descargan si han cambiado: con mala conexión, un despliegue normal no toca internet
+# más que para el git pull.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 ALL=false
-[[ "${1:-}" == "--all" ]] && ALL=true
+DEPS=false
+case "${1:-}" in
+  "") ;;
+  --all) ALL=true ;;
+  --deps) ALL=true; DEPS=true ;;
+  *) echo "Opción desconocida: $1 (--all o --deps)"; exit 1 ;;
+esac
 
 [[ -f .env ]] || { echo "Falta $ROOT/.env (copia .env.example)"; exit 1; }
 
@@ -32,6 +41,23 @@ changed_under() {  # ¿hay cambios bajo alguna de las rutas dadas?
     grep -q "^$p" <<<"$CHANGED" && return 0
   done
   return 1
+}
+
+# Huella de lo que define las dependencias de un componente. Se guarda en su venv solo cuando la instalación
+# termina bien, así que una instalación cortada a medias se repite en el siguiente despliegue.
+deps_hash() { cat "$1/requirements.txt" libs/*/pyproject.toml | sha256sum | cut -d' ' -f1; }
+
+deps_ready() {  # ¿tiene ya el venv de $1 todo lo que pide?
+  local stamp="$1/.venv/.deps-hash" want
+  want="$(deps_hash "$1")"
+  if [[ -f "$stamp" ]]; then
+    [[ "$(cat "$stamp")" == "$want" ]]
+    return
+  fi
+  # Venv anterior a la huella: se comprueba sin internet (--no-index falla si falta algo).
+  "$1/.venv/bin/python" -c "import svc_common, fastapi" 2>/dev/null \
+    && grep -v '^-e' "$1/requirements.txt" | "$1/.venv/bin/pip" install --quiet --no-index -r /dev/stdin >/dev/null 2>&1 \
+    && echo "$want" > "$stamp"
 }
 
 # 0. Copia de seguridad antes de tocar nada (por si una migración de base de datos sale mal).
@@ -66,11 +92,13 @@ while read -r -u 3 dir unit; do
     rm -rf "$dir/.venv"
   fi
 
-  if $ALL || [[ ! -d "$dir/.venv" ]] || changed_under "$dir/requirements.txt" libs/; then
-    echo "==> Dependencias de $dir"
+  if $DEPS || [[ ! -d "$dir/.venv" ]] || ! deps_ready "$dir"; then
+    echo "==> Dependencias de $dir (se descargan de internet)"
     REBUILT=true
+    rm -f "$dir/.venv/.deps-hash"
     [[ -d "$dir/.venv" ]] || python3 -m venv "$dir/.venv"
     (cd "$dir" && .venv/bin/pip install --quiet --upgrade pip && .venv/bin/pip install --quiet -r requirements.txt)
+    deps_hash "$dir" > "$dir/.venv/.deps-hash"
   fi
 
   if $ALL || $REBUILT || $UNITS_CHANGED || changed_under "$dir/" libs/ || ! systemctl is-active --quiet "$unit"; then

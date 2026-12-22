@@ -10,6 +10,8 @@ BOT_DIR = Path(__file__).resolve().parent.parent
 TELEGRAM_TOKEN = os.environ.get("BOT_TELEGRAM_TOKEN", "")
 
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+# Solo para leer el consumo y el coste reales (openai_usage.py). Vacío = la web enseña la estimación.
+OPENAI_ADMIN_KEY = os.environ.get("OPENAI_ADMIN_KEY", "").strip()
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna")
 # Los GPT-6 Luna y Sol solo admiten herramientas en Chat Completions con "none"; razonar con herramientas
 # exige pasar a la API Responses. Vacío = no se envía (para modelos que no conocen el parámetro).

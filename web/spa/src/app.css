@@ -31,3 +31,27 @@ body { background-color: var(--vbh-page, var(--mantine-color-body)); }
 .vbh-proposals .mantine-TagsInput-option[data-combobox-selected] {
   background: color-mix(in srgb, var(--mantine-color-accent-6) 26%, var(--mantine-color-body));
 }
+
+/* Completar un ToDo: la casilla late, el texto se tacha de izquierda a derecha y la fila se pliega. */
+.vbh-row { display: grid; grid-template-rows: minmax(0, 1fr); }
+.vbh-row > div { min-width: 0; }
+.vbh-leaving { pointer-events: none; animation: vbh-fold 0.3s cubic-bezier(0.4, 0, 0.2, 1) 0.58s forwards; }
+.vbh-leaving > div { min-height: 0; overflow: hidden; }
+.vbh-leaving .vbh-check { animation: vbh-check-pop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); border-radius: 50%; }
+.vbh-strike {
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0% 1.5px;
+}
+.vbh-leaving .vbh-strike { opacity: 0.55; background-size: 100% 1.5px; transition: background-size 0.35s ease-out 0.1s, opacity 0.35s 0.1s; }
+@keyframes vbh-fold {
+  to { grid-template-rows: minmax(0, 0fr); opacity: 0; }
+}
+@keyframes vbh-check-pop {
+  0% { transform: scale(0.8); box-shadow: 0 0 0 0 color-mix(in srgb, var(--mantine-color-accent-6) 55%, transparent); }
+  45% { transform: scale(1.25); }
+  100% { transform: scale(1); box-shadow: 0 0 0 12px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vbh-leaving { animation-duration: 0.01s; animation-delay: 0.3s; }
+  .vbh-leaving .vbh-check { animation: none; }
+  .vbh-leaving .vbh-strike { transition: none; }
+}

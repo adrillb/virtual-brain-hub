@@ -1,15 +1,18 @@
 import { BarChart } from "@mantine/charts";
-import { Badge, Card, Group, SegmentedControl, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
+import { Alert, Badge, Card, Group, SegmentedControl, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
-import { useState } from "react";
-import type { BotActivity } from "../api";
+import { type ReactNode, useState } from "react";
+import type { BotActivity, OpenAIUsage } from "../api";
 import { LoadState, StatCard } from "../components";
-import { formatDateTime, formatEur, formatNumber, formatShortDay } from "../format";
+import { formatCost, formatDateTime, formatEur, formatNumber, formatShortDay } from "../format";
 import { useApi } from "../useApi";
 
 export default function BotPage() {
   const [days, setDays] = useState("30");
   const { data, error, loading } = useApi<BotActivity>(`/api/bot/activity?days=${days}`);
+  const openai = useApi<OpenAIUsage>(`/api/bot/openai-usage?days=${days}`);
+  // Mientras carga no se enseña la estimación, para que no parpadee; si falla o no hay clave, sí.
+  const estimate = openai.data ? !openai.data.configured : !!openai.error;
 
   return (
     <Stack>
@@ -27,34 +30,43 @@ export default function BotPage() {
         />
       </Group>
       <LoadState loading={loading} error={error} hasData={!!data} />
-      {data && <BotView data={data} />}
+      {data && <BotView data={data} estimate={estimate}>
+        {openai.error && (
+          <Alert color="yellow" variant="light" icon={<IconAlertTriangle size={18} />} title="Sin datos de consumo de OpenAI">
+            {openai.error}. Mientras tanto se muestra la estimación del bot.
+          </Alert>
+        )}
+        {openai.data?.configured && <OpenAIView data={openai.data} />}
+      </BotView>}
     </Stack>
   );
 }
 
-function BotView({ data }: { data: BotActivity }) {
+function BotView({ data, estimate, children }: { data: BotActivity; estimate: boolean; children: ReactNode }) {
   const { totals } = data;
   const chartData = data.days.map((d) => ({ ...d, label: formatShortDay(d.date) }));
 
   return (
     <>
-      <SimpleGrid cols={{ base: 2, sm: 4 }}>
+      <SimpleGrid cols={{ base: 2, sm: estimate ? 4 : 2 }}>
         <StatCard label="Mensajes" value={formatNumber(totals.messages)} hint={`${totals.voice} de voz`} />
-        <StatCard
+        {estimate && <StatCard
           label="Coste estimado"
           value={formatEur(totals.cost_eur)}
           hint={`${formatEur(data.price_eur_per_1m.input)} / ${formatEur(data.price_eur_per_1m.output)} por millón`}
-        />
-        <StatCard
+        />}
+        {estimate && <StatCard
           label="Tokens"
           value={formatNumber(totals.prompt_tokens + totals.completion_tokens)}
           hint={`${formatNumber(totals.prompt_tokens)} entrada · ${formatNumber(totals.completion_tokens)} salida`}
-        />
+        />}
         <StatCard label="Errores" value={totals.errors} color={totals.errors ? "red" : undefined} />
       </SimpleGrid>
 
+      {children}
+
       {/* Dos gráficas separadas: mensajes y coste tienen escalas distintas (nunca doble eje). */}
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
+      <SimpleGrid cols={{ base: 1, md: estimate ? 2 : 1 }}>
         <Card withBorder>
           <Text fw={600} mb="sm">
             Mensajes por día
@@ -70,7 +82,7 @@ function BotView({ data }: { data: BotActivity }) {
             minBarSize={0}
           />
         </Card>
-        <Card withBorder>
+        {estimate && <Card withBorder>
           <Text fw={600} mb="sm">
             Coste estimado por día
           </Text>
@@ -84,7 +96,7 @@ function BotView({ data }: { data: BotActivity }) {
             gridAxis="y"
             barProps={{ radius: [4, 4, 0, 0] }}
           />
-        </Card>
+        </Card>}
       </SimpleGrid>
 
       <SimpleGrid cols={{ base: 1, md: 2 }}>
@@ -159,10 +171,71 @@ function BotView({ data }: { data: BotActivity }) {
           </Stack>
         </Card>
       )}
-      <Text size="xs" c="dimmed">
+      {estimate && <Text size="xs" c="dimmed">
         El coste es una estimación con los tokens registrados y el precio configurado en el bot; no incluye la
         transcripción de audios.
-      </Text>
+      </Text>}
     </>
+  );
+}
+
+// Consumo real, según la API de OpenAI: de toda la cuenta, no solo de este bot.
+function OpenAIView({ data }: { data: Extract<OpenAIUsage, { configured: true }> }) {
+  const { totals } = data;
+  const money = (v: number) => formatCost(v, data.currency);
+  const cached = totals.input_tokens ? Math.round((100 * totals.cached_tokens) / totals.input_tokens) : 0;
+  const audio = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
+  const month = new Intl.DateTimeFormat("es-ES", { month: "long" }).format(new Date());
+
+  return (
+    <Card withBorder>
+      <Group justify="space-between" mb="sm" gap="xs">
+        <Text fw={700} fz="lg">Consumo de OpenAI</Text>
+        <Badge variant="light" color={data.stale ? "yellow" : "green"}>{data.stale ? "Sin actualizar" : "Dato real"}</Badge>
+      </Group>
+      <SimpleGrid cols={{ base: 2, sm: 4 }} mb="md">
+        <StatCard label="Gasto" value={money(totals.cost)} hint={`${data.days.length} días`} />
+        <StatCard label={`En ${month}`} value={money(data.month_cost)} hint="desde el día 1" />
+        <StatCard label="Peticiones" value={formatNumber(totals.requests)}
+          hint={totals.audio_seconds ? `${audio(totals.audio_seconds)} de audio` : undefined} />
+        <StatCard label="Tokens" value={formatNumber(totals.input_tokens + totals.output_tokens)}
+          hint={`${cached} % de la entrada, en caché`} />
+      </SimpleGrid>
+
+      <Text fw={600} mb="sm">Gasto por día</Text>
+      {totals.cost > 0 ? (
+        <BarChart h={220} data={data.days.map((d) => ({ ...d, label: formatShortDay(d.date) }))} dataKey="label"
+          series={[{ name: "cost", label: "Gasto", color: "indigo.6" }]} valueFormatter={money}
+          tickLine="none" gridAxis="y" barProps={{ radius: [4, 4, 0, 0] }} yAxisProps={{ width: 72 }} />
+      ) : (
+        <Text size="sm" c="dimmed">Sin gasto en este periodo.</Text>
+      )}
+
+      {data.models.length > 0 && (
+        <>
+          <Text fw={600} mt="md" mb="xs">Por modelo</Text>
+          <Stack gap={0}>
+            {data.models.map((m) => (
+              <Group key={m.model} justify="space-between" wrap="nowrap" align="flex-start" py={6}
+                style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
+                <div style={{ minWidth: 0 }}>
+                  <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>{m.model}</Text>
+                  <Text size="xs" c="dimmed">
+                    {[`${formatNumber(m.requests)} ${m.requests === 1 ? "petición" : "peticiones"}`,
+                      m.input_tokens > 0 && `${formatNumber(m.input_tokens)} tokens de entrada`,
+                      m.output_tokens > 0 && `${formatNumber(m.output_tokens)} de salida`,
+                      m.audio_seconds > 0 && `${audio(m.audio_seconds)} de audio`].filter(Boolean).join(" · ")}
+                  </Text>
+                </div>
+                <Text size="sm" fw={600} style={{ flex: "none" }}>{money(m.cost)}</Text>
+              </Group>
+            ))}
+          </Stack>
+        </>
+      )}
+      <Text size="xs" c="dimmed" mt="sm">
+        Datos de OpenAI de toda tu cuenta, con días en hora UTC. Actualizado: {formatDateTime(data.fetched_at)}.
+      </Text>
+    </Card>
   );
 }
