@@ -158,22 +158,22 @@ export default function App() {
         </Stack>
       </Drawer>
       <AppShell.Header px="md">
-        {/* Tres columnas: los lados iguales, para que el cerebro quede en el centro exacto. */}
+        {/* Tres columnas: los lados iguales, para que el título quede en el centro exacto. */}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)", alignItems: "center", height: "100%" }}>
-          <Group gap={6} wrap="nowrap">
+          <Group gap={4} wrap="nowrap">
             <ActionIcon variant="subtle" color="gray" size="lg" onClick={openMenu} aria-label="Abrir menú">
               <IconLayoutSidebar size={22} stroke={1.6} />
             </ActionIcon>
-            <UnstyledButton onClick={openMenu} aria-label="Abrir menú" style={{ minWidth: 0 }}>
-              <Group gap={6} wrap="nowrap">
-                <current.icon size={20} style={{ flex: "none" }} color={current.section ? sectionVar(current.section) : undefined} />
-                <Text fw={700} truncate>{current.label}</Text>
-              </Group>
-            </UnstyledButton>
+            <ActionIcon variant="subtle" color="accent" size="lg" onClick={() => navigate("/inicio")} aria-label="Ir al inicio">
+              <IconBrain size={26} stroke={1.7} />
+            </ActionIcon>
           </Group>
-          <ActionIcon variant="subtle" color="accent" size={44} radius="xl" onClick={() => navigate("/inicio")} aria-label="Ir al inicio">
-            <IconBrain size={30} stroke={1.6} />
-          </ActionIcon>
+          <UnstyledButton onClick={openMenu} aria-label={`${current.label}: abrir menú`} style={{ minWidth: 0 }}>
+            <Group gap={6} wrap="nowrap">
+              <current.icon size={20} style={{ flex: "none" }} color={current.section ? sectionVar(current.section) : undefined} />
+              <Text fw={700} fz="lg" truncate>{current.label}</Text>
+            </Group>
+          </UnstyledButton>
           <Group gap={4} justify="flex-end" wrap="nowrap">
           <Tooltip label="Gastos">
             <ActionIcon variant="subtle" color="teal" onClick={() => navigate("/dinero")} aria-label="Gastos">
