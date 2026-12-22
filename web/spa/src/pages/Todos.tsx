@@ -2,7 +2,7 @@
 
 import {
   ActionIcon, Badge, Button, Card, Checkbox, Chip, Collapse, Group, Menu, Modal, NumberInput, Progress,
-  SegmentedControl, Select, SimpleGrid, Stack, Switch, TagsInput, Text, Textarea, TextInput, Title,
+  SegmentedControl, Select, SimpleGrid, Stack, Switch, TagsInput, Text, Textarea, TextInput, Title, UnstyledButton,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import {
@@ -484,6 +484,27 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
   );
 }
 
+// Listas de control contraídas, por ToDo y en este dispositivo. Por defecto, desplegadas.
+const FOLDED_KEY = "vbh-todos-folded";
+const readFolded = (): number[] => {
+  try {
+    const ids = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]");
+    return Array.isArray(ids) ? ids : [];
+  } catch {
+    return [];
+  }
+};
+
+function useFolded(id: number) {
+  const [folded, setFolded] = useState(() => readFolded().includes(id));
+  const toggle = () => {
+    const others = readFolded().filter((x) => x !== id);
+    localStorage.setItem(FOLDED_KEY, JSON.stringify(folded ? others : [...others, id].slice(-200)));
+    setFolded(!folded);
+  };
+  return [folded, toggle] as const;
+}
+
 function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete, onTag, onItems, reminder, onRemind, colors = {} }: {
   todo: Todo;
   completing?: boolean; // recién marcado: se anima y se pliega
@@ -502,6 +523,7 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
   const [draft, setDraft] = useState<CheckItem[] | null>(null);
   useEffect(() => setDraft(null), [t]);
   const items = draft ?? t.items;
+  const [folded, toggleFolded] = useFolded(t.id);
   return (
     <Group gap="sm" wrap="nowrap" align="flex-start" py={6} style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
       <Checkbox mt={2} radius="xl" color="accent" checked={completing || !!t.done_at} classNames={{ inner: "vbh-check" }} onChange={(e) => onDone(e.currentTarget.checked)}
@@ -513,7 +535,19 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
         </Text>
         {t.note && <Text size="xs" c="dimmed" lineClamp={2}>{t.note}</Text>}
         {t.items.length > 0 && (
-          <Stack gap={2} mt={4} onClick={(e) => e.stopPropagation()}>
+          <UnstyledButton mt={2} py={4} pr="sm" aria-expanded={!folded} aria-label={`Lista de control de «${t.title}»`}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleFolded();
+            }}>
+            <Group gap={4} wrap="nowrap">
+              {folded ? <IconChevronRight size={14} /> : <IconChevronDown size={14} />}
+              <Text size="xs" c="dimmed">Lista · {items.filter((x) => x.done).length}/{items.length}</Text>
+            </Group>
+          </UnstyledButton>
+        )}
+        {t.items.length > 0 && <Collapse expanded={!folded}>
+          <Stack gap={2} mt={2} onClick={(e) => e.stopPropagation()}>
             {items.map((it, i) => (
               <Checkbox key={it.id ?? i} size="xs" color="accent" checked={it.done} label={it.title} disabled={!onItems}
                 styles={{ label: { textDecoration: it.done ? "line-through" : undefined, color: it.done ? "var(--mantine-color-dimmed)" : undefined } }}
@@ -524,14 +558,11 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
                 }} />
             ))}
           </Stack>
-        )}
-        {(t.tags.length > 0 || t.items.length > 0 || reminder || (due && !t.done_at)) && (
+        </Collapse>}
+        {(t.tags.length > 0 || reminder || (due && !t.done_at)) && (
           <Group gap={4} mt={2}>
             {due && !t.done_at && (
               <Text size="xs" c={t.overdue ? "red" : "dimmed"} fw={t.overdue ? 600 : undefined}>{due}</Text>
-            )}
-            {t.items.length > 0 && (
-              <Text size="xs" c="dimmed">☑ {items.filter((x) => x.done).length}/{items.length}</Text>
             )}
             {reminder && (
               <Group gap={2} wrap="nowrap">

@@ -61,7 +61,7 @@ deps_ready() {  # ¿tiene ya el venv de $1 todo lo que pide?
 }
 
 # 0. Copia de seguridad antes de tocar nada (por si una migración de base de datos sale mal).
-#    Solo en la Pi, sin canal. Si falla se avisa y se sigue: el despliegue puede ser el arreglo.
+#    Va también al canal de Telegram, como la diaria (y sustituye a la de hoy). Si falla se avisa y se sigue: el despliegue puede ser el arreglo.
 if [[ -x services/backups/.venv/bin/python && -f services/backups/.env ]]; then
   echo "==> Copia de seguridad antes de desplegar"
   ( set -a; . ./.env; . services/backups/.env; set +a

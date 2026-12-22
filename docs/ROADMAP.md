@@ -254,7 +254,7 @@ SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, com
 - **Cifrado:** con `age`. La Pi solo tiene la clave pública (cifra); la privada la genero en el PC, se
   la enseño al usuario en un fichero que abre él, la guarda en su gestor de contraseñas y la borro.
 - **Cuándo:** cada día a una hora editable en Ajustes > Sistema (empieza a las 03:30); antes de cada
-  despliegue (`deploy.sh`, solo en la Pi), y con un botón «Copia ahora» en Ajustes > Sistema (con
+  despliegue (`deploy.sh`; desde el 2026-12-23 también va al canal, con la misma rotación), y con un botón «Copia ahora» en Ajustes > Sistema (con
   opción de mandarla también al canal).
 - **En la Pi:** 7 diarias, 4 semanales y 12 mensuales.
 - **Fuera de la Pi:** un canal privado de Telegram con el bot actual como administrador. Cada día se

@@ -224,4 +224,5 @@ def caption(record: dict) -> str:
                                                 ("avisos", "avisos")) if c.get(k) is not None]
     when = datetime.fromisoformat(record["at"])
     kb = max(1, round(record["bytes"] / 1024))
-    return f"🗄️ Copia del {when:%d/%m/%Y %H:%M} · {kb} KB\n" + " · ".join(parts)
+    why = " · antes de desplegar" if record.get("reason") == "pre-deploy" else ""
+    return f"🗄️ Copia del {when:%d/%m/%Y %H:%M}{why} · {kb} KB\n" + " · ".join(parts)

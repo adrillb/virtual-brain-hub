@@ -146,6 +146,29 @@ def test_api_run_and_status():
     assert r["record"]["file"].endswith("-manual.tar.gz.age")
 
 
+def test_pre_deploy_backup_goes_to_the_channel_and_replaces_todays(monkeypatch, capsys):
+    from app import cli
+    calls = []
+
+    def bot(path, body):
+        calls.append((path, body))
+        return {"message_id": 10 + len(calls)} if path == "/backup/send" else {"deleted": True}
+
+    monkeypatch.setattr(config, "BOT_URL", "http://bot")
+    monkeypatch.setattr(service, "_bot", bot)
+    service.run("daily")
+    monkeypatch.setattr("sys.argv", ["cli", "pre-deploy"])
+    assert cli.main() == 0 and "en el canal" in capsys.readouterr().out
+    assert [p for p, _ in calls] == ["/backup/send", "/backup/send", "/backup/delete"]
+    assert "antes de desplegar" in calls[1][1]["caption"] and calls[2][1] == {"message_id": 11}
+
+    def down(path, body):
+        raise RuntimeError("bot caído")
+
+    monkeypatch.setattr(service, "_bot", down)                 # el bot no contesta: la copia vale igual
+    assert cli.main() == 0 and "no se pudo subir" in capsys.readouterr().out
+
+
 def test_failed_backup_is_recorded(monkeypatch):
     monkeypatch.setattr(config, "DATABASES", {"x": config.ROOT / "nada.db"})
     r = service.run("daily")
