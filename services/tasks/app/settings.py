@@ -14,7 +14,8 @@ from svc_common import ServiceError
 from . import config
 
 BLOCKS = {
-    "todos_upcoming": "ToDos de hoy y mañana",
+    "todos_today": "ToDos de hoy",
+    "todos_tomorrow": "ToDos de mañana",
     "todos_overdue": "ToDos atrasados",
     "meistertask": "Tareas de MeisterTask",
     "finances": "Finanzas",
@@ -35,7 +36,11 @@ def get() -> dict:
     except (OSError, ValueError):
         return data
     data.update({k: saved[k] for k in ("enabled", "time") if k in saved})
-    data["blocks"].update({k: bool(v) for k, v in (saved.get("blocks") or {}).items() if k in BLOCKS})
+    blocks = dict(saved.get("blocks") or {})
+    if "todos_upcoming" in blocks:  # antes hoy y mañana eran un solo bloque: los dos heredan su valor
+        old = blocks.pop("todos_upcoming")
+        blocks = {"todos_today": old, "todos_tomorrow": old, **blocks}
+    data["blocks"].update({k: bool(v) for k, v in blocks.items() if k in BLOCKS})
     return data
 
 

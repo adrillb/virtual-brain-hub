@@ -5,6 +5,7 @@
 import { IconArrowLeft, IconCheck, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
+import { askDelete } from "../dialogs";
 import { EXPENSE_CATEGORIES, SET_ASIDE_CATEGORIES } from "./categories";
 import Money from "./MoneyText";
 import { centsToInput, newId, parseEuros, todayIso } from "./store";
@@ -215,7 +216,7 @@ function FixedCosts({ plan, save }: {
           <span className="money-row-name">{f.name}</span>
           <EuroInput cents={f.cents} onSave={(v) => save("fixed", f.name, v, v ? "Guardado" : "Gasto fijo quitado")} />
           <button className="money-row-del" aria-label={`Quitar ${f.name}`}
-            onClick={() => confirm(`¿Quitar «${f.name}» desde este mes?`) && save("fixed", f.name, 0, "Gasto fijo quitado")}>
+            onClick={async () => await askDelete(`¿Quitar «${f.name}»?`, "Deja de contar desde este mes; los anteriores no cambian.", "Quitar") && save("fixed", f.name, 0, "Gasto fijo quitado")}>
             <IconTrash size={20} />
           </button>
         </div>
@@ -289,14 +290,14 @@ function Debts({ debts, setDebts, run }: { debts: Debt[]; setDebts: (d: Debt[]) 
                   <span className="money-row-name">{new Date(p.date).toLocaleDateString("es-ES")}</span>
                   <Money value={p.cents} />
                   <button className="money-row-del" aria-label="Borrar pago"
-                    onClick={() => confirm("¿Borrar este pago?") &&
+                    onClick={async () => await askDelete("¿Borrar este pago?") &&
                       run(() => api.post<{ debts: Debt[] }>("/api/finances/debts/payments/delete", { id: p.id }), apply, "Pago borrado")}>
                     <IconTrash size={18} />
                   </button>
                 </div>
               ))}
               <button className="money-text-btn danger"
-                onClick={() => confirm(`¿Borrar la deuda con ${d.creditor} y sus pagos?`) &&
+                onClick={async () => await askDelete(`¿Borrar la deuda con ${d.creditor}?`, "Se borran también sus pagos.") &&
                   run(() => api.post<{ debts: Debt[] }>("/api/finances/debts/delete", { id: d.id }), apply, "Deuda borrada")}>
                 Borrar deuda
               </button>
@@ -347,7 +348,7 @@ function Goals({ goals, setGoals, run }: { goals: Goal[]; setGoals: (g: Goal[]) 
               <span className="money-row-name">{g.name}</span>
               <EuroInput cents={g.price_cents} placeholder="Precio" onSave={(v) => save({ ...g, price_cents: v }, "Guardado")} />
               <button className="money-row-del" aria-label={`Borrar ${g.name}`}
-                onClick={() => confirm(`¿Borrar «${g.name}»?`) &&
+                onClick={async () => await askDelete(`¿Borrar «${g.name}»?`) &&
                   run(() => api.post<{ goals: Goal[] }>("/api/finances/goals/delete", { id: g.id }), apply, "Borrado")}>
                 <IconTrash size={18} />
               </button>

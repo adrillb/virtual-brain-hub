@@ -264,12 +264,12 @@ def delete_todo(todo_id: int) -> None:
     store.delete_todo(todo_id)
 
 
-def digest(include_overdue: bool = True, include_upcoming: bool = True) -> dict:
-    """Para el resumen diario: atrasados y/o los de hoy y mañana (pendientes), según los bloques elegidos."""
+def digest(include_overdue: bool = True, include_today: bool = True, include_tomorrow: bool = True) -> dict:
+    """Para el resumen diario: atrasados, los de hoy y los de mañana (pendientes), según los bloques elegidos."""
     todos = list_todos()
     overdue = [t for t in todos if t["overdue"]] if include_overdue else []
-    due_today = [t for t in todos if t["days_left"] == 0] if include_upcoming else []
-    tomorrow = [t for t in todos if t["days_left"] == 1] if include_upcoming else []
+    due_today = [t for t in todos if t["days_left"] == 0] if include_today else []
+    tomorrow = [t for t in todos if t["days_left"] == 1] if include_tomorrow else []
     if not (overdue or due_today or tomorrow):
         return {"text": "", "overdue": [], "today": [], "tomorrow": []}
 

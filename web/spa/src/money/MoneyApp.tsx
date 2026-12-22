@@ -1,5 +1,5 @@
 import {
-  IconCalendarEvent, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconListCheck, IconPigMoney, IconRefresh,
+  IconCalendarEvent, IconChevronLeft, IconChevronRight, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconListCheck, IconPigMoney, IconRefresh,
   IconReportMoney, IconScale, IconSearch, IconTag, IconHome,
 } from "@tabler/icons-react";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { moneyVars, useAppearance } from "../appearance";
 import AddSheet from "./AddSheet";
 import { api } from "../api";
+import { inform } from "../dialogs";
 import {
   cacheCategorySettings, type Category, type CategorySettings, EXPENSE_CATEGORIES, ringSlots, visibleExpense,
 } from "./categories";
@@ -18,7 +19,7 @@ import Settings, { type SettingsTab } from "./Settings";
 import TxnList, { type ListMode } from "./TxnList";
 import PeriodPicker from "./PeriodPicker";
 import { canShift, inPeriod, initialPeriod, type Period, periodKey, periodLabel, rememberKind, shiftPeriod } from "./period";
-import { type Txn, useTxns } from "./store";
+import { todayIso, type Txn, useTxns } from "./store";
 
 // Posición (fila, columna) de cada categoría en la rejilla de 4x5; el anillo ocupa el centro.
 const SLOTS: [number, number][] = [
@@ -139,6 +140,15 @@ export default function MoneyApp() {
     setPeriod(canShift(period) ? { ...period, anchor: date } : { kind: "month", anchor: date });
   };
 
+  // Volver al periodo de hoy: mismo tipo (día, semana, mes…); desde un rango, el último tipo usado.
+  const today = todayIso();
+  const away = period.kind === "range" || !inPeriod(period, today);
+  const isPast = period.kind === "range" ? (period.to ?? "") < today : period.anchor < today;
+  const goToday = () => {
+    setDirection(period.kind === "range" ? null : isPast ? "next" : "prev");
+    setPeriodState(period.kind === "range" ? initialPeriod() : { ...period, anchor: today });
+  };
+
   const toggleMode = () => {
     const next = listMode === "category" ? "date" : "category";
     setListMode(next);
@@ -157,7 +167,7 @@ export default function MoneyApp() {
       flash(r.imported ? `${r.imported} movimientos importados` : "No había movimientos nuevos");
       if (r.skipped) setTimeout(() => flash(`${r.skipped} ya estaban guardados`), 2300);
     } catch (e) {
-      alert(`No se pudo importar: ${e instanceof Error ? e.message : String(e)}`);
+      inform({ title: "No se pudo importar", text: e instanceof Error ? e.message : String(e), danger: true });
     }
   };
 
@@ -186,7 +196,7 @@ export default function MoneyApp() {
       }}
     >
       <header className="money-header">
-        <button className="money-icon-btn" onClick={() => navigate("/finanzas")} aria-label="Volver al panel">
+        <button className="money-icon-btn" onClick={() => navigate("/inicio")} aria-label="Ir al inicio de la web">
           <IconLayoutDashboard size={26} stroke={1.6} />
         </button>
         <div className="money-title">
@@ -241,6 +251,11 @@ export default function MoneyApp() {
         </button>
         {canShift(period) && (
           <button className="side next" onClick={() => goMonth(1)}>{periodLabel(shiftPeriod(period, 1), true)}</button>
+        )}
+        {away && (
+          <button className={`money-today ${isPast ? "is-right" : "is-left"}`} onClick={goToday} aria-label="Ir a hoy">
+            {!isPast && <IconChevronLeft size={16} stroke={2.4} />}Hoy{isPast && <IconChevronRight size={16} stroke={2.4} />}
+          </button>
         )}
       </nav>
       {picking && (

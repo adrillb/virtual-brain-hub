@@ -103,6 +103,8 @@ def test_agent_loop_runs_tools_and_sums_usage():
     assert result.reply == "Tienes Casa"
     assert result.tool_calls[0]["name"] == "tasks__get_projects"
     assert (result.prompt_tokens, result.completion_tokens) == (20, 10)
+    # GPT-6 Luna solo acepta herramientas en Chat Completions sin razonar.
+    assert all(r["reasoning_effort"] == "none" for r in llm.requests)
     system = llm.requests[0]["messages"][0]["content"]
     assert "## tasks\npermisos de 1" in system and "Fecha y hora actual" in system
     tool_msg = llm.requests[1]["messages"][-1]

@@ -3,12 +3,14 @@
 
 import { ActionIcon, Card, Group, Stack, Text, Title, UnstyledButton } from "@mantine/core";
 import {
-  IconArrowLeft, IconBrandTelegram, IconChevronRight, IconLayoutDashboard, IconListCheck, IconPalette, IconServer,
+  IconArrowLeft, IconBrandTelegram, IconChevronRight, IconDatabaseExport, IconLayoutDashboard, IconListCheck, IconPalette, IconServer,
   IconWallet,
 } from "@tabler/icons-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useSwipe } from "../useSwipe";
 import AppearanceSettings from "./settings/Appearance";
+import BackupsSettings from "./settings/Backups";
 import FinanceSettings from "./settings/Finances";
 import TelegramSettings from "./settings/Telegram";
 import SystemSettings from "./settings/System";
@@ -26,8 +28,10 @@ const SECTIONS = [
     hint: "Plazo por defecto, aviso al crear para hoy y etiquetas" },
   { value: "web", label: "Web", icon: IconLayoutDashboard, view: WebSettings,
     hint: "Modo claro u oscuro, y qué secciones se ven en el menú y en Inicio" },
+  { value: "copias", label: "Copias de seguridad", icon: IconDatabaseExport, view: BackupsSettings,
+    hint: "Última copia, hora de la diaria, canal de Telegram y copia ahora" },
   { value: "sistema", label: "Sistema", icon: IconServer, view: SystemSettings,
-    hint: "Copias de seguridad y avisos por Telegram si la Pi tiene problemas" },
+    hint: "Avisos por Telegram si la Pi tiene problemas" },
 ] as const;
 
 export default function SettingsPage() {
@@ -35,7 +39,14 @@ export default function SettingsPage() {
   const { pathname } = useLocation();
   const current = SECTIONS.findIndex((s) => pathname === `/ajustes/${s.value}`);
   const [enterFrom, setEnterFrom] = useState<"left" | "right" | null>(null);
-  const touch = useRef<{ x: number; y: number } | null>(null);
+  const go = (index: number) => {
+    const next = SECTIONS[index];
+    if (!next) return false;
+    setEnterFrom(index > current ? "right" : "left");
+    navigate(`/ajustes/${next.value}`, { replace: true });
+    return true;
+  };
+  const swipe = useSwipe((direction) => current >= 0 && go(current + (direction === "left" ? 1 : -1)));
 
   if (current < 0) {
     return (
@@ -61,29 +72,8 @@ export default function SettingsPage() {
 
   const section = SECTIONS[current];
   const View = section.view;
-  const go = (index: number) => {
-    const next = SECTIONS[index];
-    if (!next) return;
-    setEnterFrom(index > current ? "right" : "left");
-    navigate(`/ajustes/${next.value}`, { replace: true });
-  };
-
   return (
-    <Stack gap="md" maw={860}
-      onTouchStart={(e) => {
-        const target = e.target as HTMLElement;
-        touch.current = target.closest("input, textarea, table, [data-no-swipe], .mantine-ColorPicker-root") ? null
-          : { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      }}
-      onTouchEnd={(e) => {
-        const start = touch.current;
-        touch.current = null;
-        if (!start) return;
-        const dx = e.changedTouches[0].clientX - start.x;
-        const dy = e.changedTouches[0].clientY - start.y;
-        if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-        go(current + (dx < 0 ? 1 : -1));
-      }}>
+    <Stack gap="md" maw={860} {...swipe}>
       <Group gap="xs">
         <ActionIcon variant="subtle" color="gray" size="lg" onClick={() => navigate("/ajustes")} aria-label="Volver a Ajustes">
           <IconArrowLeft size={22} />

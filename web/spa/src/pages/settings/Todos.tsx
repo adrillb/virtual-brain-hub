@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { PANTONE } from "../../appearance";
 import { LoadState } from "../../components";
+import { ask, askDelete } from "../../dialogs";
 import { useApi } from "../../useApi";
 import type { TagInfo } from "../Todos";
 import { saveTodoSettings, useTodoSettings } from "./Telegram";
@@ -80,7 +81,8 @@ function TagsCard() {
     setEditing(null);
     if (!target || target === tag.name) return;
     const existing = tags.find((t) => t.name.toLowerCase() === target.toLowerCase() && t.name !== tag.name);
-    if (existing && !confirm(`Ya existe #${existing.name}. ¿Fusionar #${tag.name} en ella? Sus ToDos pasarán a #${existing.name}.`)) return;
+    if (existing && !(await ask({ title: `¿Fusionar #${tag.name} en #${existing.name}?`, confirm: "Fusionar",
+      text: `Ya existe #${existing.name}: los ToDos de #${tag.name} pasarán a ella.` }))) return;
     await run("/api/todos/tags", { name: tag.name, new_name: target });
   };
 
@@ -135,7 +137,8 @@ function TagsCard() {
                     </Tooltip>
                     <Tooltip label="Borrar">
                       <ActionIcon variant="subtle" color="red"
-                        onClick={() => confirm(`¿Borrar #${t.name}? Se quitará de ${t.total} ToDo${t.total === 1 ? "" : "s"}.`)
+                        onClick={async () => await askDelete(`¿Borrar #${t.name}?`,
+                          `Se quitará de ${t.total} ToDo${t.total === 1 ? "" : "s"}; los ToDos se quedan.`)
                           && run("/api/todos/tags/delete", { name: t.name })}
                         aria-label={`Borrar #${t.name}`}><IconTrash size={16} /></ActionIcon>
                     </Tooltip>

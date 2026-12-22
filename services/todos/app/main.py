@@ -77,7 +77,9 @@ async def get_todos(done_days: int = Query(default=7, ge=0, le=365)) -> dict:
     """Pendientes y los hechos en los últimos done_days días, con las etiquetas en uso."""
     todos = await run_in_threadpool(lg.list_todos, done_days)
     tags = await run_in_threadpool(lg.store.tags)
-    return {"today": lg.today().isoformat(), "horizons": lg.HORIZONS, "todos": todos, "tags": tags}
+    done_total = await run_in_threadpool(lg.store.done_total)
+    return {"today": lg.today().isoformat(), "horizons": lg.HORIZONS, "todos": todos, "tags": tags,
+            "done_total": done_total}
 
 
 @api.post("/todos")
@@ -156,9 +158,9 @@ async def save_settings(body: dict) -> dict:
 
 
 @api.get("/digest")
-async def get_digest(overdue: bool = Query(True), upcoming: bool = Query(True)) -> dict:
-    """Bloque de ToDos para el resumen diario de Telegram: atrasados y/o de hoy y mañana."""
-    return await run_in_threadpool(lg.digest, overdue, upcoming)
+async def get_digest(overdue: bool = Query(True), today: bool = Query(True), tomorrow: bool = Query(True)) -> dict:
+    """Bloque de ToDos para el resumen diario de Telegram: atrasados, de hoy y de mañana, cada uno por separado."""
+    return await run_in_threadpool(lg.digest, overdue, today, tomorrow)
 
 
 @api.get("/goals")

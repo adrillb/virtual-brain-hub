@@ -214,7 +214,7 @@ La apariencia sigue en el gateway (`/api/appearance`), porque es solo de la web.
   de la app y de cada categoría.
 - **Telegram** (hecho)
   - Hora del resumen diario (la misma todos los días).
-  - Bloques del resumen, cada uno activable: ToDos de hoy y mañana, ToDos atrasados, tareas de
+  - Bloques del resumen, cada uno activable: ToDos de hoy, ToDos de mañana, ToDos atrasados, tareas de
     MeisterTask y uno nuevo de Finanzas (gastado en el mes frente al presupuesto y las categorías que se pasan).
   - Repaso de Objetivos y ToDos a largo plazo: frecuencia semanal, quincenal, mensual o trimestral,
     y fecha y hora del próximo envío; los siguientes se calculan desde ahí y siempre se ve cuándo llega el próximo.
@@ -268,8 +268,8 @@ SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, com
   para los servicios, aparta lo que había, pone la copia (todo o una pieza, p. ej. solo finanzas) y
   arranca. Un test hace copia y restauración de verdad.
 - **Si muere la SD:** `docs/RECOVERY.md` paso a paso (sistema, clonar, push-config, restaurar), probada
-  una vez en seco. Dónde guardar una imagen completa de la SD queda para más adelante (no cabe en
-  Telegram: ~2-3 GB comprimida).
+  una vez en seco. La imagen completa de la SD (~2-3 GB comprimida, no cabe en Telegram) irá a
+  OneDrive: decidido el 2026-12-22, sin configurar todavía.
 - **Limpieza:** tras la primera copia buena (en la Pi y en el canal) se borran los
   `finances-before-*.db` de migraciones, confirmándolo antes.
 - **Pieza:** un servicio nuevo `backups-svc` (puerto 8104, mismo patrón que el resto: API de estado,

@@ -10,7 +10,7 @@ import { api } from "../../api";
 import { LoadState } from "../../components";
 import { useApi } from "../../useApi";
 
-type Blocks = Record<"todos_upcoming" | "todos_overdue" | "meistertask" | "finances", boolean>;
+type Blocks = Record<"todos_today" | "todos_tomorrow" | "todos_overdue" | "meistertask" | "finances", boolean>;
 
 interface SummarySettings {
   settings: { enabled: boolean; time: string; blocks: Blocks };

@@ -176,7 +176,7 @@ def test_daily_summary_includes_todos(client, monkeypatch):
     monkeypatch.setattr(daily.requests, "get", fake_get)
     body = client.get("/api/daily-summary", headers=headers(ADMIN)).json()
     assert body["text"].endswith("✅ ToDos\n📌 Hoy\n  • Comprar pilas") and "📁 Casa" in body["text"]
-    assert seen == {"url": "http://todos/api/digest?overdue=true&upcoming=true", "user": ADMIN}
+    assert seen == {"url": "http://todos/api/digest?overdue=true&today=true&tomorrow=true", "user": ADMIN}
 
     # Si todos-svc falla o no da acceso, el resumen sale igual, sin ToDos.
     monkeypatch.setattr(daily.requests, "get", lambda *a, **k: Resp(500, {}))
@@ -210,21 +210,37 @@ def test_summary_settings_and_blocks(client, monkeypatch):
     monkeypatch.setattr(config, "FINANCES_URL", "http://finances")
     monkeypatch.setattr(daily.requests, "get", fake_get)
     s = client.get("/api/settings", headers=headers(ADMIN)).json()
-    assert s["settings"]["blocks"] == {"todos_upcoming": True, "todos_overdue": True, "meistertask": True, "finances": True}
+    assert s["settings"]["blocks"] == {"todos_today": True, "todos_tomorrow": True, "todos_overdue": True,
+                                       "meistertask": True, "finances": True}
     text = client.get("/api/daily-summary", headers=headers(ADMIN)).json()["text"]
     assert "📁 Casa" in text and text.endswith("✅ ToDos\n\n💶 Finanzas · diciembre")
 
     # Sin MeisterTask ni ToDos de hoy: solo atrasados y finanzas, sin "No hay tareas".
     r = client.post("/api/settings", headers=headers(ADMIN),
-                    json={"time": "07:15", "blocks": {"meistertask": False, "todos_upcoming": False}})
+                    json={"time": "07:15", "blocks": {"meistertask": False, "todos_today": False}})
     assert r.status_code == 200 and r.json()["settings"]["time"] == "07:15"
     urls.clear()
     text = client.get("/api/daily-summary", headers=headers(ADMIN)).json()["text"]
     assert "Casa" not in text and "No hay tareas" not in text and "💶 Finanzas" in text
-    assert urls[0] == "http://todos/api/digest?overdue=true&upcoming=false"
+    assert urls[0] == "http://todos/api/digest?overdue=true&today=false&tomorrow=true"
     for bad in ({"time": "25:00"}, {"blocks": {"otro": True}}, {"color": "x"}):
         assert client.post("/api/settings", headers=headers(ADMIN), json=bad).status_code == 422
-    client.post("/api/settings", headers=headers(ADMIN), json={"blocks": {"meistertask": True, "todos_upcoming": True}})
+    client.post("/api/settings", headers=headers(ADMIN), json={"blocks": {"meistertask": True, "todos_today": True}})
+
+
+def test_summary_settings_migrate_upcoming(tmp_path, monkeypatch):
+    from app import config, settings
+
+    path = tmp_path / "settings.json"
+    path.write_text('{"time": "07:00", "blocks": {"todos_upcoming": false, "finances": false}}')
+    monkeypatch.setattr(config, "SETTINGS_FILE", path)
+    blocks = settings.get()["blocks"]
+    assert blocks == {"todos_today": False, "todos_tomorrow": False, "todos_overdue": True, "meistertask": True,
+                      "finances": False}
+    # Al guardar queda el formato nuevo y cada uno va por su lado.
+    settings.update({"blocks": {"todos_today": True}})
+    assert settings.get()["blocks"]["todos_today"] and not settings.get()["blocks"]["todos_tomorrow"]
+    assert "todos_upcoming" not in path.read_text()
 
 
 def test_search_index(client, fake_mt):

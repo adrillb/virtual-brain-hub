@@ -65,4 +65,4 @@ Si te arrepientes, lo anterior sigue en `~/vbh-restore-<fecha>/antes`, con las m
 7. **Comprobar.** La web (Sistema: todo en marcha), un mensaje al bot y, en Ajustes > Sistema,
    «Copia ahora» para que la nueva Pi empiece a hacer copias.
 
-Pendiente: dónde guardar una imagen completa de la SD (no cabe en Telegram).
+Pendiente: configurar la imagen completa de la SD en OneDrive (no cabe en Telegram).

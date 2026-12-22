@@ -12,7 +12,9 @@ import {
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { LoadState } from "../components";
+import { askDelete } from "../dialogs";
 import { useApi } from "../useApi";
+import { useSwipe } from "../useSwipe";
 import TodoSearch from "./TodoSearch";
 import { type Reminder, ReminderModal, RemindersView, UrgentCheckbox, useReminders, whenText } from "./Reminders";
 
@@ -43,6 +45,7 @@ interface TodosData {
   horizons: Record<Horizon, string>;
   todos: Todo[];
   tags: TagInfo[];
+  done_total?: number;
 }
 
 export interface TagInfo {
@@ -54,6 +57,13 @@ export interface TagInfo {
 
 // Color de cada etiqueta (Ajustes > ToDos); sin color, gris.
 const tagColor = (colors: Record<string, string | null>, name: string) => colors[name.toLowerCase()] ?? "gray";
+
+// Propuestas de etiquetas: lista teñida del color de la web y con título, para que no se confunda con el formulario.
+const tagProposals = (tags: string[]) => ({
+  data: tags.length ? [{ group: "Etiquetas que ya usas", items: tags }] : [],
+  classNames: { dropdown: "vbh-proposals" },
+  renderOption: ({ option }: { option: { value: string } }) => <Text size="sm" fw={600}>#{option.value}</Text>,
+});
 
 interface Milestone {
   id?: number;
@@ -136,7 +146,6 @@ export default function TodosPage() {
   const [tab, setTab] = useState<Tab>("todos");
   const [searching, { toggle: toggleSearch, close: closeSearch }] = useDisclosure(false);
   const [enterFrom, setEnterFrom] = useState<"left" | "right" | null>(null);
-  const touch = useRef<{ x: number; y: number } | null>(null);
 
   const go = (next: Tab) => {
     if (next === tab) return;
@@ -144,25 +153,15 @@ export default function TodosPage() {
     setTab(next);
   };
 
-  // Swipe horizontal para cambiar entre ToDos y Objetivos (no al escribir ni en listas que se desplazan).
-  const onTouchStart = (e: React.TouchEvent) => {
-    const target = e.target as HTMLElement;
-    touch.current = target.closest("input, textarea, [data-no-swipe]") ? null
-      : { x: e.touches[0].clientX, y: e.touches[0].clientY };
-  };
-  const onTouchEnd = (e: React.TouchEvent) => {
-    const start = touch.current;
-    touch.current = null;
-    if (!start) return;
-    const dx = e.changedTouches[0].clientX - start.x;
-    const dy = e.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    const next = TABS[TABS.indexOf(tab) + (dx < 0 ? 1 : -1)];
+  // Swipe horizontal para cambiar de pestaña; en la primera, hacia la derecha, abre el menú (App).
+  const swipe = useSwipe((direction) => {
+    const next = TABS[TABS.indexOf(tab) + (direction === "left" ? 1 : -1)];
     if (next) go(next);
-  };
+    return !!next;
+  });
 
   return (
-    <Stack onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ minHeight: "70vh" }}>
+    <Stack {...swipe} style={{ minHeight: "70vh" }}>
       <Group justify="space-between">
         <Title order={3}>{TAB_LABELS[tab]}</Title>
         <Group gap="xs">
@@ -209,17 +208,24 @@ function TodosView() {
   }, [reminders.data]);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
+    let ok = true;
     try {
       await fn();
       setActionError(null);
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
+      ok = false;
     }
     reload();
     setDoneVersion((v) => v + 1);
     reminders.reload(); // por si se ha creado o movido un aviso
+    return ok;
   };
+  // Total de hechos, o los de la etiqueta por la que se filtra.
+  const doneTotal = tag
+    ? data?.tags.filter((t) => t.name.toLowerCase() === tag.toLowerCase()).reduce((n, t) => n + t.total - t.open, 0)
+    : data?.done_total;
 
   const todos = useMemo(
     () => (data?.todos ?? []).filter((t) => !tag || t.tags.some((g) => g.toLowerCase() === tag.toLowerCase())),
@@ -274,13 +280,13 @@ function TodosView() {
                 reminder={nextReminder.get(t.id)}
                 onRemind={() => setReminding(t)}
                 onEdit={() => setEditing(t)}
-                onDelete={() => confirm(`¿Borrar «${t.title}»?`) && run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
+                onDelete={async () => await askDelete("¿Borrar este ToDo?", `«${t.title}»`) && run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
             ))}
           </Stack>
         </Card>
       ))}
 
-      <DoneList tag={tag} colors={colors} version={doneVersion} onTag={setTag}
+      <DoneList total={doneTotal} tag={tag} colors={colors} version={doneVersion} onTag={setTag}
         onDone={(id, v) => run(() => api.post("/api/todos/todos/done", { id, done: v }))}
         onDelete={(id) => run(() => api.post("/api/todos/todos/delete", { id }))} />
 
@@ -296,7 +302,8 @@ function TodosView() {
 // Hechos: todos, sin límite de días. Plegados; al abrirlos se cargan de 50 en 50 y se agrupan por mes.
 const MONTH_FMT = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" });
 
-function DoneList({ tag, colors, version, onTag, onDone, onDelete }: {
+function DoneList({ total, tag, colors, version, onTag, onDone, onDelete }: {
+  total: number | undefined;
   tag: string | null;
   colors: Record<string, string | null>;
   version: number;
@@ -341,7 +348,8 @@ function DoneList({ tag, colors, version, onTag, onDone, onDelete }: {
   return (
     <div>
       <Button variant="subtle" color="gray" size="compact-sm" onClick={toggle}
-        leftSection={opened ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}>
+        leftSection={opened ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+        rightSection={total !== undefined && <Badge size="sm" variant="light" color="gray">{total}</Badge>}>
         Hechos
       </Button>
       <Collapse expanded={opened}>
@@ -375,7 +383,7 @@ function DoneList({ tag, colors, version, onTag, onDone, onDelete }: {
 function QuickAdd({ tags, defaultHorizon, onAdd }: {
   tags: string[];
   defaultHorizon: Horizon;
-  onAdd: (body: object) => Promise<void>;
+  onAdd: (body: object) => Promise<boolean>;
 }) {
   // Primero solo el botón; al pulsarlo se despliega el formulario, empezando por el título.
   const [opened, setOpened] = useState(false);
@@ -414,11 +422,10 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
     e.preventDefault();
     if (!title.trim()) return;
     setBusy(true);
-    await onAdd({ title, horizon, tags: chosen, note, items,
+    const ok = await onAdd({ title, horizon, tags: chosen, note, items,
       ...(horizon === "date" ? { due_date: day, ...(time ? { remind_time: time, remind_urgent: urgent } : {}) } : {}) });
     setBusy(false);
-    reset();
-    titleRef.current?.focus(); // listo para apuntar otro
+    if (ok) close(); // si falla, el formulario se queda con lo escrito
   };
 
   return (
@@ -446,7 +453,7 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
               {horizon === "date" && (
                 <DateFields day={day} time={time} urgent={urgent} onDay={setDay} onTime={setTime} onUrgent={setUrgent} />
               )}
-              <TagsInput label="Etiquetas (opcional)" placeholder="Escribe y pulsa Enter" data={tags} value={chosen}
+              <TagsInput label="Etiquetas (opcional)" placeholder="Escribe y pulsa Enter" {...tagProposals(tags)} value={chosen}
                 onChange={setChosen} clearable acceptValueOnBlur splitChars={[","]} />
               <ChecklistEditor items={items} onChange={setItems} />
               <Textarea label="Nota (opcional)" autosize minRows={1} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
@@ -615,7 +622,7 @@ function TodoEditor({ todo, tags, reminder, onClose, onSave }: {
               onTime={(time) => setForm({ ...form, time })} onUrgent={(urgent) => setForm({ ...form, urgent })}
               timeHint={reminderTime && form.time === reminderTime ? "Ya tiene aviso a esta hora" : undefined} />
           )}
-          <TagsInput label="Etiquetas" data={tags} value={form.tags} onChange={(v) => setForm({ ...form, tags: v })}
+          <TagsInput label="Etiquetas" {...tagProposals(tags)} value={form.tags} onChange={(v) => setForm({ ...form, tags: v })}
             clearable acceptValueOnBlur splitChars={[","]} />
           <ChecklistEditor items={form.items} onChange={(items) => setForm({ ...form, items })} />
           <Textarea label="Nota" autosize minRows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} />
@@ -808,7 +815,7 @@ function GoalCard({ goal: g, run, onEdit }: {
               {g.done_at ? "Marcar como no cumplido" : "Marcar como cumplido"}
             </Menu.Item>
             <Menu.Item leftSection={<IconTrash size={14} />} color="red"
-              onClick={() => confirm(`¿Borrar el objetivo «${g.title}»?`) && run(() => api.post("/api/todos/goals/delete", { id: g.id }))}>
+              onClick={async () => await askDelete("¿Borrar este objetivo?", `«${g.title}»`) && run(() => api.post("/api/todos/goals/delete", { id: g.id }))}>
               Borrar
             </Menu.Item>
           </Menu.Dropdown>

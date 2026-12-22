@@ -7,6 +7,7 @@ import { StrictMode, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { Dialogs } from "./dialogs";
 import { type Appearance, AppearanceProvider, buildCssResolver, buildTheme } from "./appearance";
 
 function Themed({ appearance }: { appearance: Appearance }) {
@@ -16,6 +17,7 @@ function Themed({ appearance }: { appearance: Appearance }) {
     <MantineProvider theme={theme} cssVariablesResolver={resolver} defaultColorScheme="auto"
       forceColorScheme={appearance.layout.mode === "auto" ? undefined : appearance.layout.mode}>
       <App />
+      <Dialogs />
     </MantineProvider>
   );
 }

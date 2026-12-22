@@ -10,6 +10,7 @@ import {
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { LoadState } from "../components";
+import { askDelete } from "../dialogs";
 import { useApi } from "../useApi";
 
 export type Repeat = "none" | "daily" | "weekdays" | "weekly" | "monthly" | "yearly";
@@ -236,7 +237,7 @@ export function RemindersView() {
   };
 
   const remove = async (r: Reminder) => {
-    if (!confirm(`¿Borrar el aviso «${r.text || r.todo?.title}»?`)) return;
+    if (!(await askDelete("¿Borrar este aviso?", `«${r.text || r.todo?.title}»`))) return;
     try {
       await api.post("/api/todos/reminders/delete", { id: r.id });
       setActionError(null);

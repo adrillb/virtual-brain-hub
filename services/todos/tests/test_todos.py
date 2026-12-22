@@ -263,6 +263,24 @@ def test_digest_blocks():
     c.commit()
     both = client.get("/api/digest", headers=h()).json()
     assert len(both["overdue"]) == 1 and len(both["today"]) == 1
-    only_overdue = client.get("/api/digest?upcoming=false", headers=h()).json()
+    only_overdue = client.get("/api/digest?today=false&tomorrow=false", headers=h()).json()
     assert only_overdue["today"] == [] and "Viejo" in only_overdue["text"] and "📌 Hoy" not in only_overdue["text"]
-    assert client.get("/api/digest?upcoming=false&overdue=false", headers=h()).json()["text"] == ""
+    assert client.get("/api/digest?today=false&tomorrow=false&overdue=false", headers=h()).json()["text"] == ""
+    # Hoy y mañana se eligen por separado.
+    post("todos", {"title": "Manyana", "horizon": "tomorrow"})
+    only_tomorrow = client.get("/api/digest?today=false&overdue=false", headers=h()).json()
+    assert only_tomorrow["text"] == "✅ ToDos\n🌅 Mañana\n  • Manyana"
+    only_today = client.get("/api/digest?tomorrow=false&overdue=false", headers=h()).json()
+    assert only_today["text"] == "✅ ToDos\n📌 Hoy\n  • Hoy"
+
+
+def test_done_total():
+    a = post("todos", {"title": "Uno", "horizon": "today"}).json()["todo"]
+    b = post("todos", {"title": "Dos", "horizon": "today"}).json()["todo"]
+    total = lambda: client.get("/api/todos?done_days=0", headers=h()).json()["done_total"]
+    assert total() == 0
+    post("todos/done", {"id": a["id"], "done": True})
+    post("todos/done", {"id": b["id"], "done": True})
+    assert total() == 2
+    post("todos/delete", {"id": b["id"]})
+    assert total() == 1

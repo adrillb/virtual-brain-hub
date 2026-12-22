@@ -145,6 +145,10 @@ class Store:
 
     # --- ToDos ---------------------------------------------------------------------------
 
+    def done_total(self) -> int:
+        """Cuántos ToDos hechos hay en total (sin los borrados)."""
+        return self._rows("SELECT COUNT(*) AS n FROM todos WHERE done_at IS NOT NULL AND deleted_at IS NULL")[0]["n"]
+
     def todos(self, include_done_since: str | None = None, ids: list[int] | None = None,
               done_before: str | None = None, limit: int | None = None, everything: bool = False) -> list[dict]:
         """Pendientes y, si se pide, los hechos desde una fecha (ISO). Con sus etiquetas.

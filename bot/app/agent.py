@@ -91,6 +91,8 @@ async def run(llm, hub: ServiceHub, user_id: str, text: str) -> AgentResult:
 
     for _ in range(config.MAX_TOOL_ROUNDS):
         kwargs = {"model": config.OPENAI_MODEL, "messages": messages}
+        if config.OPENAI_REASONING_EFFORT:
+            kwargs["reasoning_effort"] = config.OPENAI_REASONING_EFFORT
         if kit.tools:
             kwargs.update(tools=kit.tools, tool_choice="auto")
         response = await llm.chat.completions.create(**kwargs)

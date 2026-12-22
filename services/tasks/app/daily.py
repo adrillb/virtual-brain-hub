@@ -41,10 +41,10 @@ def _service_block(base_url: str, path: str, user_id: str, what: str) -> str:
         return ""
 
 
-def todos_block(user_id: str, overdue: bool = True, upcoming: bool = True) -> str:
-    if not (overdue or upcoming):
+def todos_block(user_id: str, overdue: bool = True, today: bool = True, tomorrow: bool = True) -> str:
+    if not (overdue or today or tomorrow):
         return ""
-    query = f"?overdue={str(overdue).lower()}&upcoming={str(upcoming).lower()}"
+    query = f"?overdue={str(overdue).lower()}&today={str(today).lower()}&tomorrow={str(tomorrow).lower()}"
     return _service_block(config.TODOS_URL, f"/api/digest{query}", user_id, "los ToDos")
 
 
@@ -72,7 +72,8 @@ def build_summary(user: UserConfig) -> dict:
             if not health_ids or set(user.projects) & health_ids:
                 health_tasks = mt.get_health_day_tasks(projects, config.TIMEZONE)
 
-    todos_text = todos_block(user.telegram_id, blocks["todos_overdue"], blocks["todos_upcoming"])
+    todos_text = todos_block(user.telegram_id, blocks["todos_overdue"], blocks["todos_today"],
+                             blocks["todos_tomorrow"])
     finances_text = finances_block(user.telegram_id) if blocks["finances"] else ""
     extra = "".join(f"\n\n{b}" for b in (todos_text, finances_text) if b)
     result = {"tasks": tasks, "health_tasks": health_tasks, "todos_text": todos_text, "finances_text": finances_text}

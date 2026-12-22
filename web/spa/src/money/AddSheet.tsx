@@ -1,3 +1,4 @@
+import { askDelete } from "../dialogs";
 import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconTrash, IconWallet } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 import {
@@ -107,7 +108,7 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, o
         <span className="money-sheet-title">{text.title}</span>
         {editing && onDelete && !picking && (
           <button className="money-icon-btn money-sheet-delete" aria-label="Borrar movimiento"
-            onClick={() => confirm(`¿Borrar «${editing.note || "este movimiento"}»?`) && onDelete()}>
+            onClick={async () => await askDelete("¿Borrar este movimiento?", editing.note ? `«${editing.note}»` : undefined) && onDelete()}>
             <IconTrash size={24} stroke={1.8} />
           </button>
         )}

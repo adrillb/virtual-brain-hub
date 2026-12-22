@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { type SectionKey, sectionColor, sectionVar, useAppearance } from "./appearance";
 import { api, ApiError, setUnauthorizedHandler } from "./api";
+import { useSwipe } from "./useSwipe";
 import LoginPage from "./pages/Login";
 import SystemPage from "./pages/System";
 import TasksPage from "./pages/Tasks";
@@ -39,6 +40,12 @@ export default function App() {
   const navigate = useNavigate();
   const [menuOpen, { open: openMenu, close: closeMenu }] = useDisclosure(false);
   const location = useLocation();
+  // Deslizar a la derecha abre el menú, salvo donde la página ya usa el gesto (pestañas de ToDos y Ajustes).
+  const swipe = useSwipe((direction) => {
+    if (direction !== "right") return false;
+    openMenu();
+    return true;
+  });
   const { refresh: refreshAppearance, appearance } = useAppearance();
 
   useEffect(() => {
@@ -152,7 +159,10 @@ export default function App() {
       </Drawer>
       <AppShell.Header px="md">
         <Group justify="space-between" h="100%">
-          <Group gap="xs">
+          <Group gap={6} wrap="nowrap">
+            <ActionIcon variant="subtle" color="accent" size="lg" onClick={() => navigate("/inicio")} aria-label="Ir al inicio">
+              <IconBrain size={26} stroke={1.7} />
+            </ActionIcon>
             <ActionIcon variant="subtle" color="gray" size="lg" onClick={openMenu} aria-label="Abrir menú">
               <IconLayoutSidebar size={22} stroke={1.6} />
             </ActionIcon>
@@ -177,7 +187,7 @@ export default function App() {
           </Group>
         </Group>
       </AppShell.Header>
-      <AppShell.Main maw={1100} mx="auto">
+      <AppShell.Main maw={1100} mx="auto" {...swipe}>
         <Routes>
           <Route
             path="/inicio"

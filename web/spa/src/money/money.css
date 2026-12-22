@@ -173,6 +173,34 @@
   animation: money-slide-from-left 0.3s var(--ease);
 }
 
+/* Botón "Hoy": aparece al alejarse del periodo actual, en el lado hacia el que queda hoy. */
+.money-app .money-months .money-today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  margin: auto 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px;
+  border-radius: 15px;
+  background: var(--primary-dark);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  /* Tapa el periodo vecino, que asoma cortado por ese borde. */
+  box-shadow: 0 0 0 6px var(--bg);
+}
+
+.money-months .money-today.is-right {
+  right: 10px;
+}
+
+.money-months .money-today.is-left {
+  left: 10px;
+}
+
 /* ---------- Cuerpo: tablero / balance / lista ---------- */
 .money-body {
   flex: 1;
