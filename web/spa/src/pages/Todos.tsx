@@ -547,7 +547,8 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
   );
 }
 
-// Listas de control contraídas, por ToDo y en este dispositivo. Por defecto, desplegadas.
+// Listas de control contraídas, por ToDo y en este dispositivo. Por defecto, desplegadas en los pendientes
+// (se recuerda lo que contraes) y contraídas en los hechos (desplegar una vale solo mientras la miras).
 const FOLDED_KEY = "vbh-todos-folded";
 const readFolded = (): number[] => {
   try {
@@ -558,9 +559,13 @@ const readFolded = (): number[] => {
   }
 };
 
-function useFolded(id: number) {
-  const [folded, setFolded] = useState(() => readFolded().includes(id));
+function useFolded(id: number, done: boolean) {
+  const [folded, setFolded] = useState(() => done || readFolded().includes(id));
   const toggle = () => {
+    if (done) {
+      setFolded(!folded);
+      return;
+    }
     const others = readFolded().filter((x) => x !== id);
     localStorage.setItem(FOLDED_KEY, JSON.stringify(folded ? others : [...others, id].slice(-200)));
     setFolded(!folded);
@@ -586,7 +591,7 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
   const [draft, setDraft] = useState<CheckItem[] | null>(null);
   useEffect(() => setDraft(null), [t]);
   const items = draft ?? t.items;
-  const [folded, toggleFolded] = useFolded(t.id);
+  const [folded, toggleFolded] = useFolded(t.id, !!t.done_at);
   return (
     <Group gap="sm" wrap="nowrap" align="flex-start" py={6} style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
       <Checkbox mt={2} radius="xl" color="accent" checked={completing || !!t.done_at} classNames={{ inner: "vbh-check" }} onChange={(e) => onDone(e.currentTarget.checked)}
