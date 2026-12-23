@@ -11,7 +11,7 @@ from svc_common.auth import require_user_id
 
 from contextlib import asynccontextmanager
 
-from . import categories, config, monefy, notify, planning
+from . import categories, config, monefy, notify, payroll, planning
 from . import settings as st
 from . import finance as fin
 from .tools import authorize, prompt_context, registry, visible
@@ -180,6 +180,74 @@ async def save_goal(body: GoalBody) -> dict:
 async def delete_goal(body: IdBody) -> dict:
     await run_in_threadpool(planning.store.delete_goal, body.id)
     return {"goals": await run_in_threadpool(planning.store.goals)}
+
+
+class PayslipBody(BaseModel):
+    id: str | None = None
+    date: str
+    kind: str = "month"
+    payer: str
+    gross_cents: int
+    ss_cents: int
+    irpf_cents: int
+    received_cents: int
+    note: str = ""
+    transaction_id: str | None = None   # ingreso ya apuntado con el que se enlaza
+    create_income: bool = False         # o crear uno nuevo con lo recibido
+
+
+class PayslipDeleteBody(BaseModel):
+    id: str
+    delete_income: bool = False
+
+
+class SalaryBody(BaseModel):
+    id: str | None = None
+    valid_from: str
+    payer: str = ""
+    annual_cents: int
+    payments: int = 12
+
+
+class TaxYearBody(BaseModel):
+    year: int
+    data: dict
+
+
+@api.get("/payroll")
+async def get_payroll(year: int = Query(0, description="0 = año actual")) -> dict:
+    """Nóminas, previsión y estimación de la renta de un año."""
+    return await run_in_threadpool(payroll.view, year)
+
+
+@api.get("/payslips/match")
+async def match_payslip(date: str, exclude: str = "") -> dict:
+    return {"incomes": await run_in_threadpool(payroll.match, date, exclude)}
+
+
+@api.post("/payslips")
+async def save_payslip(body: PayslipBody) -> dict:
+    return {"id": await run_in_threadpool(payroll.save_payslip, body.model_dump())}
+
+
+@api.post("/payslips/delete")
+async def delete_payslip(body: PayslipDeleteBody) -> dict:
+    return {"deleted": await run_in_threadpool(fin.store.delete_payslip, body.id, body.delete_income)}
+
+
+@api.post("/salaries")
+async def save_salary(body: SalaryBody) -> dict:
+    return {"id": await run_in_threadpool(payroll.save_salary, body.model_dump())}
+
+
+@api.post("/salaries/delete")
+async def delete_salary(body: IdBody) -> dict:
+    return {"deleted": await run_in_threadpool(fin.store.delete_salary, body.id)}
+
+
+@api.post("/tax-years")
+async def save_tax_year(body: TaxYearBody) -> dict:
+    return {"data": await run_in_threadpool(payroll.save_tax_year, body.year, body.data)}
 
 
 @api.get("/dashboard")

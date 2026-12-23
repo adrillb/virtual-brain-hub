@@ -76,6 +76,38 @@ CREATE TABLE IF NOT EXISTS goals (
     created_at TEXT NOT NULL,
     deleted_at TEXT
 );
+-- Nóminas. gross = base sujeta a IRPF; received = lo que llegó a la cuenta (el neto menos lo gastado con la
+-- tarjeta de empleado). Un ingreso puede juntar varias: la última nómina de una empresa y el finiquito.
+CREATE TABLE IF NOT EXISTS payslips (
+    id TEXT PRIMARY KEY,
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL,                       -- month | extra | month_extra | settlement | other
+    payer TEXT NOT NULL,
+    gross_cents INTEGER NOT NULL CHECK (gross_cents >= 0),
+    ss_cents INTEGER NOT NULL CHECK (ss_cents >= 0),
+    irpf_cents INTEGER NOT NULL CHECK (irpf_cents >= 0),
+    received_cents INTEGER NOT NULL CHECK (received_cents >= 0),
+    transaction_id TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_payslips_date ON payslips (date);
+-- Sueldo anual desde un día. Una fila por cambio de sueldo o de empresa; 0 = sin trabajo.
+CREATE TABLE IF NOT EXISTS salaries (
+    id TEXT PRIMARY KEY,
+    valid_from TEXT NOT NULL,
+    payer TEXT NOT NULL,
+    annual_cents INTEGER NOT NULL CHECK (annual_cents >= 0),
+    payments INTEGER NOT NULL,
+    deleted_at TEXT
+);
+-- Lo personal de cada año para la renta (JSON).
+CREATE TABLE IF NOT EXISTS tax_years (
+    year INTEGER PRIMARY KEY,
+    data TEXT NOT NULL
+);
 """
 
 FIELDS = ("id", "date", "type", "category", "cents", "note", "source", "created_at", "updated_at")
@@ -119,7 +151,8 @@ class Store:
                     self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {spec}")
             self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_txn ON debt_payments (txn_id)"
                                " WHERE txn_id IS NOT NULL AND deleted_at IS NULL")
-            self._conn.execute("PRAGMA user_version = 3")
+            # v4: nóminas, sueldos y datos de la renta (tablas nuevas, sin migrar datos).
+            self._conn.execute("PRAGMA user_version = 4")
 
     def get_meta(self, key: str) -> str | None:
         rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))
@@ -173,6 +206,8 @@ class Store:
         now = _now()
         with self._lock, self._conn:
             for t in items:
+                before = self._conn.execute("SELECT cents, date FROM transactions WHERE id = ? AND deleted_at IS NULL",
+                                            (t["id"],)).fetchone()
                 self._conn.execute(
                     "INSERT INTO transactions (id, date, type, category, cents, note, source, created_at, updated_at)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -186,7 +221,21 @@ class Store:
                     self._conn.execute("UPDATE transactions SET debt_id = ? WHERE id = ? AND deleted_at IS NULL",
                                        (t["debt_id"], t["id"]))
                 self._sync_payment(t["id"], now)
+                if before:
+                    self._income_changed(t, before, now)
         return len(items)
+
+    def _income_changed(self, t: dict, before: tuple, now: str) -> None:
+        """Al editar un ingreso con nómina cambia lo recibido, nunca el bruto, la Seguridad Social ni el IRPF.
+        Si junta varias nóminas no se sabe cuál cambia: se deja y la pantalla enseña la diferencia."""
+        if t["type"] != "income" or t["category"] != "salary":
+            self._conn.execute("UPDATE payslips SET transaction_id = NULL WHERE transaction_id = ?", (t["id"],))
+            return
+        linked = self._conn.execute("SELECT id, received_cents, date FROM payslips WHERE transaction_id = ?"
+                                    " AND deleted_at IS NULL", (t["id"],)).fetchall()
+        if len(linked) == 1 and linked[0][1] == before[0]:
+            self._conn.execute("UPDATE payslips SET received_cents = ?, updated_at = ? WHERE id = ?",
+                               (t["cents"], now, linked[0][0]))
 
     def _sync_payment(self, txn_id: str, now: str) -> None:
         """Deja el pago de la deuda igual que su gasto (con el cerrojo y la transacción ya abiertos)."""
@@ -239,6 +288,8 @@ class Store:
             deleted = cur.rowcount
             self._conn.executemany("UPDATE debt_payments SET deleted_at = ? WHERE txn_id = ? AND deleted_at IS NULL",
                                    [(now, i) for i in ids])
+            # La nómina de un ingreso borrado se queda, sin enlace.
+            self._conn.executemany("UPDATE payslips SET transaction_id = NULL WHERE transaction_id = ?", [(i,) for i in ids])
             return deleted
 
     def import_dedup(self, items: list[dict], source: str) -> tuple[int, int]:
@@ -341,3 +392,97 @@ class Store:
 
     def delete_goal(self, goal_id: str) -> int:
         return self._exec("UPDATE goals SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", (_now(), goal_id))
+
+    # --- Nóminas, sueldos y renta ------------------------------------------------------------
+
+    def payslips(self) -> list[dict]:
+        return self._rows(
+            "SELECT p.id, p.date, p.kind, p.payer, p.gross_cents, p.ss_cents, p.irpf_cents, p.received_cents,"
+            " p.transaction_id, p.note, t.cents AS income_cents FROM payslips p"
+            " LEFT JOIN transactions t ON t.id = p.transaction_id AND t.deleted_at IS NULL"
+            " WHERE p.deleted_at IS NULL ORDER BY p.date, p.created_at")
+
+    def save_payslip(self, p: dict, create_income: bool) -> None:
+        """Guarda la nómina y deja su ingreso al día, todo o nada. Reenviarla no duplica nada.
+
+        - create_income: crea el ingreso con lo recibido (su ID sale del de la nómina).
+        - Si el ingreso cuadraba con sus nóminas y cambia lo recibido o la fecha, se actualiza. Si no
+          cuadraba (falta el finiquito, por ejemplo), no se toca."""
+        now = _now()
+        with self._lock, self._conn:
+            old = self._conn.execute("SELECT transaction_id, date, deleted_at FROM payslips WHERE id = ?", (p["id"],)).fetchone()
+            if old and old[2]:
+                return                                  # borrada: un reenvío tardío no la recupera
+            txn_id = p["transaction_id"]
+            if create_income:
+                txn_id = str(uuid.uuid5(uuid.UUID(p["id"]), "income"))
+                self._conn.execute(
+                    "INSERT INTO transactions (id, date, type, category, cents, note, source, created_at, updated_at)"
+                    " VALUES (?, ?, 'income', 'salary', ?, ?, 'payslip', ?, ?)"
+                    " ON CONFLICT (id) DO UPDATE SET deleted_at = NULL, date = excluded.date, cents = excluded.cents,"
+                    " type = 'income', category = 'salary', updated_at = excluded.updated_at",
+                    (txn_id, p["date"], p["received_cents"], p["note"], now, now))
+            same = bool(old and txn_id and old[0] == txn_id)
+            matched = same and self._received(txn_id) == self._income(txn_id)
+            self._conn.execute(
+                "INSERT INTO payslips (id, date, kind, payer, gross_cents, ss_cents, irpf_cents, received_cents,"
+                " transaction_id, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (id) DO UPDATE SET date = excluded.date, kind = excluded.kind, payer = excluded.payer,"
+                " gross_cents = excluded.gross_cents, ss_cents = excluded.ss_cents, irpf_cents = excluded.irpf_cents,"
+                " received_cents = excluded.received_cents, transaction_id = excluded.transaction_id,"
+                " note = excluded.note, updated_at = excluded.updated_at",
+                (p["id"], p["date"], p["kind"], p["payer"], p["gross_cents"], p["ss_cents"], p["irpf_cents"],
+                 p["received_cents"], txn_id, p["note"], now, now))
+            if matched and not create_income:
+                total = self._received(txn_id)
+                if total > 0:
+                    self._conn.execute("UPDATE transactions SET cents = ?, updated_at = ? WHERE id = ? AND cents != ?",
+                                       (total, now, txn_id, total))
+                alone = self._conn.execute("SELECT COUNT(*) FROM payslips WHERE transaction_id = ? AND deleted_at IS NULL",
+                                           (txn_id,)).fetchone()[0] == 1
+                if alone and old[1] != p["date"]:
+                    self._conn.execute("UPDATE transactions SET date = ?, updated_at = ? WHERE id = ? AND date = ?",
+                                       (p["date"], now, txn_id, old[1]))
+
+    def _received(self, txn_id: str) -> int:
+        return self._conn.execute("SELECT COALESCE(SUM(received_cents), 0) FROM payslips WHERE transaction_id = ?"
+                                  " AND deleted_at IS NULL", (txn_id,)).fetchone()[0]
+
+    def _income(self, txn_id: str) -> int | None:
+        row = self._conn.execute("SELECT cents FROM transactions WHERE id = ? AND deleted_at IS NULL", (txn_id,)).fetchone()
+        return row[0] if row else None
+
+    def delete_payslip(self, payslip_id: str, delete_income: bool) -> int:
+        """Borra la nómina y, si se pide, su ingreso (salvo que lo comparta con otra nómina)."""
+        now = _now()
+        with self._lock, self._conn:
+            row = self._conn.execute("SELECT transaction_id FROM payslips WHERE id = ? AND deleted_at IS NULL",
+                                     (payslip_id,)).fetchone()
+            if not row:
+                return 0
+            self._conn.execute("UPDATE payslips SET deleted_at = ?, updated_at = ? WHERE id = ?", (now, now, payslip_id))
+            if delete_income and row[0] and not self._conn.execute(
+                    "SELECT 1 FROM payslips WHERE transaction_id = ? AND deleted_at IS NULL", (row[0],)).fetchone():
+                self._conn.execute("UPDATE transactions SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+                                   (now, now, row[0]))
+            return 1
+
+    def salaries(self) -> list[dict]:
+        return self._rows("SELECT id, valid_from, payer, annual_cents, payments FROM salaries"
+                          " WHERE deleted_at IS NULL ORDER BY valid_from")
+
+    def save_salary(self, x: dict) -> None:
+        self._exec("INSERT INTO salaries (id, valid_from, payer, annual_cents, payments) VALUES (?, ?, ?, ?, ?)"
+                   " ON CONFLICT (id) DO UPDATE SET valid_from = excluded.valid_from, payer = excluded.payer,"
+                   " annual_cents = excluded.annual_cents, payments = excluded.payments WHERE salaries.deleted_at IS NULL",
+                   (x["id"], x["valid_from"], x["payer"], x["annual_cents"], x["payments"]))
+
+    def delete_salary(self, salary_id: str) -> int:
+        return self._exec("UPDATE salaries SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", (_now(), salary_id))
+
+    def tax_years(self) -> dict[int, str]:
+        return {r["year"]: r["data"] for r in self._rows("SELECT year, data FROM tax_years")}
+
+    def save_tax_year(self, year: int, data: str) -> None:
+        self._exec("INSERT INTO tax_years (year, data) VALUES (?, ?) ON CONFLICT (year) DO UPDATE SET data = excluded.data",
+                   (year, data))

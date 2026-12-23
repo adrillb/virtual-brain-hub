@@ -149,6 +149,28 @@ y cómo crece el patrimonio. Se revisa más o menos una vez por semana.
   El dashboard de la web los muestra.
 - Higiene cuenta como cualquier categoría (en el Sheet se perdía).
 
+#### Nóminas y renta (construido el 2026-12-23; sin la app `/dinero`)
+
+Registra las nóminas y estima lo que saldrá en la renta: `/finanzas` › **Nóminas y renta**. Código en
+`tax_rules.py` (solo cifras, por año), `tax.py` (cálculo puro) y `payroll.py` (previsión, avisos y enlace).
+
+- **Privacidad:** el repo es público. Ni sueldos, ni nóminas, ni empresas entran en git; los tests usan cifras inventadas.
+- **Nómina e ingreso son cosas distintas:** la nómina guarda lo que dice el papel (bruto, Seguridad Social e IRPF) y
+  `received_cents`, lo que llegó a la cuenta. La diferencia es lo gastado con la tarjeta de empleado y no es un error.
+- **Enlace:** al guardar se elige un ingreso Nómina de ese mes, crear uno o ninguno. Un ingreso puede juntar varias nóminas
+  (la última y el finiquito). Enlazar no cambia el ingreso. Después, si cuadraban, editar un lado actualiza el otro (con
+  varias nóminas, solo de la nómina al ingreso); si no cuadraban, no se toca nada y sale un aviso.
+- **Borrar** el ingreso deja la nómina sin enlace. Borrar la nómina pregunta si también se borra su ingreso.
+- **Previsión:** se calcula al consultar y no se guarda. Usa el sueldo vigente por días (meses de 30) y las extras según
+  los últimos seis meses. % de IRPF: el fijado a mano, el de la última nómina mensual o el que saldría del sueldo.
+- **Estado:** de menos o de más si el resultado previsto pasa de ±100 €.
+- **Carga inicial:** `python -m app.import_payslips datos.json` (repetible; el JSON se queda fuera del repo).
+- **Limitaciones:** declaración individual en Galicia. El alquiler, u otras deducciones autonómicas, se ponen ya calculados
+  en «Otras deducciones». Los años sin cifras propias usan las del último cargado y se avisa.
+- **Pendiente:** apuntar la nómina desde `/dinero`; confirmar en el DOG la rebaja gallega (0,25 puntos en los cuatro primeros
+  tramos desde 2026) y la base máxima de cotización de 2027.
+- **Cada enero:** añadir el año a `tax_rules.py` con sus fuentes y un caso de prueba. En primavera, comparar con el borrador.
+
 ### todos-svc ✅ (construido el 2026-12-20)
 Servicio nuevo, personal (solo Adri). Dos cosas:
 

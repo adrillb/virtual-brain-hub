@@ -1,4 +1,4 @@
-import { ActionIcon, Card, Collapse, Divider, Group, Progress, SimpleGrid, Stack, Text, Title, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Card, Collapse, Divider, Group, Progress, SegmentedControl, SimpleGrid, Stack, Text, Title, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconChevronDown, IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { LoadState, StatCard } from "../components";
@@ -8,6 +8,7 @@ import {
   EvolutionCharts, type History, HistoryLines, longMonth, RangeFilter, shiftMonth, thisMonth, useRange,
 } from "./FinanceHistory";
 import FinanceSearch from "./FinanceSearch";
+import Payroll from "./Payroll";
 
 interface MonthTotals {
   month: string;
@@ -33,6 +34,17 @@ interface FinanceDashboard {
 const eur = (cents: number) => formatMoney(cents / 100);
 
 export default function FinancesPage() {
+  const [view, setView] = useState("txns");
+  return (
+    <Stack>
+      <SegmentedControl fullWidth value={view} onChange={setView} aria-label="Vista de Finanzas"
+        data={[{ value: "txns", label: "Movimientos" }, { value: "payroll", label: "Nóminas y renta" }]} />
+      {view === "txns" ? <Movements /> : <Payroll />}
+    </Stack>
+  );
+}
+
+function Movements() {
   // Arriba: evolución, con un único filtro de tiempo. Abajo: el detalle de un mes.
   const rangeState = useRange();
   const { range } = rangeState;
