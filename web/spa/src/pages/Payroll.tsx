@@ -5,8 +5,10 @@ import {
   ActionIcon, Alert, Autocomplete, Badge, Button, Card, Collapse, Group, NumberInput, Radio, Select, SimpleGrid, Stack, Table,
   Text, TextInput, Title, UnstyledButton,
 } from "@mantine/core";
-import { IconAlertTriangle, IconChevronDown, IconChevronLeft, IconChevronRight, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconAlertTriangle, IconChevronDown, IconChevronLeft, IconChevronRight, IconCreditCard, IconInfoCircle, IconLink, IconPlus,
+  IconTrash } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { LoadState, StatCard } from "../components";
 import { askDelete } from "../dialogs";
@@ -122,19 +124,34 @@ const cents = (v: number | string) => (v === "" ? 0 : Math.round(Number(v) * 100
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export default function Payroll() {
-  const [year, setYear] = useState(new Date().getFullYear());
+  // Ingreso de Nómina recién añadido en la app de gastos: se abre su formulario, ya enlazado.
+  const navigate = useNavigate();
+  const incoming = useLocation().state?.payslip as { date: string; transaction_id: string } | undefined;
+  const [year, setYear] = useState(incoming ? Number(incoming.date.slice(0, 4)) : new Date().getFullYear());
   const { data, error, loading, reload } = useApi<PayrollData>(`/api/finances/payroll?year=${year}`);
   // null = cerrado; {} = nómina nueva; con datos = editar o completar una prevista.
   const [form, setForm] = useState<Partial<Payslip> | null>(null);
+  const [info, setInfo] = useState(false);
   const formRef = useRef<HTMLDivElement>(null);
   const openForm = (p: Partial<Payslip>) => {
     setForm(p);
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   };
+  const closeForm = () => {
+    setForm(null);
+    if (incoming) navigate("/finanzas", { replace: true }); // al recargar no se vuelve a abrir
+  };
   const go = (y: number) => {
     setYear(y);
-    setForm(null);
+    closeForm();
   };
+  const pendingId = data && incoming?.transaction_id;
+  useEffect(() => {
+    if (!data || !incoming) return;
+    const plan = data.current.months.find((m) => incoming.date.startsWith(m.month))?.expected;
+    openForm({ ...incoming, ...(plan ? fromPlan(plan) : {}) });
+  }, [pendingId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const notices = data ? noticesOf(data) : [];
 
   return (
     <Stack>
@@ -143,6 +160,11 @@ export default function Payroll() {
           <ActionIcon variant="subtle" onClick={() => go(year - 1)} aria-label="Año anterior"><IconChevronLeft size={18} /></ActionIcon>
           <Title order={3} miw={64} ta="center">{year}</Title>
           <ActionIcon variant="subtle" onClick={() => go(year + 1)} aria-label="Año siguiente"><IconChevronRight size={18} /></ActionIcon>
+          {notices.length > 0 && (
+            <ActionIcon variant="subtle" color="gray" onClick={() => setInfo((v) => !v)} aria-expanded={info} aria-label="Información del año">
+              <IconInfoCircle size={18} />
+            </ActionIcon>
+          )}
         </Group>
         {!form && data && (
           <Button leftSection={<IconPlus size={16} />} onClick={() => openForm({})}>Añadir nómina</Button>
@@ -151,10 +173,15 @@ export default function Payroll() {
       <LoadState loading={loading} error={error} hasData={!!data} />
       {data && (
         <>
+          {info && notices.length > 0 && (
+            <Alert variant="light" color="yellow" icon={<IconAlertTriangle size={18} />}>
+              <Stack gap={6}>{notices.map((t) => <Text key={t} size="sm">{t}</Text>)}</Stack>
+            </Alert>
+          )}
           <div ref={formRef}>
             {form && (
               <PayslipForm key={form.id ?? form.date ?? "new"} initial={form} payers={data.payers} today={data.today}
-                onClose={() => setForm(null)} onSaved={() => { setForm(null); reload(); }} />
+                onClose={closeForm} onSaved={() => { closeForm(); reload(); }} />
             )}
           </div>
           <YearView data={data} openForm={openForm} />
@@ -187,7 +214,6 @@ function YearView({ data, openForm }: { data: PayrollData; openForm: (p: Partial
   return (
     <>
       {c.estimated && <StatusCard data={data} />}
-      <Notices data={data} />
       <SimpleGrid cols={{ base: 2, sm: c.estimated ? 4 : 3 }}>
         <StatCard label="Bruto" value={eur0(c.gross_cents)} hint="cobrado y previsto" />
         <StatCard label="Neto" value={eur0(c.net_cents)} hint="antes de la tarjeta de empleado" />
@@ -245,8 +271,10 @@ const Figure = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
-function Notices({ data }: { data: PayrollData }) {
+// Avisos del año, detrás del botón de información.
+function noticesOf(data: PayrollData): string[] {
   const c = data.current;
+  if (!c.gross_cents) return [];
   const items: string[] = [];
   if (c.missing.length) items.push(`Sin apuntar: ${c.missing.map((m) => longMonth(m).split(" ")[0].toLowerCase()).join(", ")}. De momento cuentan con lo previsto.`);
   for (const m of data.mismatches) {
@@ -257,12 +285,7 @@ function Notices({ data }: { data: PayrollData }) {
   if (!c.estimated) items.push(`No hay cifras fiscales de ${c.year}: ves tus nóminas, pero no el cálculo de la renta.`);
   else if (c.rules_year !== c.year) items.push(`No hay cifras fiscales de ${c.year}: se usan las de ${c.rules_year}, así que el resultado es orientativo.`);
   items.push(...c.notes);
-  if (!items.length) return null;
-  return (
-    <Alert variant="light" color="yellow" icon={<IconAlertTriangle size={18} />}>
-      <Stack gap={6}>{items.map((t) => <Text key={t} size="sm">{t}</Text>)}</Stack>
-    </Alert>
-  );
+  return items;
 }
 
 function MonthsChart({ months }: { months: MonthRow[] }) {
@@ -298,17 +321,15 @@ function PayslipList({ data, openForm }: { data: PayrollData; openForm: (p: Part
             <Row key={p.id} title={longMonth(m.month).split(" ")[0]} onClick={() => openForm(p)} net={p.net_cents}
               tag={p.kind === "month" ? undefined : kindLabel(p.kind)}
               detail={`${p.payer} · bruto ${eur(p.gross_cents)} · IRPF ${pct((p.irpf_cents / p.gross_cents) * 100)}`}
-              extra={p.net_cents > p.received_cents ? `Ingresado ${eur(p.received_cents)} · tarjeta ${eur(p.net_cents - p.received_cents)}`
-                : p.net_cents < p.received_cents ? `Ingresado ${eur(p.received_cents)}, más que el neto`
-                : !p.transaction_id ? "Sin ingreso enlazado" : undefined} />
+              linked={!!p.transaction_id} card={Math.max(0, p.net_cents - p.received_cents)}
+              extra={p.net_cents < p.received_cents ? `Ingresado ${eur(p.received_cents)}, más que el neto` : undefined} />
           )),
           ...(m.expected ? [
             <Row key={`${m.month}-plan`} title={longMonth(m.month).split(" ")[0]} faded net={m.expected.net_cents}
               tag={m.expected.late ? "Sin apuntar" : "Prevista"}
               detail={`${m.expected.payer} · bruto ${eur(m.expected.gross_cents)}${m.expected.extra ? ", con paga extra" : ""}`}
               onClick={() => openForm({
-                date: data.today.startsWith(m.month) ? data.today : lastDay(m.month), payer: m.expected!.payer, kind: m.expected!.extra ? "month_extra" : "month",
-                gross_cents: m.expected!.gross_cents, ss_cents: m.expected!.ss_cents, irpf_cents: m.expected!.irpf_cents,
+                date: data.today.startsWith(m.month) ? data.today : lastDay(m.month), ...fromPlan(m.expected!),
               })} />,
           ] : []),
         ])}
@@ -317,13 +338,20 @@ function PayslipList({ data, openForm }: { data: PayrollData; openForm: (p: Part
   );
 }
 
+// Lo previsto de un mes, como punto de partida del formulario.
+const fromPlan = (e: Expected): Partial<Payslip> => ({
+  payer: e.payer, kind: e.extra ? "month_extra" : "month", gross_cents: e.gross_cents, ss_cents: e.ss_cents, irpf_cents: e.irpf_cents,
+});
+
 const lastDay = (month: string) => {
   const [y, m] = month.split("-").map(Number);
   return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
 };
 
-function Row({ title, tag, detail, extra, net, faded, onClick }: {
-  title: string; tag?: string; detail: string; extra?: string; net: number; faded?: boolean; onClick: () => void;
+// `linked`: tiene su ingreso en Movimientos. `card`: gastado con la tarjeta de empleado. El detalle, al abrirla.
+function Row({ title, tag, detail, extra, net, faded, linked, card = 0, onClick }: {
+  title: string; tag?: string; detail: string; extra?: string; net: number; faded?: boolean; linked?: boolean; card?: number;
+  onClick: () => void;
 }) {
   return (
     <UnstyledButton onClick={onClick} py={8} style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
@@ -332,6 +360,10 @@ function Row({ title, tag, detail, extra, net, faded, onClick }: {
           <Group gap={6}>
             <Text size="sm" fw={600}>{title}</Text>
             {tag && <Badge size="sm" variant="light" color="gray" tt="none">{tag}</Badge>}
+            {linked && <IconLink size={14} color="var(--mantine-color-teal-5)" role="img" aria-label="Con su ingreso en Movimientos" />}
+            {card > 0 && (
+              <IconCreditCard size={15} color="var(--mantine-color-dimmed)" role="img" aria-label={`Gastado con la tarjeta: ${eur(card)}`} />
+            )}
           </Group>
           <Text size="xs" c="dimmed">{detail}</Text>
           {extra && <Text size="xs" c="dimmed">{extra}</Text>}
@@ -377,7 +409,7 @@ function PayslipForm({ initial, payers, today, onClose, onSaved }: {
   const [received, setReceived] = useState<number | string>(toEuros(initial.received_cents));
   const [note, setNote] = useState(initial.note ?? "");
   // ID de un ingreso, "new" (crearlo) o "none". Sin tocar, se propone el más probable de ese mes.
-  const [choice, setChoice] = useState<string | null>(editing ? (initial.transaction_id ?? "none") : null);
+  const [choice, setChoice] = useState<string | null>(initial.transaction_id ?? (editing ? "none" : null));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);

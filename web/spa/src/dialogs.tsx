@@ -11,6 +11,7 @@ interface Options {
   title: string;
   text?: ReactNode;
   confirm?: string; // texto del botón principal
+  cancel?: string;
   danger?: boolean; // acción que borra: en rojo
 }
 
@@ -71,7 +72,7 @@ export function Dialogs() {
         </div>
       </Group>
       <Group justify="flex-end" gap="sm" mt="lg">
-        {asking && <Button variant="default" radius="md" onClick={() => answer(false)}>Cancelar</Button>}
+        {asking && <Button variant="default" radius="md" onClick={() => answer(false)}>{request?.cancel ?? "Cancelar"}</Button>}
         <Button color={color} radius="md" data-autofocus onClick={() => answer(true)}>
           {request?.confirm ?? (asking ? "Aceptar" : "Entendido")}
         </Button>

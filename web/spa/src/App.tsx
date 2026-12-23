@@ -168,7 +168,7 @@ export default function App() {
               <IconBrain size={26} stroke={1.7} />
             </ActionIcon>
           </Group>
-          <UnstyledButton onClick={openMenu} aria-label={`${current.label}: abrir menú`} style={{ minWidth: 0 }}>
+          <UnstyledButton onClick={() => navigate("/inicio")} aria-label={`${current.label}: ir al inicio`} style={{ minWidth: 0 }}>
             <Group gap={6} wrap="nowrap">
               <current.icon size={20} style={{ flex: "none" }} color={current.section ? sectionVar(current.section) : undefined} />
               <Text fw={700} fz="lg" truncate>{current.label}</Text>

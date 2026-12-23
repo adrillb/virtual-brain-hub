@@ -181,11 +181,18 @@ export function useTxns(onError?: (msg: string) => void) {
     sync,
     syncNow,
     importMonefy,
-    add: (t: Omit<Txn, "id">) => enqueue({ op: "upsert", txn: { ...t, id: newId() } }),
+    add: (t: Omit<Txn, "id">): string => {
+      const id = newId();
+      enqueue({ op: "upsert", txn: { ...t, id } });
+      return id;
+    },
     update: (t: Txn) => enqueue({ op: "upsert", txn: t }), // mismo id: la Pi lo sustituye
     remove: (id: string) => enqueue({ op: "delete", id }),
   };
 }
+
+// ¿Sigue en el móvil, sin llegar a la Pi?
+export const isUnsent = (id: string) => read<Op[]>(QUEUE_KEY, []).some((q) => q.op === "upsert" && q.txn.id === id);
 
 // --- Utilidades ---------------------------------------------------------------------------------
 

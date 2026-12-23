@@ -1,8 +1,12 @@
 import { useState } from "react";
+import Calendar from "./Calendar";
 import { type Period, type PeriodKind, PERIOD_KINDS, periodRange } from "./period";
 import { todayIso } from "./store";
 
-// Se abre al tocar el título del periodo: Día / Semana / Mes / Año / Todo, o un rango de fechas.
+// Al tocar un día del calendario se va a él sin cambiar de tipo de periodo (desde Todo, a ese día).
+const JUMP = { day: "ese día", week: "su semana", month: "su mes", year: "su año", all: "ese día", range: "ese día" };
+
+// Se abre al tocar el título del periodo: Día / Semana / Mes / Año / Todo, un rango, o ir a una fecha.
 export default function PeriodPicker({ period, onPick, onClose }: {
   period: Period;
   onPick: (p: Period) => void;
@@ -37,6 +41,12 @@ export default function PeriodPicker({ period, onPick, onClose }: {
             </button>
           ))}
         </div>
+        {!ranging && (
+          <>
+            <Calendar period={period} onPick={(anchor) => onPick({ kind: period.kind === "all" ? "day" : period.kind, anchor })} />
+            <p className="money-cal-hint">Toca una fecha para ver {JUMP[period.kind]}</p>
+          </>
+        )}
         {ranging && (
           <div className="money-period-range">
             <label>

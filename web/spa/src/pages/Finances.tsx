@@ -1,6 +1,7 @@
 import { ActionIcon, Card, Collapse, Divider, Group, Progress, SegmentedControl, SimpleGrid, Stack, Text, Title, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconChevronDown, IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { useState } from "react";
+import { useLocation } from "react-router-dom";
 import { LoadState, StatCard } from "../components";
 import { formatMoney, formatShortDay } from "../format";
 import { useApi } from "../useApi";
@@ -34,7 +35,8 @@ interface FinanceDashboard {
 const eur = (cents: number) => formatMoney(cents / 100);
 
 export default function FinancesPage() {
-  const [view, setView] = useState("txns");
+  // Desde la app de gastos, al añadir un ingreso de Nómina, se llega con sus detalles por rellenar.
+  const [view, setView] = useState(useLocation().state?.payslip ? "payroll" : "txns");
   return (
     <Stack>
       <SegmentedControl fullWidth value={view} onChange={setView} aria-label="Vista de Finanzas"

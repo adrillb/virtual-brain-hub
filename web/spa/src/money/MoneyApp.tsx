@@ -7,7 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { moneyVars, useAppearance } from "../appearance";
 import AddSheet from "./AddSheet";
 import { api } from "../api";
-import { inform } from "../dialogs";
+import { ask, inform } from "../dialogs";
 import {
   cacheCategorySettings, type Category, type CategorySettings, EXPENSE_CATEGORIES, ringSlots, visibleExpense,
 } from "./categories";
@@ -20,7 +20,7 @@ import Settings, { type SettingsTab } from "./Settings";
 import TxnList, { type ListMode } from "./TxnList";
 import PeriodPicker from "./PeriodPicker";
 import { canShift, inPeriod, initialPeriod, type Period, periodKey, periodLabel, rememberKind, shiftPeriod } from "./period";
-import { todayIso, type Txn, useTxns } from "./store";
+import { isUnsent, todayIso, type Txn, useTxns } from "./store";
 
 // Posición (fila, columna) de cada categoría en la rejilla de 4x5; el anillo ocupa el centro.
 const SLOTS: [number, number][] = [
@@ -153,6 +153,19 @@ export default function MoneyApp() {
   const goToday = () => {
     setDirection(period.kind === "range" ? null : isPast ? "next" : "prev");
     setPeriodState(period.kind === "range" ? initialPeriod() : { ...period, anchor: today });
+  };
+
+  // Tras añadir un ingreso de Nómina: sus detalles (bruto, IRPF…) se rellenan en Finanzas, ya enlazados a él.
+  const offerPayslip = async (id: string, date: string) => {
+    const yes = await ask({ title: "¿Añadir los detalles de la nómina?", text: "Bruto, Seguridad Social e IRPF, en Finanzas.",
+      confirm: "Añadir", cancel: "Ahora no" });
+    if (!yes) return;
+    await syncNow(); // Finanzas lo lee de la Pi: tiene que haber llegado
+    if (isUnsent(id)) {
+      inform({ title: "Sin conexión con la Pi", text: "El ingreso está guardado en el móvil. Cuando se envíe, añade la nómina desde Finanzas." });
+      return;
+    }
+    navigate("/finanzas", { state: { payslip: { date, transaction_id: id } } });
   };
 
   const toggleMode = () => {
@@ -382,10 +395,11 @@ export default function MoneyApp() {
               flash("Cambios guardados");
               return;
             }
-            add(t);
+            const id = add(t);
             setAdding(null);
             showDate(t.date);
             flash({ expense: "Gasto añadido", income: "Ingreso añadido", set_aside: "Apartado añadido" }[t.type]);
+            if (t.category === "salary") offerPayslip(id, t.date);
           }}
         />
       )}
