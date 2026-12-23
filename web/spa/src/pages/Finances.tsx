@@ -1,8 +1,8 @@
-import { ActionIcon, Card, Divider, Group, Progress, SimpleGrid, Stack, Text, Title, Tooltip } from "@mantine/core";
-import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
+import { ActionIcon, Card, Collapse, Divider, Group, Progress, SimpleGrid, Stack, Text, Title, Tooltip, UnstyledButton } from "@mantine/core";
+import { IconChevronDown, IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { LoadState, StatCard } from "../components";
-import { formatMoney } from "../format";
+import { formatMoney, formatShortDay } from "../format";
 import { useApi } from "../useApi";
 import {
   EvolutionCharts, type History, HistoryLines, longMonth, RangeFilter, shiftMonth, thisMonth, useRange,
@@ -141,24 +141,62 @@ function MonthView({ data }: { data: FinanceDashboard }) {
             <Card withBorder>
               <Text fw={600} mb="xs">Deudas</Text>
               <Stack gap="sm">
-                {data.debts.map((d) => (
-                  <div key={d.id}>
-                    <Group justify="space-between" gap={4}>
-                      <Text size="sm">{d.creditor}</Text>
-                      <Text size="sm" c="dimmed">quedan {eur(d.remaining_cents)} de {eur(d.initial_cents)}</Text>
-                    </Group>
-                    <Group gap="xs" wrap="nowrap" mt={4}>
-                      <Progress value={d.progress * 100} color="green" size="md" style={{ flex: 1 }} />
-                      <Text size="xs" fw={600} w={36} ta="right">{Math.round(d.progress * 100)}%</Text>
-                    </Group>
-                  </div>
-                ))}
+                {data.debts.map((d) => <DebtRow key={d.id} debt={d} />)}
               </Stack>
             </Card>
           )}
         </Stack>
       </SimpleGrid>
     </>
+  );
+}
+
+interface DebtPayment {
+  id: string;
+  date: string;
+  cents: number;
+  note: string;
+  txn_id: string | null; // gasto enlazado; null = apuntado a mano
+}
+
+// Una deuda y, al tocarla, sus pagos (se piden al desplegar).
+function DebtRow({ debt: d }: { debt: FinanceDashboard["debts"][number] }) {
+  const [opened, setOpened] = useState(false);
+  const { data, error } = useApi<{ debts: { id: string; payments: DebtPayment[] }[] }>(opened ? "/api/finances/debts" : null);
+  const payments = data?.debts.find((x) => x.id === d.id)?.payments;
+  return (
+    <div>
+      <UnstyledButton w="100%" onClick={() => setOpened((v) => !v)} aria-expanded={opened} aria-label={`Pagos de ${d.creditor}`}>
+        <Group justify="space-between" gap={4} wrap="nowrap">
+          <Text size="sm" truncate>{d.creditor}</Text>
+          <Group gap={4} wrap="nowrap" style={{ flex: "none" }}>
+            <Text size="sm" c="dimmed">quedan {eur(d.remaining_cents)} de {eur(d.initial_cents)}</Text>
+            <IconChevronDown size={16} color="var(--mantine-color-dimmed)"
+              style={{ transform: opened ? "rotate(180deg)" : undefined, transition: "transform 0.2s" }} />
+          </Group>
+        </Group>
+        <Group gap="xs" wrap="nowrap" mt={4}>
+          <Progress value={d.progress * 100} color="green" size="md" style={{ flex: 1 }} />
+          <Text size="xs" fw={600} w={36} ta="right">{Math.round(d.progress * 100)}%</Text>
+        </Group>
+      </UnstyledButton>
+      <Collapse expanded={opened}>
+        <Stack gap={4} pt="xs">
+          {error && !data && <Text size="xs" c="red">{error}</Text>}
+          {!payments && !error && <Text size="xs" c="dimmed">Cargando…</Text>}
+          {payments?.length === 0 && <Text size="xs" c="dimmed">Aún no hay pagos.</Text>}
+          {payments?.map((p) => (
+            <Group key={p.id} gap="xs" wrap="nowrap">
+              <Text size="xs" c="dimmed" w={78} style={{ flex: "none" }}>{formatShortDay(p.date)}/{p.date.slice(0, 4)}</Text>
+              <Text size="xs" truncate style={{ flex: 1 }}>
+                {p.note}{!p.txn_id && <Text span size="xs" c="dimmed">{p.note ? " · " : ""}a mano</Text>}
+              </Text>
+              <Text size="xs" fw={600}>{eur(p.cents)}</Text>
+            </Group>
+          ))}
+        </Stack>
+      </Collapse>
+    </div>
   );
 }
 

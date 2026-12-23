@@ -63,6 +63,7 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
   const preset = presetProp ?? (editing ? categoryById(editing.category) : suggested);
   const [picking, setPicking] = useState(false);
   const [debtId, setDebtId] = useState(editing?.debt_id ?? "");
+  const debt = debts.find((d) => d.id === debtId);
   const [noteFocused, setNoteFocused] = useState(false);
   const noteRef = useRef<HTMLInputElement>(null);
   // Al editar, solo cuando se cambia la nota: abrirla para corregir otra cosa no debe tapar la calculadora.
@@ -186,6 +187,20 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
                 onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                 onChange={(e) => setNote(e.currentTarget.value)} />
             </label>
+            {type === "expense" && debts.length > 0 && (
+              // El desplegable del sistema, transparente, encima del icono. Enlazado: icono en color y a quién.
+              <label className={`money-add-debt ${debtId ? "is-on" : ""}`}>
+                <IconScale size={26} stroke={1.3} />
+                {debt && <span>{debt.creditor}</span>}
+                <select value={debtId} onChange={(e) => setDebtId(e.currentTarget.value)} aria-label="Deuda que paga este gasto">
+                  <option value="">Ninguna deuda</option>
+                  {debts.map((d) => {
+                    const left = splitEuros(d.remaining_cents);
+                    return <option key={d.id} value={d.id}>{d.creditor} · quedan {left.whole}{left.decimals}</option>;
+                  })}
+                </select>
+              </label>
+            )}
             {suggestions.length > 0 && (
               // Sin perder el foco al pulsar: si no, la lista se cerraría antes de llegar el toque.
               <div className="money-suggest" onMouseDown={(e) => e.preventDefault()}>
@@ -202,19 +217,6 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
               </div>
             )}
           </div>
-
-          {type === "expense" && debts.length > 0 && (
-            <label className={`money-add-debt ${debtId ? "is-on" : ""}`}>
-              <IconScale size={22} stroke={1.4} />
-              <select value={debtId} onChange={(e) => setDebtId(e.currentTarget.value)} aria-label="Deuda que paga este gasto">
-                <option value="">No es de una deuda</option>
-                {debts.map((d) => {
-                  const left = splitEuros(d.remaining_cents);
-                  return <option key={d.id} value={d.id}>Deuda: {d.creditor} · quedan {left.whole}{left.decimals}</option>;
-                })}
-              </select>
-            </label>
-          )}
 
           <div className="money-calc">
             {KEYS.map((k) => (
