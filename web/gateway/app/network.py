@@ -23,7 +23,7 @@ TICK_S = 60
 KEEP_DAYS = 90
 PINGS = 5
 # Horas que se pueden pedir y minutos de cada punto de la gráfica (unos 300 puntos como mucho).
-RANGES = {24: 5, 168: 30, 720: 120}
+RANGES = {1: 1, 6: 2, 12: 3, 24: 5, 168: 30, 720: 120}
 MAX_CUTS = 50
 
 _RTT = re.compile(r"= [\d.]+/([\d.]+)/")
@@ -135,10 +135,11 @@ def history(store: Store, hours: int, now: int | None = None) -> dict:
 
 async def run(store: Store) -> None:
     while True:
-        started = time.time()
+        started = int(time.time())
         try:
             net, router = await asyncio.gather(_ping(config.NETWORK_HOST), _ping(router_ip()))
-            await asyncio.to_thread(store.add, int(started), net, router)
+            await asyncio.to_thread(store.add, started, net, router)
         except Exception:
             logger.exception("[Red] no se pudo medir la conexión")
-        await asyncio.sleep(max(1, TICK_S - (time.time() - started)))
+        # Siempre al empezar el minuto: así cada minuto tiene su medida y la gráfica de 1 h no deja huecos.
+        await asyncio.sleep(TICK_S - time.time() % TICK_S + 0.5)

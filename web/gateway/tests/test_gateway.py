@@ -295,6 +295,11 @@ def test_network_history(tmp_path):
     assert r["minutes"] == 54 and r["up_pct"] == 92.59 and r["net_ms"] == 20.0 and r["cuts_total"] == 2
     assert len(r["points"]) == 288 and r["points"][0]["net_ms"] is None and r["points"][0]["loss"] is None
     assert sum(p["cut"] for p in r["points"]) == 4
+    hour = network.history(store, 1, now)["points"]
+    assert len(hour) == 60 and sum(p["cut"] for p in hour) == 4
+    assert sum(p["net_ms"] is None for p in hour) == 4 + 6 + 1       # cortes, la Pi apagada y el minuto en curso
+    assert len(network.history(store, 6, now)["points"]) == 180
+    assert len(network.history(store, 12, now)["points"]) == 240
     store.close()
 
 

@@ -21,9 +21,12 @@ interface NetworkHistory {
 }
 
 const RANGES = [
-  { value: "24", label: "24 horas" },
-  { value: "168", label: "7 días" },
-  { value: "720", label: "30 días" },
+  { value: "1", label: "1 h" },
+  { value: "6", label: "6 h" },
+  { value: "12", label: "12 h" },
+  { value: "24", label: "24 h" },
+  { value: "168", label: "7 d" },
+  { value: "720", label: "30 d" },
 ];
 const SHOWN_CUTS = 5;
 const NET = "Internet";
