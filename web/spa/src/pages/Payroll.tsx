@@ -2,7 +2,7 @@
 
 import { BarChart } from "@mantine/charts";
 import {
-  ActionIcon, Alert, Autocomplete, Badge, Button, Card, Collapse, Group, NumberInput, Radio, Select, SimpleGrid, Stack, Table,
+  ActionIcon, Alert, Autocomplete, Badge, Button, Card, Checkbox, Collapse, Group, NumberInput, Radio, Select, SimpleGrid, Stack, Table,
   Text, TextInput, Title, UnstyledButton,
 } from "@mantine/core";
 import { IconAlertTriangle, IconChevronDown, IconChevronLeft, IconChevronRight, IconCreditCard, IconInfoCircle, IconLink, IconPlus,
@@ -29,6 +29,7 @@ interface Payslip {
   irpf_cents: number;
   net_cents: number;
   received_cents: number;
+  card: boolean; // la empresa da tarjeta de empleado
   transaction_id: string | null;
   income_cents: number | null;
   note: string;
@@ -61,6 +62,7 @@ interface Salary {
   payer: string;
   annual_cents: number;
   payments: number;
+  card: number;
 }
 
 interface Personal {
@@ -83,6 +85,7 @@ interface PayrollData {
     rules_year: number;
     notes: string[];
     estimated: boolean; // false: año sin cifras fiscales, solo se enseñan las nóminas
+    past: boolean;
     region_name: string;
     status: "below" | "even" | "above";
     result_cents: number;
@@ -103,6 +106,8 @@ interface PayrollData {
   payslips: Payslip[];
   payers: string[];
   mismatches: { date: string; income_cents: number; received_cents: number }[];
+  unlinked: { date: string; cents: number }[]; // ingresos de Nómina sin su nómina
+  card_payers: string[];
   salaries: Salary[];
   personal: Personal;
   years: { year: number; estimated: boolean; result_cents: number; gross_cents: number; net_cents: number; tax_cents: number; withheld_cents: number }[];
@@ -121,6 +126,7 @@ const eur = (cents: number) => formatMoney(cents / 100);
 const eur0 = (cents: number) => formatMoney0(cents / 100);
 const pct = (n: number) => `${new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 }).format(n)} %`;
 const cents = (v: number | string) => (v === "" ? 0 : Math.round(Number(v) * 100));
+const monthName = (date: string) => longMonth(date.slice(0, 7)).split(" ")[0].toLowerCase();
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export default function Payroll() {
@@ -180,7 +186,7 @@ export default function Payroll() {
           )}
           <div ref={formRef}>
             {form && (
-              <PayslipForm key={form.id ?? form.date ?? "new"} initial={form} payers={data.payers} today={data.today}
+              <PayslipForm key={form.id ?? form.date ?? "new"} initial={form} payers={data.payers} cardPayers={data.card_payers} today={data.today}
                 onClose={closeForm} onSaved={() => { closeForm(); reload(); }} />
             )}
           </div>
@@ -195,12 +201,6 @@ export default function Payroll() {
   );
 }
 
-const STATUS = {
-  below: { label: "Te retienen de menos", color: "orange" },
-  even: { label: "En línea", color: "green" },
-  above: { label: "Te retienen de más", color: "blue" },
-};
-
 function YearView({ data, openForm }: { data: PayrollData; openForm: (p: Partial<Payslip>) => void }) {
   const c = data.current;
   if (!c.gross_cents) {
@@ -211,15 +211,16 @@ function YearView({ data, openForm }: { data: PayrollData; openForm: (p: Partial
       </Card>
     );
   }
+  const hasCard = data.payslips.some((p) => p.card) || c.months.some((m) => m.expected && data.card_payers.includes(m.expected.payer));
   return (
     <>
-      {c.estimated && <StatusCard data={data} />}
       <SimpleGrid cols={{ base: 2, sm: c.estimated ? 4 : 3 }}>
-        <StatCard label="Bruto" value={eur0(c.gross_cents)} hint="cobrado y previsto" />
-        <StatCard label="Neto" value={eur0(c.net_cents)} hint="antes de la tarjeta de empleado" />
+        <StatCard label="Bruto" value={eur0(c.gross_cents)} hint={c.past ? "cobrado" : "cobrado y previsto"} />
+        <StatCard label="Neto" value={eur0(c.net_cents)} hint={hasCard ? "antes de la tarjeta de empleado" : "tras Seguridad Social e IRPF"} />
         <StatCard label="IRPF retenido" value={eur0(c.withheld_cents)} hint={`${pct((c.withheld_cents / c.gross_cents) * 100)} de media`} />
         {c.estimated && <StatCard label="IRPF que toca" value={eur0(c.tax_cents)} hint={`${pct((c.tax_cents / c.gross_cents) * 100)} de media`} />}
       </SimpleGrid>
+      {c.estimated && <StatusCard data={data} />}
       <MonthsChart months={c.months} />
       <PayslipList data={data} openForm={openForm} />
       {c.estimated && <Folded title="Cálculo paso a paso" hint="Cómo sale el resultado"><Steps data={data} /></Folded>}
@@ -230,11 +231,17 @@ function YearView({ data, openForm }: { data: PayrollData; openForm: (p: Partial
 
 function StatusCard({ data }: { data: PayrollData }) {
   const c = data.current;
-  const s = STATUS[c.status];
+  const tag = c.result_cents > 0 ? { label: "A pagar", color: "orange" } : c.result_cents < 0 ? { label: "A devolver", color: "blue" }
+    : { label: "A cero", color: "gray" };
   const amount = Math.abs(c.result_cents);
   const closed = c.keep_rate === null;
   let advice: string;
-  if (closed) {
+  if (c.past) {
+    advice = c.result_cents === 0 ? "No tenías que pagar ni te devolvían nada."
+      : c.result_cents < 0 ? "Es lo que te habrían devuelto al presentar la renta."
+      : c.must_declare ? "Es lo que tendrías que haber pagado al presentar la renta."
+      : "No estabas obligado a declarar: sin presentar la renta, no había que pagarlo.";
+  } else if (closed) {
     advice = c.status === "even" ? "Ya no quedan nóminas este año."
       : c.result_cents > 0 ? `Ya no quedan nóminas este año para corregirlo: conviene tener ${eur(amount)} apartados para la renta.`
       : "Ya no quedan nóminas este año: lo recuperas en la renta.";
@@ -248,18 +255,20 @@ function StatusCard({ data }: { data: PayrollData }) {
   return (
     <Card withBorder>
       <Group justify="space-between" mb="xs">
-        <Text fw={600}>¿Voy bien con el IRPF?</Text>
-        <Badge color={s.color} variant="light" size="lg" tt="none">{s.label}</Badge>
+        <Text fw={600}>Estimación de la renta</Text>
+        <Badge color={tag.color} variant="light" size="lg" tt="none">{tag.label}</Badge>
       </Group>
-      <Text size="sm" c="dimmed">{c.result_cents >= 0 ? "La renta saldría a pagar" : "La renta saldría a devolver"}</Text>
+      <Text size="sm" c="dimmed">La renta {c.past ? "habría salido" : "saldría"} a {c.result_cents >= 0 ? "pagar" : "devolver"}</Text>
       <Text fz={34} fw={700} lh={1.2}>{eur(amount)}</Text>
       <Group gap="xl" mt="sm">
         <Figure label="Última retención" value={pct(c.rate)} />
         {!closed && <Figure label="Para quedar a cero" value={pct(c.keep_rate!)} />}
-        <Figure label="¿Obligado a declarar?" value={c.must_declare ? "Sí" : "No"} />
+        <Figure label={c.past ? "¿Tenías que declarar?" : "¿Obligado a declarar?"} value={c.must_declare ? "Sí" : "No"} />
       </Group>
       <Text size="sm" mt="sm">{advice}</Text>
-      <Text size="xs" c="dimmed" mt="xs">Es una estimación. Antes de presentar la renta, compárala con el borrador de Hacienda.</Text>
+      <Text size="xs" c="dimmed" mt="xs">{data.unlinked.length > 0 && `Falta apuntar la nómina de ${data.unlinked.map((t) => monthName(t.date)).join(", ")}, así que cambiará. `}
+        {c.past ? `Es una estimación con las cifras de ${c.year} en ${c.region_name}, sin deducciones que no hayas apuntado. Lo que vale es la renta que presentaste.`
+          : "Es una estimación. Antes de presentar la renta, compárala con el borrador de Hacienda."}</Text>
     </Card>
   );
 }
@@ -277,6 +286,7 @@ function noticesOf(data: PayrollData): string[] {
   if (!c.gross_cents) return [];
   const items: string[] = [];
   if (c.missing.length) items.push(`Sin apuntar: ${c.missing.map((m) => longMonth(m).split(" ")[0].toLowerCase()).join(", ")}. De momento cuentan con lo previsto.`);
+  for (const t of data.unlinked) items.push(`${longMonth(t.date.slice(0, 7)).split(" ")[0]}: hay un ingreso de ${eur(t.cents)} sin su nómina.`);
   for (const m of data.mismatches) {
     const diff = m.income_cents - m.received_cents;
     items.push(`${longMonth(m.date.slice(0, 7)).split(" ")[0]}: el ingreso es de ${eur(m.income_cents)} y sus nóminas suman ${eur(m.received_cents)}. ${
@@ -321,7 +331,7 @@ function PayslipList({ data, openForm }: { data: PayrollData; openForm: (p: Part
             <Row key={p.id} title={longMonth(m.month).split(" ")[0]} onClick={() => openForm(p)} net={p.net_cents}
               tag={p.kind === "month" ? undefined : kindLabel(p.kind)}
               detail={`${p.payer} · bruto ${eur(p.gross_cents)} · IRPF ${pct((p.irpf_cents / p.gross_cents) * 100)}`}
-              linked={!!p.transaction_id} card={Math.max(0, p.net_cents - p.received_cents)}
+              linked={!!p.transaction_id} card={p.card ? Math.max(0, p.net_cents - p.received_cents) : 0}
               extra={p.net_cents < p.received_cents ? `Ingresado ${eur(p.received_cents)}, más que el neto` : undefined} />
           )),
           ...(m.expected ? [
@@ -395,8 +405,8 @@ interface Match {
 
 const toEuros = (c: number | undefined) => (c === undefined ? "" : c / 100);
 
-function PayslipForm({ initial, payers, today, onClose, onSaved }: {
-  initial: Partial<Payslip>; payers: string[]; today: string; onClose: () => void; onSaved: () => void;
+function PayslipForm({ initial, payers, cardPayers, today, onClose, onSaved }: {
+  initial: Partial<Payslip>; payers: string[]; cardPayers: string[]; today: string; onClose: () => void; onSaved: () => void;
 }) {
   const editing = !!initial.id;
   const [id] = useState(initial.id ?? newId()); // el mismo al reintentar: no se duplica
@@ -449,6 +459,7 @@ function PayslipForm({ initial, payers, today, onClose, onSaved }: {
       setBusy(false);
     }
   };
+  const hasCard = cardPayers.includes(payer.trim());
   const shared = !!linked && linked.linked_cents > 0;
 
   return (
@@ -482,10 +493,10 @@ function PayslipForm({ initial, payers, today, onClose, onSaved }: {
             </Stack>
           </Radio.Group>
           <Euros label="Ingresado en la cuenta" value={received} onChange={setReceived} placeholder={eur(Math.max(0, guess))}
-            description="Lo que te llegó, ya sin lo gastado con la tarjeta de empleado" />
+            description={hasCard ? "Lo que te llegó, ya sin lo gastado con la tarjeta de empleado" : "Lo que te llegó"} />
           {cents(gross) > 0 && net !== got && (
             <Text size="sm" c="dimmed">
-              {net > got ? `Gastado con la tarjeta de empleado: ${eur(net - got)}` : `Te ingresaron ${eur(got - net)} más que el neto.`}
+              {net > got ? (hasCard ? `Gastado con la tarjeta de empleado: ${eur(net - got)}` : `Te ingresaron ${eur(net - got)} menos que el neto.`) : `Te ingresaron ${eur(got - net)} más que el neto.`}
             </Text>
           )}
           <TextInput label="Nota (opcional)" value={note} maxLength={200} onChange={(e) => setNote(e.currentTarget.value)} />
@@ -645,6 +656,7 @@ function SalaryForm({ initial, payers, today, onClose, onSaved }: {
   const [payer, setPayer] = useState(initial.payer ?? payers[0] ?? "");
   const [annual, setAnnual] = useState<number | string>(toEuros(initial.annual_cents));
   const [payments, setPayments] = useState(String(initial.payments ?? 12));
+  const [card, setCard] = useState(!!initial.card);
   const [error, setError] = useState<string | null>(null);
   const run = async (path: string, body: object) => {
     try {
@@ -658,7 +670,7 @@ function SalaryForm({ initial, payers, today, onClose, onSaved }: {
     <Card withBorder mb="sm">
       <form onSubmit={(e) => {
         e.preventDefault();
-        run("/api/finances/salaries", { id, valid_from: from, payer, annual_cents: cents(annual), payments: Number(payments) });
+        run("/api/finances/salaries", { id, valid_from: from, payer, annual_cents: cents(annual), payments: Number(payments), card });
       }}>
         <Stack gap="sm">
           <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
@@ -667,6 +679,7 @@ function SalaryForm({ initial, payers, today, onClose, onSaved }: {
             <Euros label="Bruto al año (0 = sin trabajo)" value={annual} onChange={setAnnual} />
             <Select label="Pagas" data={["12", "14"]} value={payments} allowDeselect={false} onChange={(v) => v && setPayments(v)} />
           </SimpleGrid>
+          <Checkbox label="Tiene tarjeta de empleado (lo gastado se descuenta de la nómina)" checked={card} onChange={(e) => setCard(e.currentTarget.checked)} />
           {error && <Text size="sm" c="red">{error}</Text>}
           <Group justify="space-between">
             {initial.id ? (

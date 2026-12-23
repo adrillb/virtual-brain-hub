@@ -28,9 +28,10 @@ def _children(n: int, amounts: list[float]) -> float:
     return sum(amounts[min(i, len(amounts) - 1)] for i in range(n))
 
 
-def _donations(cents_eur: float) -> float:
-    """Donativos a entidades acogidas a la Ley 49/2002: 80 % de los primeros 250 € y 40 % del resto."""
-    return min(cents_eur, 250) * .80 + max(0, cents_eur - 250) * .40
+def _donations(euros: float, rules: dict) -> float:
+    """Donativos a entidades acogidas a la Ley 49/2002: un % de los primeros euros y otro del resto."""
+    first, high, low = rules["donations"]
+    return min(euros, first) * high + max(0, euros - first) * low
 
 
 def income_tax(rules: dict, gross: float, ss: float, *, other: float = 0, savings: float = 0, pension: float = 0,
@@ -49,7 +50,7 @@ def income_tax(rules: dict, gross: float, ss: float, *, other: float = 0, saving
     general = state + region
 
     low_wage = low_wage_deduction(rules, gross, general)
-    donated = min(_donations(donations), general - low_wage)
+    donated = min(_donations(donations, rules), general - low_wage)
     extra = min(deductions, general - low_wage - donated)
     savings_tax = scale(savings, rules["savings"])
     return {

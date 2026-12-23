@@ -178,10 +178,28 @@ def test_region_of_each_year():
     post("tax-years", {"year": 2026, "data": {"region": "x"}}, 422)
 
 
+def test_employee_card_only_where_the_company_has_it():
+    post("salaries", {"valid_from": "2026-01-01", "payer": "Beta", "annual_cents": 3000000, "payments": 12, "card": True})
+    post("payslips", slip(payer="Acme"))
+    post("payslips", slip(payer="Beta", kind="other"))
+    v = view()
+    assert v["card_payers"] == ["Beta"] and {p["payer"]: p["card"] for p in v["payslips"]} == {"Acme": False, "Beta": True}
+
+
+def test_past_year_uses_its_own_figures_and_lists_income_without_payslip():
+    t = income(115000, "2024-03-28")
+    post("payslips", slip(date="2024-06-28", gross_cents=3000000, ss_cents=195000, irpf_cents=400000))
+    v = view(2024)
+    c = v["current"]
+    assert c["past"] and c["estimated"] and c["rules_year"] == 2024 and c["notes"] == []
+    assert v["unlinked"] == [{"date": t["date"], "cents": 115000}] and view()["unlinked"] == []
+    assert view()["current"]["past"] is False
+
+
 def test_old_years_are_not_estimated():
-    post("payslips", slip(date="2024-06-28"))
-    assert view(2024)["current"]["estimated"] is False and view(2024)["current"]["gross_cents"] == 250000
-    assert {y["year"]: y["estimated"] for y in view()["years"]} == {2024: False, 2026: True}
+    post("payslips", slip(date="2021-06-28"))
+    assert view(2021)["current"]["estimated"] is False and view(2021)["current"]["gross_cents"] == 250000
+    assert {y["year"]: y["estimated"] for y in view()["years"]} == {2021: False, 2026: True}
     assert view(2030)["current"]["estimated"] is True
 
 
@@ -217,4 +235,4 @@ def test_migration_from_v3_keeps_data(tmp_path):
     s._conn.execute("PRAGMA user_version = 3"); s._conn.commit(); s._conn.close()
     s = Store(path)
     assert s.count() == 1 and s.payslips() == []
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 4
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 5

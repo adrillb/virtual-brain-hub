@@ -53,6 +53,30 @@ def test_balearics_and_madrid():
     assert r["region"] == pytest.approx(1739.53 + 7045.37 * .128 - 5956.65 * .085, abs=.01)
 
 
+def test_past_years():
+    """2022: neto 15.000 €, reducción 5.565 − 1,5 × 1.885 = 2.737,50; base 10.262,50. 2023, Baleares: neto 20.000 €, sin
+    reducción; base 18.000. 2025, Cataluña: la misma escala que en 2026."""
+    r = tax.income_tax(rules_of(2022, "madrid"), 16000, 1000)
+    assert r["base"] == pytest.approx(10262.5) and r["low_wage"] == 0
+    assert r["tax"] == pytest.approx((10262.5 - 5550) * .095 + (10262.5 - 5777.55) * .085)
+    r = tax.income_tax(rules_of(2023, "balearics"), 21400, 1400)
+    assert r["region"] == pytest.approx(950 + 8000 * .1175 - 5550 * .095)
+    assert tax.work_reduction(15000, rules_of(2023)) == pytest.approx(6498 - 1.14 * 952.5)
+    assert rules_of(2025, "catalonia")["region"] == rules_of(2026, "catalonia")["region"]
+    assert rules_of(2024, "catalonia")["region"][0][1] == .105
+    assert rules_of(2025)["region"] == OLD_GALICIA and not rules_of(2025)["region_note"] and rules_of(2027)["region_note"]
+    assert tax.income_tax(rules_of(2023), 30000, 1950, donations=200)["donations"] == pytest.approx(150 * .8 + 50 * .35)
+
+
+@pytest.mark.parametrize("region", tax_rules.REGIONS)
+@pytest.mark.parametrize("year", tax_rules.YEARS)
+def test_scales_are_well_formed(year, region):
+    rules = rules_of(year, region)
+    for name in ("state", "region", "savings"):
+        starts, rates = zip(*rules[name])
+        assert starts[0] == 0 and list(starts) == sorted(set(starts)) and list(rates) == sorted(rates)
+
+
 def test_two_payers():
     rules = before_cut(2026)
     due = tax.income_tax(rules, 27000, 1755)["tax"]
@@ -87,4 +111,4 @@ def test_social_security():
 
 def test_year_without_rules_uses_the_last_one():
     assert tax_rules.for_year(2031)[1] == 2027 and tax_rules.for_year(2026)[1] == 2026
-    assert tax_rules.for_year(2024)[1] == 2026
+    assert tax_rules.for_year(2024)[1] == 2024 and tax_rules.for_year(2020)[1] == 2022

@@ -156,7 +156,8 @@ Registra las nóminas y estima lo que saldrá en la renta: `/finanzas` › **Nó
 
 - **Privacidad:** el repo es público. Ni sueldos, ni nóminas, ni empresas entran en git; los tests usan cifras inventadas.
 - **Nómina e ingreso son cosas distintas:** la nómina guarda lo que dice el papel (bruto, Seguridad Social e IRPF) y
-  `received_cents`, lo que llegó a la cuenta. La diferencia es lo gastado con la tarjeta de empleado y no es un error.
+  `received_cents`, lo que llegó a la cuenta. La diferencia no es un error: si la empresa tiene tarjeta de empleado
+  (casilla en su sueldo), es lo gastado con ella.
 - **Enlace:** al guardar se elige un ingreso Nómina de ese mes, crear uno o ninguno. Un ingreso puede juntar varias nóminas
   (la última y el finiquito). Enlazar no cambia el ingreso. Después, si cuadraban, editar un lado actualiza el otro (con
   varias nóminas, solo de la nómina al ingreso); si no cuadraban, no se toca nada y sale un aviso.
@@ -168,7 +169,8 @@ Registra las nóminas y estima lo que saldrá en la renta: `/finanzas` › **Nó
 - **Comunidad:** la de cada año, en «Mi situación» (Galicia por defecto, Cataluña, Mallorca o Madrid). Otra = otra entrada en `REGIONS`.
 - **Limitaciones:** declaración individual. El alquiler, u otras deducciones autonómicas, se ponen ya calculados
   en «Otras deducciones». Un año futuro sin cifras usa las del último cargado y se avisa;
-  uno anterior a 2026 enseña las nóminas, sin calcular la renta.
+  hay cifras desde 2022, cada año con las suyas;
+  uno anterior enseña las nóminas, sin calcular la renta.
 - **Pendiente:** apuntar la nómina desde `/dinero`; confirmar en el DOG la rebaja gallega (0,25 puntos en los cuatro primeros
   tramos desde 2026) y la base máxima de cotización de 2027.
 - **Cada enero:** añadir el año a `tax_rules.py` con sus fuentes y un caso de prueba. En primavera, comparar con el borrador.

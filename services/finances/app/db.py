@@ -146,13 +146,15 @@ class Store:
             # v3: un gasto puede estar enlazado a una deuda y tiene allí su pago. `adopted`: el pago ya
             # estaba apuntado a mano y se aprovechó al enlazar (al desenlazar vuelve a ser suelto).
             for table, column, spec in (("transactions", "debt_id", "TEXT"), ("debt_payments", "txn_id", "TEXT"),
-                                        ("debt_payments", "adopted", "INTEGER NOT NULL DEFAULT 0")):
+                                        ("debt_payments", "adopted", "INTEGER NOT NULL DEFAULT 0"),
+                                        # v5: la empresa da tarjeta de empleado y descuenta de la nómina lo gastado.
+                                        ("salaries", "card", "INTEGER NOT NULL DEFAULT 0")):
                 if column not in [r[1] for r in self._conn.execute(f"PRAGMA table_info({table})")]:
                     self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {spec}")
             self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_txn ON debt_payments (txn_id)"
                                " WHERE txn_id IS NOT NULL AND deleted_at IS NULL")
             # v4: nóminas, sueldos y datos de la renta (tablas nuevas, sin migrar datos).
-            self._conn.execute("PRAGMA user_version = 4")
+            self._conn.execute("PRAGMA user_version = 5")
 
     def get_meta(self, key: str) -> str | None:
         rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))
@@ -468,14 +470,14 @@ class Store:
             return 1
 
     def salaries(self) -> list[dict]:
-        return self._rows("SELECT id, valid_from, payer, annual_cents, payments FROM salaries"
+        return self._rows("SELECT id, valid_from, payer, annual_cents, payments, card FROM salaries"
                           " WHERE deleted_at IS NULL ORDER BY valid_from")
 
     def save_salary(self, x: dict) -> None:
-        self._exec("INSERT INTO salaries (id, valid_from, payer, annual_cents, payments) VALUES (?, ?, ?, ?, ?)"
+        self._exec("INSERT INTO salaries (id, valid_from, payer, annual_cents, payments, card) VALUES (?, ?, ?, ?, ?, ?)"
                    " ON CONFLICT (id) DO UPDATE SET valid_from = excluded.valid_from, payer = excluded.payer,"
-                   " annual_cents = excluded.annual_cents, payments = excluded.payments WHERE salaries.deleted_at IS NULL",
-                   (x["id"], x["valid_from"], x["payer"], x["annual_cents"], x["payments"]))
+                   " annual_cents = excluded.annual_cents, payments = excluded.payments, card = excluded.card WHERE salaries.deleted_at IS NULL",
+                   (x["id"], x["valid_from"], x["payer"], x["annual_cents"], x["payments"], x["card"]))
 
     def delete_salary(self, salary_id: str) -> int:
         return self._exec("UPDATE salaries SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", (_now(), salary_id))

@@ -207,6 +207,7 @@ class SalaryBody(BaseModel):
     payer: str = ""
     annual_cents: int
     payments: int = 12
+    card: bool = False          # la empresa da tarjeta de empleado y descuenta lo gastado
 
 
 class TaxYearBody(BaseModel):

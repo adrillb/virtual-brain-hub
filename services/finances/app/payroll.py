@@ -71,7 +71,7 @@ def save_salary(x: dict) -> str:
     if annual and not payer:
         raise _bad("Falta la empresa")
     out = {"id": fin.check_uuid(x.get("id")), "valid_from": _day(x["valid_from"]), "payer": payer,
-           "annual_cents": annual, "payments": x["payments"]}
+           "annual_cents": annual, "payments": x["payments"], "card": int(bool(x.get("card")) and annual > 0)}
     fin.store.save_salary(out)
     return out["id"]
 
@@ -212,7 +212,7 @@ def _year(year: int, payslips: list[dict], salaries: list[dict], personal: dict,
     return {
         "year": year, "rules_year": rules_year, "notes": [n for n in (rules["note"], rules["region_note"]) if n and rules_year == year],
         # Un año anterior a las primeras cifras cargadas: se enseñan las nóminas, no una renta inventada.
-        "estimated": rules_year <= year, "region_name": rules["region_name"],
+        "estimated": rules_year <= year, "past": year < today.year, "region_name": rules["region_name"],
         "status": status, "result": result, "rate": current if current is not None else rate,
         "keep_rate": max(0.0, (steps["tax"] - already) / pending * 100) if pending > 0 else None,
         "gross": gross, "ss": ss, "net": gross - ss - withheld_work, "tax": steps["tax"], "withheld": withheld,
@@ -257,13 +257,22 @@ def view(year: int = 0) -> dict:
             g["received_cents"] += p["received_cents"]
     mismatches = [g for g in groups.values() if g["income_cents"] != g["received_cents"] and g["date"][:4] == str(year)]
 
+    # Ingresos de Nómina sin su nómina: a ese año le falta sueldo y la renta no es buena.
+    linked = set(groups)
+    unlinked = [{"date": t["date"], "cents": t["cents"]} for t in fin.store.list(f"{year}-01-01", f"{year}-12-31", category="salary")
+                if t["id"] not in linked]
+    card_payers = sorted({s["payer"] for s in salaries if s["card"]})
+
     return {
         "today": today.isoformat(),
         "current": _to_cents(current),
-        "payslips": [{**p, "net_cents": p["gross_cents"] - p["ss_cents"] - p["irpf_cents"]}
+        "payslips": [{**p, "net_cents": p["gross_cents"] - p["ss_cents"] - p["irpf_cents"],
+                      "card": p["payer"] in card_payers}
                      for p in payslips if p["date"][:4] == str(year)],
         "payers": list(dict.fromkeys([p["payer"] for p in reversed(payslips)] + [s["payer"] for s in salaries if s["payer"]])),
         "mismatches": mismatches,
+        "unlinked": sorted(unlinked, key=lambda t: t["date"]),
+        "card_payers": card_payers,
         "salaries": salaries,
         "personal": _personal(year),
         "years": [_to_cents({k: y[k] for k in ("year", "estimated", "result", "gross", "net", "tax", "withheld")}) for y in years],
