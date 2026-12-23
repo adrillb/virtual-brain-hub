@@ -45,6 +45,14 @@ def test_catalonia():
     assert r["state"] == tax.income_tax(rules_of(2026), 30000, 1950)["state"]
 
 
+def test_balearics_and_madrid():
+    """La misma base de 26.050 €."""
+    r = tax.income_tax(rules_of(2026, "balearics"), 30000, 1950)
+    assert r["region"] == pytest.approx(1800 + 8050 * .1425 - 5550 * .09)
+    r = tax.income_tax(rules_of(2026, "madrid"), 30000, 1950)
+    assert r["region"] == pytest.approx(1739.53 + 7045.37 * .128 - 5956.65 * .085, abs=.01)
+
+
 def test_two_payers():
     rules = before_cut(2026)
     due = tax.income_tax(rules, 27000, 1755)["tax"]

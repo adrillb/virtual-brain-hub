@@ -165,7 +165,7 @@ Registra las nóminas y estima lo que saldrá en la renta: `/finanzas` › **Nó
   los últimos seis meses. % de IRPF: el fijado a mano, el de la última nómina mensual o el que saldría del sueldo.
 - **Estado:** de menos o de más si el resultado previsto pasa de ±100 €.
 - **Carga inicial:** `python -m app.import_payslips datos.json` (repetible; el JSON se queda fuera del repo).
-- **Comunidad:** la de cada año, en «Mi situación» (Galicia por defecto, o Cataluña). Otra = otra entrada en `REGIONS`.
+- **Comunidad:** la de cada año, en «Mi situación» (Galicia por defecto, Cataluña, Mallorca o Madrid). Otra = otra entrada en `REGIONS`.
 - **Limitaciones:** declaración individual. El alquiler, u otras deducciones autonómicas, se ponen ya calculados
   en «Otras deducciones». Un año futuro sin cifras usa las del último cargado y se avisa;
   uno anterior a 2026 enseña las nóminas, sin calcular la renta.

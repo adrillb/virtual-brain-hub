@@ -734,7 +734,8 @@ function PersonalForm({ year, data, reload }: { year: number; data: Personal; re
       <Text size="xs" c="dimmed" mb="xs">Todo es opcional salvo la comunidad: deja vacío lo que no tengas.</Text>
       <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
         <Select label="Dónde viviste más días" value={region} allowDeselect={false} onChange={(v) => v && touch(setRegion)(v)}
-          data={[{ value: "galicia", label: "Galicia" }, { value: "catalonia", label: "Cataluña" }]} />
+          data={[{ value: "galicia", label: "Galicia" }, { value: "catalonia", label: "Cataluña" },
+            { value: "balearics", label: "Mallorca" }, { value: "madrid", label: "Madrid" }]} />
         {PERSONAL.map((f) => (
           <Euros key={f.key} label={f.label} value={values[f.key]} onChange={touch((v) => setValues((x) => ({ ...x, [f.key]: v })))} />
         ))}
