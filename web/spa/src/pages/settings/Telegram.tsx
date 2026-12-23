@@ -25,7 +25,6 @@ export interface TodoSettings {
     review_next_at: string | null;
     nag_minutes: number;
     nag_max_hours: number;
-    notify_today: boolean;
     default_horizon: string;
   };
   review_frequencies: Record<string, string>;

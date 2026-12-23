@@ -51,48 +51,12 @@ def test_groups_follow_the_date():
     assert lg.group_for("2027-01-31", date(2026, 12, 31)) == "month"
 
 
-def test_notify_only_when_it_becomes_today(monkeypatch):
-    sent = []
-    monkeypatch.setattr(lg, "notify_today", lambda user, todo: sent.append((user, todo["title"])))
-    tid = post("todos", {"title": "Pagar luz", "horizon": "hoy", "tags": ["casa"]}).json()["todo"]["id"]
-    assert sent == [("1", "Pagar luz")]
-    post("todos", {"id": tid, "note": "antes de las 14"})          # sigue siendo de hoy: no repite
-    post("todos", {"id": tid, "horizon": "today"})
-    assert len(sent) == 1
-    other = post("todos", {"title": "Comprar pan", "horizon": "tomorrow"}).json()["todo"]
-    assert other["group"] == "tomorrow" and len(sent) == 1
-    post("todos", {"id": other["id"], "horizon": "today"})          # se mueve a hoy: avisa
-    assert sent[-1] == ("1", "Comprar pan")
-    call("add_todo", {"title": "Desde Telegram", "horizon": "today"})  # el bot ya lo confirma
-    assert len(sent) == 2
-
-
-def test_notify_message(monkeypatch):
-    from app import config
-
-    calls = []
-
-    class Resp:
-        def raise_for_status(self):
-            pass
-
-    class SyncThread:
-        def __init__(self, target, daemon):
-            self.target = target
-
-        def start(self):
-            self.target()
-
-    monkeypatch.setattr(config, "BOT_URL", "http://bot")
-    monkeypatch.setattr(lg.threading, "Thread", SyncThread)
-    monkeypatch.setattr(lg.requests, "post", lambda url, json, headers, timeout: calls.append((url, json)) or Resp())
-    post("todos", {"title": "Llamar al taller", "horizon": "today", "tags": ["coche"], "note": "por la tarde"})
-    todo_id = lg.list_todos()[0]["id"]
-    assert calls == [("http://bot/notify", {"user_id": "1",
-                      "text": "📌 ToDo para hoy: Llamar al taller · #coche\npor la tarde",
-                      "buttons": [{"text": "✅ Hecho", "tool": "todos__update_todo",
-                                   "args": {"todo_id": todo_id, "done": True},
-                                   "done_text": "✅ ToDo marcado como hecho"}]})]
+def test_untagged_done_count():
+    before = client.get("/api/todos", headers=h()).json()["untagged_done"]
+    for tags in ([], ["casa"]):
+        t = post("todos", {"title": "Uno", "horizon": "today", "tags": tags}).json()["todo"]
+        post("todos/done", {"id": t["id"]})
+    assert client.get("/api/todos", headers=h()).json()["untagged_done"] == before + 1
 
 
 def test_due_dates():

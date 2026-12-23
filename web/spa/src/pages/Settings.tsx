@@ -25,7 +25,7 @@ const SECTIONS = [
   { value: "finanzas", label: "Finanzas", icon: IconWallet, view: FinanceSettings,
     hint: "Alertas de presupuesto, recordatorio de apuntar, categorías y exportar" },
   { value: "todos", label: "ToDos", icon: IconListCheck, view: TodosSettings,
-    hint: "Plazo por defecto, aviso al crear para hoy y etiquetas" },
+    hint: "Plazo por defecto y etiquetas" },
   { value: "web", label: "Web", icon: IconLayoutDashboard, view: WebSettings,
     hint: "Modo claro u oscuro, y qué secciones se ven en el menú y en Inicio" },
   { value: "copias", label: "Copias de seguridad", icon: IconDatabaseExport, view: BackupsSettings,

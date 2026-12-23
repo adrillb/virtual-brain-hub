@@ -12,8 +12,10 @@ from . import reminders as rm
 registry = ToolRegistry()
 
 _DUE_PARAM = {"type": "string", "description": "Día (YYYY-MM-DD) cuando la etiqueta es date (fecha concreta)."}
-_REMIND_PARAM = {"type": "string", "description": "Hora 'HH:MM' opcional: con fecha concreta, programa un aviso "
-                                                  "por Telegram ese día a esa hora."}
+_REMIND_PARAM = {"type": "string", "description": "Hora 'HH:MM' opcional: programa un aviso por Telegram a esa "
+                                                  "hora, el día de remind_date o, si no se indica, el de la fecha límite."}
+_REMIND_DATE_PARAM = {"type": "string", "description": "Día del aviso (YYYY-MM-DD), con remind_time. Obligatorio si es "
+                                                       "long_term; en el resto, por defecto el último día del plazo."}
 _URGENT_PARAM = {"type": "boolean", "description": "Urgente: el aviso se repite cada 10 minutos hasta que el usuario "
                                                    "lo confirme con el botón de Telegram. Solo si lo pide."}
 
@@ -80,6 +82,7 @@ def list_todos(user_id: str, horizon: str = "", tag: str = "") -> dict:
                           "description": "Lista de control opcional: pasos o cosas a marcar dentro del ToDo."},
             "due_date": _DUE_PARAM,
             "remind_time": _REMIND_PARAM,
+            "remind_date": _REMIND_DATE_PARAM,
             "remind_urgent": _URGENT_PARAM,
         },
         "required": ["title", "horizon"],
@@ -88,10 +91,10 @@ def list_todos(user_id: str, horizon: str = "", tag: str = "") -> dict:
 )
 def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = None, note: str = "",
              checklist: list[str] | None = None, due_date: str | None = None, remind_time: str | None = None,
-             remind_urgent: bool | None = None) -> dict:
+             remind_urgent: bool | None = None, remind_date: str | None = None) -> dict:
     items = [{"title": t, "done": False} for t in checklist or []]
     return _todo_out(rm.save_todo(None, title=title, horizon=horizon, tags=tags or [], note=note, source="telegram",
-                                  items=items, due_date=due_date, remind_time=remind_time,
+                                  items=items, due_date=due_date, remind_time=remind_time, remind_date=remind_date,
                                   remind_urgent=remind_urgent, user_id=user_id))
 
 
@@ -111,6 +114,7 @@ def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = No
             "note": {"type": "string"},
             "due_date": _DUE_PARAM,
             "remind_time": _REMIND_PARAM,
+            "remind_date": _REMIND_DATE_PARAM,
             "remind_urgent": _URGENT_PARAM,
             "add_items": {"type": "array", "items": {"type": "string"}, "description": "Añade a la lista de control."},
             "check_items": {"type": "array", "items": {"type": "integer"}, "description": "Marca como hechos (ids)."},
@@ -127,7 +131,7 @@ def update_todo(user_id: str, todo_id: int, done: bool | None = None, title: str
                 add_items: list[str] | None = None, check_items: list[int] | None = None,
                 uncheck_items: list[int] | None = None, remove_items: list[int] | None = None,
                 due_date: str | None = None, remind_time: str | None = None, remind_urgent: bool | None = None,
-                delete: bool = False) -> dict:
+                delete: bool = False, remind_date: str | None = None) -> dict:
     if delete:
         lg.delete_todo(todo_id)
         return {"deleted": todo_id}
@@ -138,10 +142,10 @@ def update_todo(user_id: str, todo_id: int, done: bool | None = None, title: str
         items = [{**it, "done": (it["done"] or it["id"] in check) and it["id"] not in uncheck}
                  for it in todo["items"] if it["id"] not in remove]
         items += [{"title": t, "done": False} for t in add_items or []]
-    if items is not None or any(v is not None for v in (title, horizon, tags, note, due_date, remind_time, remind_urgent)):
+    if items is not None or any(v is not None for v in (title, horizon, tags, note, due_date, remind_time, remind_date, remind_urgent)):
         todo = rm.save_todo(todo_id, title=title, horizon=horizon, tags=tags, note=note, items=items,
-                            due_date=due_date, remind_time=remind_time, remind_urgent=remind_urgent,
-                            source="telegram", user_id=user_id)
+                            due_date=due_date, remind_time=remind_time, remind_date=remind_date,
+                            remind_urgent=remind_urgent, source="telegram", user_id=user_id)
     if done is not None:
         todo = lg.set_done(todo_id, done)
     return _todo_out(todo)
@@ -300,6 +304,7 @@ def prompt_context(user_id: str) -> str:
         "tiene una etiqueta temporal (hoy, mañana, próximos 3 días, esta semana, este mes, fecha concreta o largo plazo) "
         "y etiquetas libres. Si dice un día concreto ('el 15 de enero', 'el jueves'), usa horizon date con due_date; "
         "si además da una hora, pásala en remind_time y le llegará un aviso ese día a esa hora. "
+        "El aviso es opcional y vale con cualquier plazo; no lo pongas si no lo pide. "
         "Objetivos: cosas que quiere hacer pero no está obligado. "
         "Si pide 'apunta / recuérdame X' sin mencionar MeisterTask ni un proyecto, usa add_todo. "
         "Si pide que le avises a un día y hora concretos ('recuérdame mañana a las 9…', 'avísame cada lunes…'), "

@@ -119,7 +119,7 @@ def test_settings_api_and_validation():
     r = client.get("/api/settings", headers=h())
     assert r.status_code == 200 and r.json()["settings"]["nag_minutes"] == 10
     assert "weekly" in r.json()["review_frequencies"] and "date" not in r.json()["horizons"]
-    ok = post("settings", {"nag_minutes": 5, "nag_max_hours": 2, "notify_today": False, "default_horizon": "week"})
+    ok = post("settings", {"nag_minutes": 5, "nag_max_hours": 2, "default_horizon": "week"})
     assert ok.status_code == 200 and ok.json()["settings"]["default_horizon"] == "week"
     for bad in ({"review_frequency": "daily"}, {"review_next_at": "2020-01-01 09:00"}, {"nag_minutes": 0},
                 {"default_horizon": "date"}, {"otra": 1}, {"review_enabled": True}):
@@ -139,16 +139,6 @@ def test_nag_uses_settings():
     for k in range(2, 12):
         rm.tick(at + timedelta(minutes=5 * k), send=sent.append)
     assert len(sent) == 1 + 6
-
-
-def test_notify_today_can_be_turned_off(monkeypatch):
-    from app import settings as st
-    calls = []
-    monkeypatch.setattr(lg, "notify_today", lambda user_id, todo: calls.append(todo["id"]))
-    post("todos", {"title": "Uno", "horizon": "today"})
-    st.update({"notify_today": False})
-    post("todos", {"title": "Dos", "horizon": "today"})
-    assert len(calls) == 1
 
 
 def test_reminder_tools():
@@ -200,8 +190,37 @@ def test_dated_todo_with_reminder_moves_with_it():
     post("todos", {"id": t["id"], "remind_time": "09:00"})
     mine = [x for x in rm.list_reminders() if x["todo_id"] == t["id"]]
     assert len(mine) == 1 and mine[0]["next_at"] == f"{_day(5)}T09:00"
-    assert post("todos", {"title": "x", "horizon": "week", "remind_time": "09:00"}).status_code == 422
     assert post("todos", {"title": "x", "horizon": "date", "due_date": _day(1), "remind_time": "25:00"}).status_code == 422
+
+
+def _mine(todo):
+    return [x["next_at"] for x in rm.list_reminders() if x["todo_id"] == todo["id"] and x["active"]]
+
+
+def test_optional_reminder_with_any_deadline():
+    # Crear uno para hoy ya no avisa por su cuenta.
+    assert _mine(post("todos", {"title": "Pan", "horizon": "today"}).json()["todo"]) == []
+    # Sin día, el último del plazo; con día, el elegido.
+    month = post("todos", {"title": "Factura", "horizon": "next_3_days", "remind_time": "09:00"}).json()["todo"]
+    assert _mine(month) == [f"{_day(3)}T09:00"]
+    t = post("todos", {"title": "Trastero", "horizon": "long_term", "remind_time": "10:00", "remind_date": _day(40)}).json()["todo"]
+    assert _mine(t) == [f"{_day(40)}T10:00"]
+    # Cambiarle el plazo no mueve un aviso puesto para otro día; quitarlo, sí lo quita.
+    post("todos", {"id": t["id"], "horizon": "tomorrow"})
+    assert _mine(t) == [f"{_day(40)}T10:00"]
+    post("todos", {"id": t["id"], "remind_off": True})
+    assert _mine(t) == []
+    # Un aviso puesto para el día límite se mueve con él.
+    m = post("todos", {"title": "Llamar", "horizon": "tomorrow", "remind_time": "11:00"}).json()["todo"]
+    post("todos", {"id": m["id"], "horizon": "next_3_days"})
+    assert _mine(m) == [f"{_day(3)}T11:00"]
+
+
+def test_bad_reminder_does_not_create_the_todo():
+    n = len(lg.list_todos())
+    for bad in ({"horizon": "long_term", "remind_time": "09:00"}, {"horizon": "today", "remind_time": "00:00", "remind_date": _day(-1)}):
+        assert post("todos", {"title": "x", **bad}).status_code == 422
+    assert len(lg.list_todos()) == n
 
 
 def test_reminder_can_add_todo():

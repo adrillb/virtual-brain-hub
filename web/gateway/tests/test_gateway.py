@@ -23,6 +23,8 @@ os.environ.update({
     "WEB_LOGIN_MAX_FAILURES": "3",
     "WEB_WATCHDOG_FILE": str(_spa / "watchdog.json"),
     "WEB_WATCHDOG": "0",
+    "WEB_NETWORK_DB": str(_spa / "network.db"),
+    "WEB_NETWORK_HOST": "",
 })
 
 import importlib  # noqa: E402
@@ -263,3 +265,41 @@ def test_watchdog_backups(monkeypatch):
             assert len(sent) == 4 and set(w.status()["active"]) == set()
 
     asyncio.run(scenario())
+
+
+def test_network_parsing(tmp_path):
+    from app import network
+    good = "5 packets transmitted, 5 received, 0% packet loss, time 804ms\nrtt min/avg/max/mdev = 15.680/21.660/26.909/4.145 ms"
+    assert network.parse_ping(good) == (21.7, 0)
+    assert network.parse_ping("5 packets transmitted, 0 received, 100% packet loss, time 4000ms") == (None, 100)
+    assert network.parse_ping("") == (None, 100)
+    route = tmp_path / "route"
+    route.write_text("Iface\tDestination\tGateway\tFlags\nwlan0\t00000000\t0101A8C0\t0003\n")
+    assert network.router_ip(str(route)) == "192.168.1.1"
+
+
+def test_network_history(tmp_path):
+    from app import network
+    store = network.Store(tmp_path / "n.db")
+    now = 1_800_000_000
+    for m in range(60, 0, -1):
+        at = now - m * 60
+        if 40 <= m < 43:
+            store.add(at, (None, 100), (None, 100))          # 3 min sin nada: la wifi
+        elif m == 20:
+            store.add(at, (None, 100), (4.0, 0))             # responde el router: la operadora
+        elif not 5 < m < 12:                                 # la Pi, apagada unos minutos
+            store.add(at, (20.0, 0), (4.0, 0))
+    r = network.history(store, 24, now)
+    assert [(c["minutes"], c["cause"]) for c in r["cuts"]] == [(1, "internet"), (3, "wifi")]
+    assert r["minutes"] == 54 and r["up_pct"] == 92.59 and r["net_ms"] == 20.0 and r["cuts_total"] == 2
+    assert len(r["points"]) == 288 and r["points"][0]["net_ms"] is None and r["points"][0]["loss"] is None
+    assert sum(p["cut"] for p in r["points"]) == 4
+    store.close()
+
+
+def test_network_api(client):
+    assert client.get("/api/network").status_code == 401
+    login(client)
+    assert client.get("/api/network?hours=168").json()["step_minutes"] == 30
+    assert client.get("/api/network?hours=5").status_code == 422

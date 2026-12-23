@@ -11,6 +11,7 @@ import { inform } from "../dialogs";
 import {
   cacheCategorySettings, type Category, type CategorySettings, EXPENSE_CATEGORIES, ringSlots, visibleExpense,
 } from "./categories";
+import { useDebts } from "./debts";
 import Donut from "./Donut";
 import "./money.css";
 import Money from "./MoneyText";
@@ -71,6 +72,7 @@ export default function MoneyApp() {
   const navigate = useNavigate();
   const { appearance } = useAppearance();
   const { txns, add, update, remove, pending, sync, syncNow, importMonefy } = useTxns((msg) => flash(msg));
+  const { debts, reload: reloadDebts } = useDebts();
   const [period, setPeriodState] = useState<Period>(initialPeriod);
   const [picking, setPicking] = useState(false);
   const setPeriod = (p: Period) => {
@@ -78,6 +80,10 @@ export default function MoneyApp() {
     setPeriodState(p);
   };
   const pkey = periodKey(period);
+  // Lo que queda de cada deuda cambia al llegar a la Pi un gasto enlazado, y al tocar las deudas.
+  useEffect(() => {
+    if (sync === "ok") reloadDebts();
+  }, [sync, reloadDebts]);
   const [direction, setDirection] = useState<"next" | "prev" | null>(null);
   // Pantalla de añadir; con `editing`, la misma pantalla edita (o borra) un movimiento existente.
   const [adding, setAdding] = useState<{ type: Txn["type"]; preset?: Category; editing?: Txn } | null>(null);
@@ -360,6 +366,8 @@ export default function MoneyApp() {
           type={sheet.type}
           preset={sheet.preset}
           editing={sheet.editing}
+          txns={txns}
+          debts={debts}
           onClose={() => setAdding(null)}
           onDelete={sheet.editing ? () => {
             remove(sheet.editing!.id);
@@ -382,7 +390,10 @@ export default function MoneyApp() {
         />
       )}
 
-      {settings && <Settings initialTab={settings} onClose={() => setSettings(null)} flash={flash} />}
+      {settings && <Settings initialTab={settings} flash={flash} onClose={() => {
+        setSettings(null);
+        syncNow(); // borrar un pago o una deuda desenlaza sus gastos
+      }} />}
 
       {toast && <div className="money-toast">{toast}</div>}
     </div>

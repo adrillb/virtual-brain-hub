@@ -172,7 +172,7 @@ Servicio nuevo, personal (solo Adri). Dos cosas:
     la acción del botón y la ejecuta como el usuario, con los mismos permisos). Se crean en la pestaña
     Avisos de la web, desde el menú de un ToDo o por Telegram (`add_reminder`, `list_reminders`,
     `update_reminder`). Las horas se guardan en hora local; si el servicio estuvo parado, se envían al
-    volver si no han pasado más de 12 h. El aviso de "ToDo para hoy" también lleva el botón.
+    volver si no han pasado más de 12 h. (El aviso automático de "ToDo para hoy" se quitó: ahora el aviso es opcional en cada ToDo.)
   - **Fecha concreta**: etiqueta temporal con un día elegido. El ToDo baja de sección según se acerca
     (más allá de este mes se ve en Largo plazo). Hora opcional: crea un aviso ese día a esa hora, que se
     mueve si cambia el día. Desde Avisos, la casilla "Añadir también a ToDos" crea el ToDo con esa fecha.
@@ -232,7 +232,7 @@ La apariencia sigue en el gateway (`/api/appearance`), porque es solo de la web.
 - **ToDos** (hecho)
   - Gestionar etiquetas: renombrar, color, fusionar y borrar.
   - Plazo por defecto de un ToDo nuevo (ahora Hoy).
-  - Aviso de Telegram al crear un ToDo para hoy, activable.
+  - Aviso de Telegram opcional en cada ToDo, con cualquier plazo (día y hora). Ya no se avisa solo al crear uno para hoy.
   - Los hechos se ven **todos**, sin límite de días: sección "Hechos" plegada, agrupada por meses y
     cargando más al bajar.
   - **Buscador de ToDos, Objetivos y Avisos**, como el de Tareas.
@@ -320,3 +320,9 @@ SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, com
 | **3. Web** ✅ (2026-12-19) | `web-svc` con contraseña y proxy; SPA con inicio (salud de servicios) y dashboard de tareas | Acceso desde el móvil por Tailscale |
 | **4. finances-svc** ✅ | Servicio, app de gastos sincronizada, tools del bot, ajustes y pestaña Finanzas (2026-12-20) | Dashboard de finanzas en la web y preguntas por Telegram |
 | **5+** | Escritura de gastos por Telegram, alertas, informe semanal, nuevos módulos (sistema, hábitos…) | — |
+
+### Cambios del 23/12/2026
+- **Inicio**: Ajustes, siempre la última tarjeta. La que queda sola en su fila ocupa todo el ancho y es más baja (CSS, se recoloca sola).
+- **ToDos**: la lista de control se guarda al momento al editar; filtro "Sin etiqueta"; aviso opcional con cualquier plazo (`remind_time`, `remind_date`, `remind_off`).
+- **Sistema**: gráfica de la conexión. `web/gateway/app/network.py` hace 5 pings por minuto a internet y al router, guarda 90 días en `network.db` (fuera de git y de las copias) y separa los cortes de la wifi de los de la operadora.
+- **Gastos**: un gasto se enlaza a una deuda (`transactions.debt_id`, `debt_payments.txn_id`); el servicio mantiene el pago igual que el gasto. Al enlazar se aprovecha un pago a mano del mismo importe a 3 días como mucho. Sugerencias de nota con el historial, en local.

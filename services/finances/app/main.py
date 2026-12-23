@@ -37,6 +37,7 @@ class TxnIn(BaseModel):
     category: str
     cents: int
     note: str = ""
+    debt_id: str | None = None      # deuda que paga este gasto; sin enviar = no tocar el enlace
 
 
 class UpsertBody(BaseModel):
@@ -66,7 +67,7 @@ async def get_transactions(date_from: str | None = None, date_to: str | None = N
 @api.post("/transactions")
 async def upsert_transactions(body: UpsertBody) -> dict:
     """Crea o actualiza por ID (idempotente: la cola sin conexión puede reenviar sin duplicar)."""
-    items = [fin.validate(t.model_dump()) for t in body.transactions]
+    items = [fin.validate(t.model_dump(exclude_unset=True)) for t in body.transactions]
     saved = await run_in_threadpool(fin.store.upsert, items, "app")
     notify.check_alerts_async(items)
     return {"saved": saved}

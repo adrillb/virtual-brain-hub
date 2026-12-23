@@ -44,7 +44,9 @@ class TodoIn(BaseModel):
     tags: list[str] | None = Field(default=None, max_length=20)
     items: list[ItemIn] | None = Field(default=None, max_length=60)  # lista de control completa
     due_date: str | None = Field(default=None, max_length=10)       # día de 'Fecha concreta'
-    remind_time: str | None = Field(default=None, max_length=5)     # 'HH:MM': aviso ese día
+    remind_time: str | None = Field(default=None, max_length=5)     # 'HH:MM': aviso opcional
+    remind_date: str | None = Field(default=None, max_length=10)    # su día (por defecto, la fecha límite)
+    remind_off: bool = False                                        # quitar el aviso pendiente
     remind_urgent: bool | None = None                               # ese aviso, urgente
 
 
@@ -78,14 +80,14 @@ async def get_todos(done_days: int = Query(default=7, ge=0, le=365)) -> dict:
     todos = await run_in_threadpool(lg.list_todos, done_days)
     tags = await run_in_threadpool(lg.store.tags)
     done_total = await run_in_threadpool(lg.store.done_total)
+    untagged_done = await run_in_threadpool(lg.store.done_total, True)
     return {"today": lg.today().isoformat(), "horizons": lg.HORIZONS, "todos": todos, "tags": tags,
-            "done_total": done_total}
+            "done_total": done_total, "untagged_done": untagged_done}
 
 
 @api.post("/todos")
 async def save_todo(body: TodoIn, user_id: str = Depends(require_user_id)) -> dict:
-    """Crea (sin id) o actualiza los campos enviados. Cambiar horizon recalcula la fecha límite.
-    Si queda para hoy, el bot lo avisa por Telegram."""
+    """Crea (sin id) o actualiza los campos enviados. Cambiar horizon recalcula la fecha límite."""
     fields = body.model_dump(exclude={"id", "items"}, exclude_none=True)
     items = [it.model_dump() for it in body.items] if body.items is not None else None
     todo = await run_in_threadpool(lambda: rm.save_todo(body.id, **fields, items=items, user_id=user_id))
@@ -152,7 +154,7 @@ async def get_settings() -> dict:
 
 @api.post("/settings")
 async def save_settings(body: dict) -> dict:
-    """Cambia solo las claves enviadas (repaso, urgentes, aviso de hoy, plazo por defecto)."""
+    """Cambia solo las claves enviadas (repaso, urgentes, plazo por defecto)."""
     await run_in_threadpool(st.update, body)
     return await run_in_threadpool(st.public)
 

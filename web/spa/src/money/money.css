@@ -845,6 +845,72 @@
   color: var(--muted);
 }
 
+.money-add-note-wrap {
+  position: relative;
+}
+
+/* Encima de la calculadora, que mientras se escribe la nota no hace falta. */
+.money-suggest {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+
+.money-app .money-suggest button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 5px 14px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 16px;
+  text-align: left;
+}
+
+.money-app .money-suggest button + button {
+  border-top: 1px solid var(--tint-4);
+}
+
+.money-add-debt {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 10px 10px 0;
+  color: var(--muted);
+}
+
+.money-add-debt.is-on {
+  color: var(--primary-dark);
+}
+
+.money-add-debt select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+
+.money-debt-mark {
+  margin: 0 4px;
+  vertical-align: -2px;
+  color: var(--primary-dark);
+}
+
 .money-calc {
   margin-top: auto;
   display: grid;

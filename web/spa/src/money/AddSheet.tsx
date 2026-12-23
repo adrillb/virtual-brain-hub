@@ -1,10 +1,13 @@
 import { askDelete } from "../dialogs";
-import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconTrash, IconWallet } from "@tabler/icons-react";
-import { useRef, useState } from "react";
+import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconScale, IconTrash, IconWallet } from "@tabler/icons-react";
+import { useMemo, useRef, useState } from "react";
 import {
   type Category, categoryById, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SET_ASIDE_CATEGORIES, visibleExpense,
 } from "./categories";
+import type { DebtOption } from "./debts";
+import Money from "./MoneyText";
 import { splitEuros, todayIso, type Txn } from "./store";
+import { suggest, type Suggestion } from "./suggest";
 
 const OPS = ["+", "−", "×", "÷"];
 const KEYS = ["1", "2", "3", "+", "4", "5", "6", "−", "7", "8", "9", "×", ",", "0", "=", "÷"];
@@ -40,11 +43,13 @@ export function evaluate(expr: string): number | null {
 const longDate = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" });
 
 // Pantalla de añadir (o de editar, con `editing`): fecha, importe con calculadora, nota y categoría.
-export default function AddSheet({ type, preset: presetProp, editing, closing, onSave, onDelete, onClose }: {
+export default function AddSheet({ type, preset: presetProp, editing, closing, txns, debts, onSave, onDelete, onClose }: {
   type: Txn["type"];
   preset?: Category;
   editing?: Txn;
   closing?: boolean;
+  txns: Txn[]; // para sugerir notas ya usadas
+  debts: DebtOption[];
   onSave: (t: Omit<Txn, "id">) => void;
   onDelete?: () => void;
   onClose: () => void;
@@ -53,8 +58,25 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, o
   const [note, setNote] = useState(editing?.note ?? "");
   const [date, setDate] = useState(editing?.date ?? todayIso());
   // Al editar, la categoría actual hace de "preset"; se puede cambiar desde la lista de categorías.
-  const preset = presetProp ?? (editing ? categoryById(editing.category) : undefined);
+  // Sin categoría de partida (botón −), la pone la sugerencia que se elija.
+  const [suggested, setSuggested] = useState<Category | undefined>();
+  const preset = presetProp ?? (editing ? categoryById(editing.category) : suggested);
   const [picking, setPicking] = useState(false);
+  const [debtId, setDebtId] = useState(editing?.debt_id ?? "");
+  const [noteFocused, setNoteFocused] = useState(false);
+  const noteRef = useRef<HTMLInputElement>(null);
+  // Al editar, solo cuando se cambia la nota: abrirla para corregir otra cosa no debe tapar la calculadora.
+  const suggestions = useMemo(
+    () => (noteFocused && !(editing && note === editing.note)
+      ? suggest(txns, type, note, presetProp?.id ?? editing?.category) : []),
+    [noteFocused, note, txns, type, presetProp, editing]);
+  const pickSuggestion = (s: Suggestion) => {
+    setNote(s.note);
+    if (!expr) setExpr(formatEntry(s.cents)); // un importe ya escrito manda
+    if (!presetProp && !editing) setSuggested(categoryById(s.category));
+    setNoteFocused(false);
+    noteRef.current?.blur();
+  };
   const dateRef = useRef<HTMLInputElement>(null);
 
   // Gasto: las visibles en el anillo (y la del movimiento que editas, aunque esté oculta).
@@ -92,7 +114,8 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, o
 
   const save = (category: Category) => {
     if (cents <= 0) return;
-    onSave({ date, type, category: category.id, cents, note: note.trim() });
+    onSave({ date, type, category: category.id, cents, note: note.trim(),
+      ...(type === "expense" ? { debt_id: debtId || null } : {}) });
   };
 
   const [y, m, d] = date.split("-").map(Number);
@@ -155,10 +178,43 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, o
             </button>
           </div>
 
-          <label className="money-add-note">
-            <IconPencil size={26} stroke={1.3} />
-            <input placeholder="Nota" value={note} maxLength={120} onChange={(e) => setNote(e.currentTarget.value)} />
-          </label>
+          <div className="money-add-note-wrap">
+            <label className="money-add-note">
+              <IconPencil size={26} stroke={1.3} />
+              <input ref={noteRef} placeholder="Nota" value={note} maxLength={120} enterKeyHint="done" autoComplete="off"
+                onFocus={() => setNoteFocused(true)} onBlur={() => setNoteFocused(false)}
+                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                onChange={(e) => setNote(e.currentTarget.value)} />
+            </label>
+            {suggestions.length > 0 && (
+              // Sin perder el foco al pulsar: si no, la lista se cerraría antes de llegar el toque.
+              <div className="money-suggest" onMouseDown={(e) => e.preventDefault()}>
+                {suggestions.map((s) => {
+                  const c = categoryById(s.category);
+                  return (
+                    <button key={`${s.note}|${s.category}`} onClick={() => pickSuggestion(s)}>
+                      {c && <c.icon size={24} stroke={1.4} color={c.color} />}
+                      <span className="money-row-name">{s.note}<small>{c?.name}</small></span>
+                      <Money value={s.cents} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {type === "expense" && debts.length > 0 && (
+            <label className={`money-add-debt ${debtId ? "is-on" : ""}`}>
+              <IconScale size={22} stroke={1.4} />
+              <select value={debtId} onChange={(e) => setDebtId(e.currentTarget.value)} aria-label="Deuda que paga este gasto">
+                <option value="">No es de una deuda</option>
+                {debts.map((d) => {
+                  const left = splitEuros(d.remaining_cents);
+                  return <option key={d.id} value={d.id}>Deuda: {d.creditor} · quedan {left.whole}{left.decimals}</option>;
+                })}
+              </select>
+            </label>
+          )}
 
           <div className="money-calc">
             {KEYS.map((k) => (

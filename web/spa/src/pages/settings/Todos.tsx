@@ -47,8 +47,6 @@ function BehaviourCard() {
             data={Object.entries(data.horizons).map(([value, label]) => ({ value, label }))}
             description="Con el que empieza un ToDo nuevo en la web; el bot lo usa si no dices cuándo."
             onChange={(v) => v && save({ default_horizon: v })} />
-          <Switch checked={data.settings.notify_today} label="Avisarme por Telegram al crear un ToDo para hoy desde la web"
-            onChange={(e) => save({ notify_today: e.currentTarget.checked })} />
           {saveError && <Text size="sm" c="red">{saveError}</Text>}
         </Stack>
       )}

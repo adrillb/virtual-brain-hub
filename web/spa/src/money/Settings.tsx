@@ -35,7 +35,7 @@ interface Debt {
   paid_cents: number;
   remaining_cents: number;
   progress: number;
-  payments: { id: string; date: string; cents: number; note: string }[];
+  payments: { id: string; date: string; cents: number; note: string; txn_id?: string | null }[];
 }
 
 interface Goal {
@@ -260,7 +260,7 @@ function Debts({ debts, setDebts, run }: { debts: Debt[]; setDebts: (d: Debt[]) 
 
   return (
     <>
-      <p className="money-hint">Lo que debes, aparte de los gastos. Cada pago descuenta de lo pendiente.</p>
+      <p className="money-hint">Cada pago descuenta de lo pendiente. Al enlazar un gasto a una deuda, su pago aparece aquí solo; si ya lo habías apuntado a mano (mismo importe, hasta 3 días de diferencia), se aprovecha y no cuenta dos veces.</p>
       {debts.length === 0 && <p className="money-empty-text">No hay deudas.</p>}
       {debts.map((d) => (
         <section key={d.id} className="money-card">
@@ -287,17 +287,20 @@ function Debts({ debts, setDebts, run }: { debts: Debt[]; setDebts: (d: Debt[]) 
               </div>
               {d.payments.map((p) => (
                 <div key={p.id} className="money-row money-row-small">
-                  <span className="money-row-name">{new Date(p.date).toLocaleDateString("es-ES")}</span>
+                  <span className="money-row-name">
+                    {new Date(p.date).toLocaleDateString("es-ES")}
+                    <small>{p.txn_id ? "Gasto enlazado" : "A mano, sin gasto"}{p.note ? ` · ${p.note}` : ""}</small>
+                  </span>
                   <Money value={p.cents} />
                   <button className="money-row-del" aria-label="Borrar pago"
-                    onClick={async () => await askDelete("¿Borrar este pago?") &&
+                    onClick={async () => await askDelete("¿Borrar este pago?", p.txn_id ? "El gasto se queda, sin enlazar a la deuda." : undefined) &&
                       run(() => api.post<{ debts: Debt[] }>("/api/finances/debts/payments/delete", { id: p.id }), apply, "Pago borrado")}>
                     <IconTrash size={18} />
                   </button>
                 </div>
               ))}
               <button className="money-text-btn danger"
-                onClick={async () => await askDelete(`¿Borrar la deuda con ${d.creditor}?`, "Se borran también sus pagos.") &&
+                onClick={async () => await askDelete(`¿Borrar la deuda con ${d.creditor}?`, "Se borran también sus pagos. Los gastos enlazados se quedan.") &&
                   run(() => api.post<{ debts: Debt[] }>("/api/finances/debts/delete", { id: d.id }), apply, "Deuda borrada")}>
                 Borrar deuda
               </button>

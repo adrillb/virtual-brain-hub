@@ -1,8 +1,8 @@
 // Inicio: un botón grande por sección, con su dato clave, y "Tu día" (avisos, ToDos y tareas de hoy).
 
-import { Badge, Card, Checkbox, Group, Progress, SimpleGrid, Stack, Text, Title, UnstyledButton } from "@mantine/core";
+import { Badge, Card, Checkbox, Group, Progress, Stack, Text, Title, UnstyledButton } from "@mantine/core";
 import {
-  IconAlertTriangle, IconBell, IconChecklist, IconListCheck, IconMessageChatbot, IconServer, IconWallet,
+  IconAlertTriangle, IconBell, IconChecklist, IconListCheck, IconMessageChatbot, IconServer, IconSettings, IconWallet,
 } from "@tabler/icons-react";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -162,11 +162,13 @@ export default function HomePage() {
         <Text c="dimmed">{today_.charAt(0).toUpperCase() + today_.slice(1)}</Text>
       </div>
 
-      {shown.length > 0 && (
-        <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="sm">
-          {shown.map((k) => <Fragment key={k}>{tiles[k]}</Fragment>)}
-        </SimpleGrid>
-      )}
+      {/* Ajustes va siempre al final. La que quede sola en la última fila ocupa todo el ancho (app.css). */}
+      <div className="vbh-tiles">
+        {shown.map((k) => <Fragment key={k}>{tiles[k]}</Fragment>)}
+        <Tile to="/ajustes" label="Ajustes" icon={<IconSettings size={34} stroke={1.6} />}>
+          <Text size="xs" c="dimmed">Apariencia, avisos, copias…</Text>
+        </Tile>
+      </div>
 
       {layout.day && <YourDay today={today} todos={open} reminders={reminders.data?.reminders ?? []}
         tasks={tasks.data} leaving={leaving} error={doneError} onTodoDone={complete} />}
@@ -188,7 +190,7 @@ function shortWhen(at: string): string {
 function Tile({ to, label, section, icon, alert, loading, children }: {
   to: string;
   label: string;
-  section: SectionKey;
+  section?: SectionKey; // sin sección (Ajustes), gris
   icon: ReactNode;
   alert?: boolean;
   loading?: boolean;
@@ -196,17 +198,17 @@ function Tile({ to, label, section, icon, alert, loading, children }: {
 }) {
   const navigate = useNavigate();
   return (
-    <UnstyledButton onClick={() => navigate(to)} style={{ height: "100%" }}>
-      <Card withBorder radius="lg" padding="md" h="100%"
-        style={{ borderColor: alert ? "var(--mantine-color-red-6)" : undefined, minHeight: 132 }}>
-        <Group justify="space-between" align="flex-start" wrap="nowrap" mb={6}>
-          <div style={{ color: sectionVar(section) }}>{icon}</div>
-          {alert && <IconAlertTriangle size={18} color="var(--mantine-color-red-6)" />}
-        </Group>
-        <Text fw={700} fz={20} lh={1.2}>{label}</Text>
-        <Stack gap={0} mt={4}>
-          {loading ? <Text size="xs" c="dimmed">Cargando…</Text> : children}
-        </Stack>
+    <UnstyledButton className="vbh-tile" onClick={() => navigate(to)}>
+      <Card withBorder radius="lg" padding="md" h="100%" className="vbh-tile-card"
+        style={{ borderColor: alert ? "var(--mantine-color-red-6)" : undefined }}>
+        <div className="vbh-tile-icon" style={{ color: section ? sectionVar(section) : "var(--mantine-color-dimmed)" }}>{icon}</div>
+        {alert && <IconAlertTriangle className="vbh-tile-alert" size={18} color="var(--mantine-color-red-6)" />}
+        <div className="vbh-tile-text">
+          <Text fw={700} fz={20} lh={1.2}>{label}</Text>
+          <Stack gap={0} mt={4}>
+            {loading ? <Text size="xs" c="dimmed">Cargando…</Text> : children}
+          </Stack>
+        </div>
       </Card>
     </UnstyledButton>
   );

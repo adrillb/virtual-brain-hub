@@ -4,6 +4,7 @@ import type { SystemStatus } from "../api";
 import { LoadState, StatCard } from "../components";
 import { formatDuration } from "../format";
 import { useApi } from "../useApi";
+import ConnectionCard from "./Connection";
 
 // Umbrales de aviso para la Pi 4.
 const tempColor = (t: number) => (t >= 75 ? "red" : t >= 65 ? "orange" : undefined);
@@ -22,6 +23,7 @@ export default function SystemPage() {
       </Group>
       <LoadState loading={loading} error={error} hasData={!!data} />
       {data && <SystemView data={data} />}
+      <ConnectionCard />
     </Stack>
   );
 }

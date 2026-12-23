@@ -1,4 +1,4 @@
-import { IconChevronDown } from "@tabler/icons-react";
+import { IconChevronDown, IconScale } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { categoryById } from "./categories";
 import Money from "./MoneyText";
@@ -12,6 +12,7 @@ const asDate = (iso: string) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
+const DebtMark = () => <IconScale size={14} stroke={1.6} className="money-debt-mark" aria-label="Enlazado a una deuda" />;
 const signed = (t: Txn) => (t.type === "income" ? t.cents : -t.cents);
 
 interface Group {
@@ -81,13 +82,13 @@ export default function TxnList({ mode, txns, onSelect }: {
                       {mode === "category" ? (
                         <>
                           <Money value={t.cents} className="money-item-amount" />
-                          <span className="money-item-note">{t.note}</span>
+                          <span className="money-item-note">{t.debt_id && <DebtMark />}{t.note}</span>
                           <span className="money-item-date">{shortDayFmt.format(asDate(t.date))}</span>
                         </>
                       ) : (
                         <>
                           <span className="money-item-text">
-                            <span>{cat?.name ?? t.category}</span>
+                            <span>{cat?.name ?? t.category}{t.debt_id && <DebtMark />}</span>
                             {t.note && <small>{t.note}</small>}
                           </span>
                           <Money value={t.cents} className="money-item-amount" />

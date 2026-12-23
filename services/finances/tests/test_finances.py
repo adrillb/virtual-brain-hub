@@ -371,3 +371,92 @@ def test_alerts_baseline_skips_what_was_already_reached(monkeypatch):
     fin.store.upsert([fin.validate(txn(date="2026-12-04", cents=2000))])
     assert notify.check_alerts({"2026-12"}, sent.append) == ["🚨 Te has pasado de Supermercado: 110 € de 100 € (110 %)",
                                                              "🚨 Te has pasado del presupuesto total: 110 € de 100 € (110 %)"]
+
+
+def _debt(**kw):
+    body = {"id": str(uuid.uuid4()), "creditor": "Papá", "initial_cents": 100000, **kw}
+    client.post("/api/debts", json=body, headers=h())
+    return body["id"]
+
+
+def _state(debt_id):
+    d = next(d for d in client.get("/api/debts", headers=h()).json()["debts"] if d["id"] == debt_id)
+    return d["paid_cents"], d["payments"]
+
+
+def _save(t):
+    assert client.post("/api/transactions", json={"transactions": [t]}, headers=h()).status_code == 200
+
+
+def _linked(t):
+    rows = client.get("/api/transactions", headers=h()).json()["transactions"]
+    return next(r["debt_id"] for r in rows if r["id"] == t["id"])
+
+
+def test_expense_linked_to_debt_keeps_both_in_step():
+    a, b = _debt(), _debt(creditor="Banco")
+    t = txn(cents=5000, note="cuota", debt_id=a)
+    _save(t)
+    _save(t)                                                            # reenvío: no duplica el pago
+    assert _state(a)[0] == 5000 and _state(a)[1][0]["txn_id"] == t["id"] and _linked(t) == a
+    # Un cliente sin actualizar no manda debt_id: el enlace sigue y el pago recoge el cambio.
+    _save({**{k: v for k, v in t.items() if k != "debt_id"}, "cents": 7000, "date": "2026-12-09"})
+    assert _state(a)[0] == 7000 and _state(a)[1][0]["date"] == "2026-12-09" and _linked(t) == a
+    _save({**t, "debt_id": b})                                          # a otra deuda
+    assert _state(a) == (0, []) and _state(b)[0] == 5000
+    _save({**t, "debt_id": None})
+    assert _state(b)[0] == 0 and _linked(t) is None
+    _save(t)
+    client.post("/api/transactions/delete", json={"ids": [t["id"]]}, headers=h())
+    assert _state(a)[0] == 0
+
+
+def test_linking_reuses_the_payment_written_by_hand():
+    debt = _debt()
+    pay = {"debt_id": debt, "date": "2026-12-03", "cents": 5000, "note": "a mano"}
+    for _ in range(2):
+        client.post("/api/debts/payments", json=pay, headers=h())
+    client.post("/api/debts/payments", json={**pay, "date": "2026-11-01"}, headers=h())
+    first, second, third = (txn(cents=5000, debt_id=debt) for _ in range(3))
+    _save(first)
+    _save(second)
+    assert _state(debt)[0] == 15000 and sum(p["txn_id"] is not None for p in _state(debt)[1]) == 2
+    _save(third)                                                        # el que queda es de hace un mes: es otro pago
+    assert _state(debt)[0] == 20000
+    _save({**first, "debt_id": None})                                   # vuelve a ser un pago suelto
+    assert _state(debt)[0] == 20000 and sum(p["txn_id"] is None for p in _state(debt)[1]) == 2
+    assert {p["note"] for p in _state(debt)[1]} == {"a mano", ""}
+
+
+def test_debt_or_payment_deleted_leaves_the_expense_unlinked():
+    debt = _debt()
+    t = txn(debt_id=debt)
+    _save(t)
+    client.post("/api/debts/payments/delete", json={"id": _state(debt)[1][0]["id"]}, headers=h())
+    assert _linked(t) is None
+    _save(t)
+    client.post("/api/debts/delete", json={"id": debt}, headers=h())
+    assert _linked(t) is None
+    _save(t)                                                            # llega tarde de un móvil sin conexión
+    assert _linked(t) is None
+    income = txn(type="income", category="salary", debt_id=_debt())
+    _save(income)
+    assert _linked(income) is None
+
+
+def test_migration_from_v2_keeps_data(tmp_path):
+    import sqlite3
+
+    from app import db
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(db._TRANSACTIONS + db._OTHERS + """
+        INSERT INTO debts VALUES ('d', 'Papá', 1000, '', 'x', NULL);
+        INSERT INTO debt_payments VALUES ('p', 'd', '2026-12-01', 300, 'n', 'x', NULL);
+        INSERT INTO transactions VALUES ('t', '2026-12-01', 'expense', 'home', 300, '', 'app', 'x', 'x', NULL);
+        PRAGMA user_version = 2;""")
+    old.close()
+    for _ in range(2):                                                  # abrirla otra vez no falla
+        s = db.Store(path)
+        assert s.list()[0]["debt_id"] is None and s.debts()[0]["payments"][0]["txn_id"] is None
+        s._conn.close()

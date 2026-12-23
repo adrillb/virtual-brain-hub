@@ -145,9 +145,11 @@ class Store:
 
     # --- ToDos ---------------------------------------------------------------------------
 
-    def done_total(self) -> int:
-        """Cuántos ToDos hechos hay en total (sin los borrados)."""
-        return self._rows("SELECT COUNT(*) AS n FROM todos WHERE done_at IS NOT NULL AND deleted_at IS NULL")[0]["n"]
+    def done_total(self, untagged: bool = False) -> int:
+        """Cuántos ToDos hechos hay en total (sin los borrados), o solo los que no tienen etiquetas."""
+        extra = " AND id NOT IN (SELECT todo_id FROM todo_tags)" if untagged else ""
+        return self._rows("SELECT COUNT(*) AS n FROM todos WHERE done_at IS NOT NULL AND deleted_at IS NULL"
+                          + extra)[0]["n"]
 
     def todos(self, include_done_since: str | None = None, ids: list[int] | None = None,
               done_before: str | None = None, limit: int | None = None, everything: bool = False) -> list[dict]:

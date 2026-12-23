@@ -9,7 +9,7 @@ import {
   IconBell, IconCalendarEvent, IconSearch, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash,
   IconTrophy,
 } from "@tabler/icons-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Leaving, useCompleting } from "../completing";
 import { LoadState } from "../components";
@@ -47,6 +47,7 @@ interface TodosData {
   todos: Todo[];
   tags: TagInfo[];
   done_total?: number;
+  untagged_done?: number;
 }
 
 export interface TagInfo {
@@ -103,24 +104,69 @@ const tomorrowIso = () => {
   return isoDay(d);
 };
 
-// Día y hora del aviso (opcional) para la etiqueta "Fecha concreta".
-function DateFields({ day, time, urgent, onDay, onTime, onUrgent, timeHint }: {
-  day: string;
+// Último día de cada plazo, contado desde hoy (como due_for en todos-svc). Largo plazo no tiene.
+function lastDay(horizon: Horizon, date: string): string | null {
+  const d = new Date();
+  if (horizon === "date") return date || null;
+  if (horizon === "long_term") return null;
+  if (horizon === "tomorrow") d.setDate(d.getDate() + 1);
+  if (horizon === "next_3_days") d.setDate(d.getDate() + 3);
+  if (horizon === "week") d.setDate(d.getDate() + ((7 - d.getDay()) % 7));
+  if (horizon === "month") d.setMonth(d.getMonth() + 1, 0);
+  return isoDay(d);
+}
+
+// Aviso opcional por Telegram, con cualquier plazo. `day` null = el último día del plazo.
+interface Remind {
+  on: boolean;
+  day: string | null;
   time: string;
   urgent: boolean;
-  onDay: (v: string) => void;
-  onTime: (v: string) => void;
-  onUrgent: (v: boolean) => void;
-  timeHint?: string;
+}
+const NO_REMIND: Remind = { on: false, day: null, time: "", urgent: false };
+
+// Hora propuesta: las 9:00; si el aviso es para hoy, la próxima hora en punto.
+function proposedTime(day: string): string {
+  const h = new Date().getHours() + 1;
+  return day === isoDay(new Date()) && h > 9 ? `${pad2(Math.min(h, 23))}:${h > 23 ? "59" : "00"}` : "09:00";
+}
+
+// El día se elige salvo donde ya está claro (hoy, mañana y fecha concreta).
+const fixedDay = (h: Horizon) => h === "today" || h === "tomorrow" || h === "date";
+const remindDay = (r: Remind, due: string | null) => r.day ?? due ?? tomorrowIso();
+const remindProblem = (r: Remind, due: string | null): string | null => {
+  if (!r.on) return null;
+  if (!r.time) return "Elige la hora";
+  const now = new Date();
+  return `${remindDay(r, due)}T${r.time}` < `${isoDay(now)}T${pad2(now.getHours())}:${pad2(now.getMinutes())}`
+    ? "Esa hora ya ha pasado" : null;
+};
+
+function RemindFields({ value, horizon, due, onChange }: {
+  value: Remind;
+  horizon: Horizon;
+  due: string | null; // último día del plazo
+  onChange: (r: Remind) => void;
 }) {
+  const day = remindDay(value, due);
   return (
     <Stack gap="xs">
-      <Group grow gap="sm" align="flex-start">
-        <TextInput type="date" label="Día" value={day} min={isoDay(new Date())} onChange={(e) => onDay(e.currentTarget.value)} />
-        <TextInput type="time" label="Aviso (opcional)" value={time} onChange={(e) => onTime(e.currentTarget.value)}
-          description={timeHint ?? (time ? "Te llegará por Telegram a esa hora" : "Sin hora, sin aviso")} />
-      </Group>
-      {time && <UrgentCheckbox checked={urgent} onChange={onUrgent} />}
+      <Switch label="Avisarme por Telegram" checked={value.on} color="accent"
+        onChange={(e) => onChange({ ...value, on: e.currentTarget.checked, time: value.time || proposedTime(day) })} />
+      {value.on && (
+        <>
+          <Group grow gap="sm" align="flex-start">
+            {(!fixedDay(horizon) || (value.day && value.day !== due)) && (
+              <TextInput type="date" label="Día del aviso" value={day} min={isoDay(new Date())}
+                onChange={(e) => onChange({ ...value, day: e.currentTarget.value || null })} />
+            )}
+            <TextInput type="time" label="Hora del aviso" value={value.time} error={remindProblem(value, due)}
+              onChange={(e) => onChange({ ...value, time: e.currentTarget.value })} />
+          </Group>
+          {value.time && <Text size="xs" c="dimmed">Te llegará {whenText(`${day}T${value.time}`)}.</Text>}
+          <UrgentCheckbox checked={value.urgent} onChange={(urgent) => onChange({ ...value, urgent })} />
+        </>
+      )}
     </Stack>
   );
 }
@@ -193,15 +239,22 @@ export default function TodosPage() {
 // ToDos
 // ---------------------------------------------------------------------------------------
 
+const NO_TAG = "\u0000sin"; // no puede coincidir con una etiqueta real
+const matchesTag = (t: Todo, tag: string | null) =>
+  !tag || (tag === NO_TAG ? t.tags.length === 0 : t.tags.some((g) => g.toLowerCase() === tag.toLowerCase()));
+
 function TodosView() {
   const { data, error, loading, reload } = useApi<TodosData>("/api/todos/todos?done_days=0");
   const settings = useApi<{ settings: { default_horizon: Horizon } }>("/api/todos/settings");
   const [doneVersion, setDoneVersion] = useState(0);
-  const [tag, setTag] = useState<string | null>(null);
+  const [tag, setTag] = useState<string | null>(null); // NO_TAG = los que no tienen etiqueta
   const [editing, setEditing] = useState<Todo | null>(null);
   const [reminding, setReminding] = useState<Todo | null>(null);
   const reminders = useReminders();
   // Próximo aviso de cada ToDo (los avisos ya vienen ordenados por fecha).
+  // El que se cambia al editar es el próximo de una sola vez (los que se repiten se cambian en Avisos).
+  const onceReminder = (id: number) => (reminders.data?.reminders ?? [])
+    .find((r) => r.todo_id === id && r.repeat === "none" && r.next_at);
   const nextReminder = useMemo(() => {
     const map = new Map<number, Reminder>();
     for (const r of reminders.data?.reminders ?? []) if (r.active && r.todo_id && !map.has(r.todo_id)) map.set(r.todo_id, r);
@@ -234,12 +287,12 @@ function TodosView() {
     onError: setActionError,
   });
   // Total de hechos, o los de la etiqueta por la que se filtra.
-  const doneTotal = tag
+  const doneTotal = tag === NO_TAG ? data?.untagged_done : tag
     ? data?.tags.filter((t) => t.name.toLowerCase() === tag.toLowerCase()).reduce((n, t) => n + t.total - t.open, 0)
     : data?.done_total;
 
   const todos = useMemo(
-    () => (data?.todos ?? []).filter((t) => !tag || t.tags.some((g) => g.toLowerCase() === tag.toLowerCase())),
+    () => (data?.todos ?? []).filter((t) => matchesTag(t, tag)),
     [data, tag],
   );
   const open = todos.filter((t) => !t.done_at);
@@ -251,6 +304,7 @@ function TodosView() {
       items: open.filter((t) => t.group === h.value) })),
   ];
   const tagNames = (data?.tags ?? []).map((t) => t.name);
+  const untagged = (data?.todos ?? []).filter((t) => !t.done_at && t.tags.length === 0).length;
 
   return (
     <>
@@ -268,12 +322,13 @@ function TodosView() {
                 #{t.name}{t.open ? ` · ${t.open}` : ""}
               </Chip>
             ))}
+            <Chip value={NO_TAG} size="xs" variant="light" color="gray">Sin etiqueta{untagged ? ` · ${untagged}` : ""}</Chip>
           </Group>
         </Chip.Group>
       )}
 
       {data && open.length === 0 && (
-        <Text c="dimmed" ta="center" py="lg">{tag ? `Nada pendiente con #${tag}.` : "Nada pendiente. 🎉"}</Text>
+        <Text c="dimmed" ta="center" py="lg">{tag === NO_TAG ? "Todo lo pendiente tiene etiqueta." : tag ? `Nada pendiente con #${tag}.` : "Nada pendiente. 🎉"}</Text>
       )}
 
       {sections.filter((s) => s.items.length).map((s) => (
@@ -307,9 +362,13 @@ function TodosView() {
 
       <ReminderModal opened={!!reminding} title="Programar aviso" onClose={() => setReminding(null)}
         onSaved={reminders.reload} fixedTodo={reminding ? { id: reminding.id, title: reminding.title } : undefined} />
-      <TodoEditor todo={editing} tags={tagNames} reminder={editing ? nextReminder.get(editing.id) : undefined}
-        onClose={() => setEditing(null)}
-        onSave={(body) => run(() => api.post("/api/todos/todos", body)).then(() => setEditing(null))} />
+      <TodoEditor todo={editing} tags={tagNames} reminder={editing ? onceReminder(editing.id) : undefined}
+        onClose={() => setEditing(null)} onItemsSaved={reload}
+        onSave={async (body) => {
+          const ok = await run(() => api.post("/api/todos/todos", body));
+          if (ok) setEditing(null); // si falla, la ventana sigue abierta con lo escrito
+          return ok;
+        }} />
     </>
   );
 }
@@ -350,7 +409,7 @@ function DoneList({ total, tag, colors, version, onTag, onDone, onDelete }: {
     if (opened) load("", true);
   }, [opened, version]);
 
-  const all = pages.flat().filter((t) => !tag || t.tags.some((g) => g.toLowerCase() === tag.toLowerCase()));
+  const all = pages.flat().filter((t) => matchesTag(t, tag));
   const months: [string, Todo[]][] = [];
   for (const t of all) {
     const d = new Date(t.done_at!);
@@ -371,7 +430,7 @@ function DoneList({ total, tag, colors, version, onTag, onDone, onDelete }: {
         <Stack gap="sm" mt={4}>
           {error && <Text c="red" size="sm">{error}</Text>}
           {opened && !busy && all.length === 0 && !error && (
-            <Text size="sm" c="dimmed">{tag ? `Ningún hecho con #${tag}.` : "Aún no hay ToDos hechos."}</Text>
+            <Text size="sm" c="dimmed">{tag === NO_TAG ? "Ningún hecho sin etiqueta." : tag ? `Ningún hecho con #${tag}.` : "Aún no hay ToDos hechos."}</Text>
           )}
           {months.map(([label, items]) => (
             <div key={label}>
@@ -408,8 +467,8 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
   const [note, setNote] = useState("");
   const [items, setItems] = useState<CheckItem[]>([]);
   const [day, setDay] = useState(tomorrowIso());
-  const [time, setTime] = useState("");
-  const [urgent, setUrgent] = useState(false);
+  const [remind, setRemind] = useState<Remind>(NO_REMIND);
+  const due = lastDay(horizon, day);
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   // Los ajustes llegan después de montar: si aún no se ha tocado, el plazo pasa al de Ajustes.
@@ -425,8 +484,7 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
     setNote("");
     setItems([]);
     setDay(tomorrowIso());
-    setTime("");
-    setUrgent(false);
+    setRemind(NO_REMIND);
   };
   const close = () => {
     setOpened(false);
@@ -435,10 +493,11 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || remindProblem(remind, due)) return;
     setBusy(true);
     const ok = await onAdd({ title, horizon, tags: chosen, note, items,
-      ...(horizon === "date" ? { due_date: day, ...(time ? { remind_time: time, remind_urgent: urgent } : {}) } : {}) });
+      ...(horizon === "date" ? { due_date: day } : {}),
+      ...(remind.on ? { remind_date: remindDay(remind, due), remind_time: remind.time, remind_urgent: remind.urgent } : {}) });
     setBusy(false);
     if (ok) close(); // si falla, el formulario se queda con lo escrito
   };
@@ -459,22 +518,26 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
                 onChange={(e) => setTitle(e.currentTarget.value)} />
               <div>
                 <Text size="sm" fw={500} mb={6}>Cuándo</Text>
-                <Chip.Group multiple={false} value={horizon} onChange={(v) => setHorizon(v as Horizon)}>
+                <Chip.Group multiple={false} value={horizon} onChange={(v) => {
+                  setHorizon(v as Horizon);
+                  setRemind({ ...remind, day: null }); // vuelve a proponer el último día del plazo
+                }}>
                   <Group gap={6}>
                     {HORIZONS.map((h) => <Chip key={h.value} value={h.value} color="accent">{h.label}</Chip>)}
                   </Group>
                 </Chip.Group>
               </div>
               {horizon === "date" && (
-                <DateFields day={day} time={time} urgent={urgent} onDay={setDay} onTime={setTime} onUrgent={setUrgent} />
+                <TextInput type="date" label="Día" value={day} min={isoDay(new Date())} onChange={(e) => setDay(e.currentTarget.value)} />
               )}
+              <RemindFields value={remind} horizon={horizon} due={due} onChange={setRemind} />
               <TagsInput label="Etiquetas (opcional)" placeholder="Escribe y pulsa Enter" {...tagProposals(tags)} value={chosen}
-                onChange={setChosen} clearable acceptValueOnBlur splitChars={[","]} />
+                onChange={setChosen} clearable acceptValueOnBlur enterKeyHint="enter" splitChars={[","]} />
               <ChecklistEditor items={items} onChange={setItems} />
               <Textarea label="Nota (opcional)" autosize minRows={1} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
               <Group justify="flex-end">
                 <Button variant="default" onClick={close}>Cerrar</Button>
-                <Button type="submit" color="accent" loading={busy} disabled={!title.trim() || (horizon === "date" && !day)}>Añadir</Button>
+                <Button type="submit" color="accent" loading={busy} disabled={!title.trim() || (horizon === "date" && !day) || !!remindProblem(remind, due)}>Añadir</Button>
               </Group>
             </Stack>
           </form>
@@ -609,7 +672,11 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
 }
 
 // Lista de control editable: marcar, quitar y añadir (Enter). Sirve para el alta y para editar.
-function ChecklistEditor({ items, onChange }: { items: CheckItem[]; onChange: (items: CheckItem[]) => void }) {
+function ChecklistEditor({ items, onChange, status }: {
+  items: CheckItem[];
+  onChange: (items: CheckItem[]) => void;
+  status?: ReactNode;
+}) {
   const [text, setText] = useState("");
   const add = () => {
     if (!text.trim()) return;
@@ -630,7 +697,8 @@ function ChecklistEditor({ items, onChange }: { items: CheckItem[]; onChange: (i
             </ActionIcon>
           </Group>
         ))}
-        <TextInput size="sm" placeholder="Escribe un elemento y pulsa Enter" value={text}
+        {/* enterKeyHint: sin él, el teclado del móvil pone "Siguiente" y salta al campo de debajo. */}
+        <TextInput size="sm" placeholder="Escribe un elemento y pulsa Enter" value={text} enterKeyHint="enter"
           onChange={(e) => setText(e.currentTarget.value)} onBlur={add}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -638,31 +706,67 @@ function ChecklistEditor({ items, onChange }: { items: CheckItem[]; onChange: (i
               add();
             }
           }} />
+        {status}
       </Stack>
     </div>
   );
 }
 
-function TodoEditor({ todo, tags, reminder, onClose, onSave }: {
+// Guarda la lista de control en cuanto cambia. Los envíos van en fila: cada uno lleva la lista completa
+// del momento, así que el último siempre es el bueno aunque se añadan varios elementos seguidos.
+function useLiveItems(todoId: number | null, onSaved: () => void) {
+  const latest = useRef<CheckItem[]>([]);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setError(null), [todoId]);
+  const save = (items: CheckItem[]) => {
+    latest.current = items;
+    queue.current = queue.current.then(async () => {
+      if (latest.current !== items) return; // ya hay una lista más nueva en la fila
+      try {
+        await api.post("/api/todos/todos", { id: todoId, items });
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+      onSaved();
+    });
+  };
+  return { save, error, settled: () => queue.current };
+}
+
+function TodoEditor({ todo, tags, reminder, onClose, onSave, onItemsSaved }: {
   todo: Todo | null;
   tags: string[];
-  reminder?: Reminder; // su aviso pendiente, para mostrar y cambiar la hora
+  reminder?: Reminder; // su aviso pendiente (de una vez), para mostrarlo, cambiarlo o quitarlo
   onClose: () => void;
-  onSave: (body: object) => void;
+  onSave: (body: object) => Promise<boolean>;
+  onItemsSaved: () => void;
 }) {
   const [form, setForm] = useState<{
-    title: string; note: string; horizon: Horizon; tags: string[]; items: CheckItem[]; day: string; time: string;
-    urgent: boolean;
+    title: string; note: string; horizon: Horizon; tags: string[]; items: CheckItem[]; day: string; remind: Remind;
+    touched: boolean; // se ha cambiado el aviso; si no, no se toca (y el servidor lo mueve con la fecha)
   } | null>(null);
   const [lastId, setLastId] = useState<number | null>(null);
-  const reminderTime = reminder && reminder.repeat === "none" ? reminder.next_at?.slice(11, 16) ?? "" : "";
+  const [failed, setFailed] = useState(false);
+  const live = useLiveItems(todo?.id ?? null, onItemsSaved);
+  const current: Remind = reminder
+    ? { on: true, day: reminder.next_at!.slice(0, 10) === todo?.due_date ? null : reminder.next_at!.slice(0, 10), time: reminder.next_at!.slice(11, 16), urgent: reminder.urgent } : NO_REMIND;
   if (todo && todo.id !== lastId) {
     setLastId(todo.id);
+    setFailed(false);
     setForm({ title: todo.title, note: todo.note, horizon: todo.horizon, tags: todo.tags, items: todo.items,
-      day: todo.horizon === "date" && todo.due_date ? todo.due_date : tomorrowIso(), time: reminderTime,
-      urgent: !!reminder?.urgent });
+      day: todo.horizon === "date" && todo.due_date ? todo.due_date : tomorrowIso(), remind: current, touched: false });
   }
   if (!todo && lastId !== null) setLastId(null);
+
+  // Si no se cambia el plazo, manda la fecha que ya tenía (uno de "mañana" puesto ayer es para hoy);
+  // si ya venció, el aviso se propone para hoy.
+  const kept = todo && form && form.horizon === todo.horizon && form.horizon !== "date" ? todo.due_date : null;
+  const due = form && (kept ? (kept < isoDay(new Date()) ? isoDay(new Date()) : kept) : lastDay(form.horizon, form.day));
+  const day = form ? remindDay(form.remind, due) : "";
+  const moved = !!form && form.remind.on && form.touched;
+  const problem = form && moved ? remindProblem(form.remind, due) : null;
 
   return (
     <Modal opened={!!todo} onClose={onClose} title="Editar ToDo" centered>
@@ -671,25 +775,38 @@ function TodoEditor({ todo, tags, reminder, onClose, onSave }: {
           <TextInput label="Qué hay que hacer" value={form.title} onChange={(e) => setForm({ ...form, title: e.currentTarget.value })} />
           <Select label="Cuándo" data={HORIZONS} value={form.horizon} allowDeselect={false}
             description={form.horizon !== todo.horizon && form.horizon !== "date" ? "La fecha límite se recalcula desde hoy." : undefined}
-            onChange={(v) => v && setForm({ ...form, horizon: v as Horizon })} />
+            onChange={(v) => v && setForm({ ...form, horizon: v as Horizon,
+              // A largo plazo no hay último día: el aviso se queda en el que tenía.
+              remind: v === "long_term" && form.remind.on ? { ...form.remind, day } : form.remind })} />
           {form.horizon === "date" && (
-            <DateFields day={form.day} time={form.time} urgent={form.urgent} onDay={(day) => setForm({ ...form, day })}
-              onTime={(time) => setForm({ ...form, time })} onUrgent={(urgent) => setForm({ ...form, urgent })}
-              timeHint={reminderTime && form.time === reminderTime ? "Ya tiene aviso a esta hora" : undefined} />
+            <TextInput type="date" label="Día" value={form.day} min={isoDay(new Date())}
+              onChange={(e) => setForm({ ...form, day: e.currentTarget.value })} />
           )}
+          <RemindFields value={form.remind} horizon={form.horizon} due={due} onChange={(remind) => setForm({ ...form, remind, touched: true })} />
           <TagsInput label="Etiquetas" {...tagProposals(tags)} value={form.tags} onChange={(v) => setForm({ ...form, tags: v })}
-            clearable acceptValueOnBlur splitChars={[","]} />
-          <ChecklistEditor items={form.items} onChange={(items) => setForm({ ...form, items })} />
+            clearable acceptValueOnBlur enterKeyHint="enter" splitChars={[","]} />
+          <ChecklistEditor items={form.items}
+            onChange={(items) => {
+              setForm({ ...form, items });
+              live.save(items);
+            }}
+            status={live.error ? <Text size="xs" c="red">No se ha guardado la lista: {live.error}</Text>
+              : <Text size="xs" c="dimmed">La lista se guarda sola, sin pulsar Guardar.</Text>} />
           <Textarea label="Nota" autosize minRows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} />
+          {failed && <Text size="sm" c="red">No se ha podido guardar. Inténtalo otra vez.</Text>}
           <Group justify="flex-end">
             <Button variant="default" onClick={onClose}>Cancelar</Button>
-            <Button disabled={!form.title.trim() || (form.horizon === "date" && !form.day)} onClick={() => onSave({
-              id: todo.id, title: form.title, note: form.note, tags: form.tags, items: form.items,
-              ...(form.horizon !== todo.horizon ? { horizon: form.horizon } : {}),
-              ...(form.horizon === "date" ? { horizon: "date", due_date: form.day } : {}),
-              ...(form.horizon === "date" && form.time && form.time !== reminderTime ? { remind_time: form.time } : {}),
-              ...(form.horizon === "date" && form.time && form.urgent !== !!reminder?.urgent ? { remind_urgent: form.urgent } : {}),
-            })}>Guardar</Button>
+            <Button disabled={!form.title.trim() || (form.horizon === "date" && !form.day) || !!problem} onClick={async () => {
+              await live.settled(); // primero la lista, por si quedaba algo por enviar
+              setFailed(!(await onSave({
+                id: todo.id, title: form.title, note: form.note, tags: form.tags,
+                ...(live.error ? { items: form.items } : {}),
+                ...(form.horizon !== todo.horizon ? { horizon: form.horizon } : {}),
+                ...(form.horizon === "date" ? { horizon: "date", due_date: form.day } : {}),
+                ...(moved ? { remind_date: day, remind_time: form.remind.time, remind_urgent: form.remind.urgent } : {}),
+                ...(reminder && !form.remind.on ? { remind_off: true } : {}),
+              })));
+            }}>Guardar</Button>
           </Group>
         </Stack>
       )}
@@ -813,7 +930,7 @@ function NewGoal({ onAdd }: { onAdd: (body: object) => Promise<boolean> }) {
                       </ActionIcon>
                     </Group>
                   ))}
-                  <TextInput size="sm" placeholder="Escribe un hito y pulsa Enter" value={milestone}
+                  <TextInput size="sm" placeholder="Escribe un hito y pulsa Enter" value={milestone} enterKeyHint="enter"
                     onChange={(e) => setMilestone(e.currentTarget.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
@@ -908,7 +1025,7 @@ function GoalCard({ goal: g, run, onEdit }: {
               saveMilestones([...g.milestones, { title: newMilestone, done: false }]);
               setNewMilestone("");
             }}>
-              <TextInput size="xs" variant="unstyled" placeholder="+ Añadir hito" value={newMilestone}
+              <TextInput size="xs" variant="unstyled" placeholder="+ Añadir hito" value={newMilestone} enterKeyHint="enter"
                 onChange={(e) => setNewMilestone(e.currentTarget.value)} aria-label="Añadir hito" />
             </form>
           )}

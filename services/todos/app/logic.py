@@ -3,20 +3,15 @@
 from __future__ import annotations
 
 import calendar
-import logging
 import re
-import threading
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-import requests
-
-from svc_common import INTERNAL_TOKEN_HEADER, ServiceError
+from svc_common import ServiceError
 
 from . import config
 from .db import Store
 
-logger = logging.getLogger(__name__)
 store = Store(config.DB_FILE)
 
 # Etiquetas temporales, en orden. Todas menos largo plazo se convierten en fecha límite al ponerlas.
@@ -194,7 +189,7 @@ def get_todo(todo_id: int) -> dict:
 
 def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None = None,
               horizon: str | None = None, tags: list[str] | None = None, source: str = "web",
-              user_id: str | None = None, items: list[dict] | None = None, due_date: str | None = None) -> dict:
+              items: list[dict] | None = None, due_date: str | None = None) -> dict:
     fields: dict = {}
     before = get_todo(todo_id) if todo_id is not None else None
     if before is None and (not title or not horizon):
@@ -223,34 +218,7 @@ def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None
         items = [{**it, "title": clean_title(it.get("title", ""))} for it in items]
     saved = store.save_todo(todo_id, fields, clean_tags(tags) if tags is not None else None, source, items)
     todo = get_todo(saved)
-    # Aviso por Telegram si pasa a ser para hoy. Desde Telegram no: el bot ya lo confirma en la conversación.
-    from . import settings as st  # import aquí: settings importa logic
-    if (user_id and source != "telegram" and "horizon" in fields and todo["group"] == "today"
-            and st.get()["notify_today"]
-            and (before is None or before["group"] != "today")):
-        notify_today(user_id, todo)
     return todo
-
-
-def notify_today(user_id: str, todo: dict) -> None:
-    """Pide al bot que envíe el ToDo por Telegram, en segundo plano (no retrasa la web)."""
-    if not config.BOT_URL:
-        return
-    tags = f" · {', '.join('#' + g for g in todo['tags'])}" if todo["tags"] else ""
-    note = f"\n{todo['note']}" if todo["note"] else ""
-    text = f"📌 ToDo para hoy: {todo['title']}{tags}{note}"
-
-    def send() -> None:
-        try:
-            # Con botón "✅ Hecho": el bot lo marca como hecho al pulsarlo.
-            button = {"text": "✅ Hecho", "tool": "todos__update_todo", "args": {"todo_id": todo["id"], "done": True},
-                      "done_text": "✅ ToDo marcado como hecho"}
-            requests.post(f"{config.BOT_URL}/notify", json={"user_id": user_id, "text": text, "buttons": [button]},
-                          headers={INTERNAL_TOKEN_HEADER: config.INTERNAL_TOKEN}, timeout=10).raise_for_status()
-        except Exception:
-            logger.exception("[ToDos] no se pudo avisar por Telegram del ToDo %s", todo["id"])
-
-    threading.Thread(target=send, daemon=True).start()
 
 
 def set_done(todo_id: int, done: bool) -> dict:

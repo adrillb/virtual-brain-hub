@@ -195,34 +195,54 @@ def _clean_time(value: str) -> str:
         raise ServiceError("invalid_arguments", "La hora del aviso debe ser HH:MM.", 422) from None
 
 
-def save_todo(todo_id: int | None, *, remind_time: str | None = None, remind_urgent: bool | None = None,
+def _final_due(before: dict | None, horizon: str | None, due_date: str | None) -> str | None:
+    """Fecha límite con la que quedará el ToDo, para comprobar el aviso antes de guardar nada."""
+    if due_date and horizon is None:
+        horizon = "date"
+    if horizon is None:
+        return before["due_date"] if before else None
+    if lg.resolve_horizon(horizon) == "date":
+        return lg.check_date(due_date) or (before["due_date"] if before else None)
+    return lg.due_for(lg.resolve_horizon(horizon))
+
+
+def save_todo(todo_id: int | None, *, remind_time: str | None = None, remind_date: str | None = None,
+              remind_urgent: bool | None = None, remind_off: bool = False,
               user_id: str | None = None, **kwargs) -> dict:
-    """Guarda un ToDo y mantiene su aviso de fecha concreta:
-    - remind_time ('HH:MM'): crea el aviso ese día a esa hora, o mueve el que ya tenga (de una vez).
-    - si cambia el día de un ToDo de fecha concreta, sus avisos de una vez pendientes se mueven a ese día."""
-    if remind_time:
-        remind_time = _clean_time(remind_time)
+    """Guarda un ToDo y mantiene su aviso (opcional, con cualquier plazo):
+    - remind_time ('HH:MM') y remind_date: crea el aviso, o mueve el que ya tenga (de una vez). Sin
+      remind_date vale la fecha límite; un ToDo a largo plazo no tiene, así que ahí hace falta.
+    - remind_off: quita sus avisos de una vez pendientes.
+    - si cambia la fecha límite, los avisos puestos para ese día se mueven con ella."""
     before = lg.store.todo(todo_id) if todo_id is not None else None
-    todo = lg.save_todo(todo_id, user_id=user_id, **kwargs)
+    at = None
+    if remind_time and not remind_off:
+        day = lg.check_date(remind_date) or _final_due(before, kwargs.get("horizon"), kwargs.get("due_date"))
+        if not day:
+            raise ServiceError("invalid_arguments", "Elige el día del aviso: este ToDo no tiene fecha.", 422)
+        at = f"{day} {_clean_time(remind_time)}"
+        if parse_at(at) < now_local():      # antes de guardar: si no, el ToDo se crearía sin su aviso
+            raise ServiceError("invalid_arguments", "La hora del aviso ya ha pasado: elige otra.", 422)
+    todo = lg.save_todo(todo_id, **kwargs)
     pending = [r for r in lg.store.reminders(include_finished=False)
                if r["todo_id"] == todo["id"] and r["repeat"] == "none"]
-    if todo["horizon"] == "date" and todo["due_date"]:
-        if remind_time:
-            at = f"{todo['due_date']} {remind_time}"
-            if pending:
-                save_reminder(pending[0]["id"], user_id=user_id or pending[0]["user_id"], at=at, urgent=remind_urgent)
-            else:
-                save_reminder(None, user_id=user_id or next(iter(sorted(config.USER_IDS)), ""), at=at,
-                              todo_id=todo["id"], source=kwargs.get("source", "web"), urgent=remind_urgent)
-        elif remind_urgent is not None and pending:
+    if remind_off:
+        for r in pending:
+            lg.store.delete_reminder(r["id"])
+    elif at:
+        if pending:
+            save_reminder(pending[0]["id"], user_id=user_id or pending[0]["user_id"], at=at, urgent=remind_urgent)
+        else:
+            save_reminder(None, user_id=user_id or next(iter(sorted(config.USER_IDS)), ""), at=at,
+                          todo_id=todo["id"], source=kwargs.get("source", "web"), urgent=remind_urgent)
+    else:
+        if remind_urgent is not None and pending:
             save_reminder(pending[0]["id"], user_id=pending[0]["user_id"], urgent=remind_urgent)
-        elif before and before["due_date"] != todo["due_date"]:
+        if before and todo["due_date"] and before["due_date"] != todo["due_date"]:
             for r in pending:
-                at = f"{todo['due_date']} {r['next_at'][11:16]}"
-                if parse_at(at) > now_local():
-                    save_reminder(r["id"], user_id=r["user_id"], at=at)
-    elif remind_time:
-        raise ServiceError("invalid_arguments", "La hora del aviso solo vale con 'Fecha concreta'.", 422)
+                moved = f"{todo['due_date']} {r['next_at'][11:16]}"
+                if r["next_at"][:10] == before["due_date"] and parse_at(moved) > now_local():
+                    save_reminder(r["id"], user_id=r["user_id"], at=moved)
     return lg.get_todo(todo["id"])
 
 

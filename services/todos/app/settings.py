@@ -63,7 +63,6 @@ def _defaults() -> dict:
         "review_day": config.REVIEW_DAY,     # día de referencia de las frecuencias mensual y trimestral
         "nag_minutes": config.NAG_MINUTES,
         "nag_max_hours": config.NAG_MAX_HOURS,
-        "notify_today": True,
         "default_horizon": "today",
     }
 
@@ -75,14 +74,16 @@ def get() -> dict:
             data = _defaults()
             lg.store.set_meta("settings", json.dumps(data))
             return data
-        return {**_static_defaults(), **json.loads(raw)}
+        # Solo claves vigentes: un ajuste retirado (notify_today) puede seguir guardado.
+        known = _static_defaults()
+        return {**known, **{k: v for k, v in json.loads(raw).items() if k in known}}
 
 
 def _static_defaults() -> dict:
     # Para claves nuevas en ajustes ya guardados: sin recalcular el próximo repaso.
     return {"review_enabled": False, "review_frequency": "monthly", "review_next_at": None,
             "review_day": config.REVIEW_DAY, "nag_minutes": config.NAG_MINUTES,
-            "nag_max_hours": config.NAG_MAX_HOURS, "notify_today": True, "default_horizon": "today"}
+            "nag_max_hours": config.NAG_MAX_HOURS, "default_horizon": "today"}
 
 
 def _bad(msg: str) -> ServiceError:
@@ -117,8 +118,6 @@ def update(patch: dict) -> dict:
             if not (isinstance(value, (int, float)) and 0.5 <= value <= 48):
                 raise _bad("Los urgentes insisten durante 0,5 a 48 horas.")
             data[key] = float(value)
-        elif key == "notify_today":
-            data[key] = bool(value)
         elif key == "default_horizon":
             if value not in lg.HORIZONS or value == "date":
                 raise _bad(f"Plazo por defecto desconocido: {value}.")

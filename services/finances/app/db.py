@@ -81,6 +81,10 @@ CREATE TABLE IF NOT EXISTS goals (
 FIELDS = ("id", "date", "type", "category", "cents", "note", "source", "created_at", "updated_at")
 
 
+# Días de diferencia con los que un pago apuntado a mano se da por el mismo que el gasto enlazado.
+ADOPT_DAYS = 3
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -107,7 +111,15 @@ class Store:
                 self._conn.execute("UPDATE transactions SET category='other_income' WHERE type='income' AND category='savings'")
             self._conn.executescript(_TRANSACTIONS + _OTHERS)
             # v2: tabla meta (nueva, sin migrar datos).
-            self._conn.execute("PRAGMA user_version = 2")
+            # v3: un gasto puede estar enlazado a una deuda y tiene allí su pago. `adopted`: el pago ya
+            # estaba apuntado a mano y se aprovechó al enlazar (al desenlazar vuelve a ser suelto).
+            for table, column, spec in (("transactions", "debt_id", "TEXT"), ("debt_payments", "txn_id", "TEXT"),
+                                        ("debt_payments", "adopted", "INTEGER NOT NULL DEFAULT 0")):
+                if column not in [r[1] for r in self._conn.execute(f"PRAGMA table_info({table})")]:
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {spec}")
+            self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_txn ON debt_payments (txn_id)"
+                               " WHERE txn_id IS NOT NULL AND deleted_at IS NULL")
+            self._conn.execute("PRAGMA user_version = 3")
 
     def get_meta(self, key: str) -> str | None:
         rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))
@@ -136,7 +148,7 @@ class Store:
 
     def list(self, date_from: str | None = None, date_to: str | None = None,
              category: str | None = None, limit: int | None = None) -> list[dict]:
-        sql = f"SELECT {', '.join(FIELDS)} FROM transactions WHERE deleted_at IS NULL"
+        sql = f"SELECT {', '.join(FIELDS)}, debt_id FROM transactions WHERE deleted_at IS NULL"
         params: list = []
         if date_from:
             sql += " AND date >= ?"
@@ -154,7 +166,10 @@ class Store:
         return self._rows(sql, params)
 
     def upsert(self, items: list[dict], source: str = "app") -> int:
-        """Crea o actualiza por ID. Un movimiento ya borrado sigue borrado."""
+        """Crea o actualiza por ID. Un movimiento ya borrado sigue borrado.
+
+        Si trae la clave debt_id, lo enlaza a esa deuda (None = desenlazar); si no la trae, no toca el
+        enlace. En los dos casos, el pago enlazado se actualiza con el importe, la fecha y la nota."""
         now = _now()
         with self._lock, self._conn:
             for t in items:
@@ -167,7 +182,52 @@ class Store:
                     (t["id"], t["date"], t["type"], t["category"], t["cents"], t.get("note", ""),
                      source, now, now),
                 )
+                if "debt_id" in t:
+                    self._conn.execute("UPDATE transactions SET debt_id = ? WHERE id = ? AND deleted_at IS NULL",
+                                       (t["debt_id"], t["id"]))
+                self._sync_payment(t["id"], now)
         return len(items)
+
+    def _sync_payment(self, txn_id: str, now: str) -> None:
+        """Deja el pago de la deuda igual que su gasto (con el cerrojo y la transacción ya abiertos)."""
+        t = self._conn.execute("SELECT type, date, cents, note, debt_id FROM transactions"
+                               " WHERE id = ? AND deleted_at IS NULL", (txn_id,)).fetchone()
+        if t is None:
+            return                                  # borrado: su pago ya se quitó al borrarlo
+        kind, day, cents, note, debt_id = t
+        if debt_id and (kind != "expense" or not self._conn.execute(
+                "SELECT 1 FROM debts WHERE id = ? AND deleted_at IS NULL", (debt_id,)).fetchone()):
+            # Solo los gastos pagan deudas. Si la deuda se borró mientras el móvil no tenía conexión,
+            # el gasto se guarda igualmente, sin enlazar.
+            debt_id = None
+            self._conn.execute("UPDATE transactions SET debt_id = NULL WHERE id = ?", (txn_id,))
+        link = self._conn.execute("SELECT id, debt_id, adopted FROM debt_payments"
+                                  " WHERE txn_id = ? AND deleted_at IS NULL", (txn_id,)).fetchone()
+        if link and link[1] != debt_id:
+            if link[2]:     # estaba apuntado a mano antes de enlazar: vuelve a quedar suelto
+                self._conn.execute("UPDATE debt_payments SET txn_id = NULL, adopted = 0 WHERE id = ?", (link[0],))
+            else:
+                self._conn.execute("UPDATE debt_payments SET deleted_at = ? WHERE id = ?", (now, link[0]))
+            link = None
+        if not debt_id:
+            return
+        if link is None:
+            # ¿Ya estaba apuntado a mano? Mismo importe y como mucho ADOPT_DAYS días: se aprovecha.
+            manual = self._conn.execute(
+                "SELECT id FROM debt_payments WHERE debt_id = ? AND txn_id IS NULL AND deleted_at IS NULL"
+                " AND cents = ? AND ABS(julianday(date) - julianday(?)) <= ?"
+                " ORDER BY ABS(julianday(date) - julianday(?)), created_at LIMIT 1",
+                (debt_id, cents, day, ADOPT_DAYS, day)).fetchone()
+            if manual is None:
+                self._conn.execute(
+                    "INSERT INTO debt_payments (id, debt_id, date, cents, note, created_at, txn_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)", (str(uuid.uuid4()), debt_id, day, cents, note, now, txn_id))
+                return
+            self._conn.execute("UPDATE debt_payments SET txn_id = ?, adopted = 1 WHERE id = ?", (txn_id, manual[0]))
+        # Un pago escrito a mano conserva su nota si el gasto no tiene.
+        self._conn.execute("UPDATE debt_payments SET date = ?, cents = ?,"
+                           " note = CASE WHEN ? = '' AND adopted THEN note ELSE ? END"
+                           " WHERE txn_id = ? AND deleted_at IS NULL", (day, cents, note, note, txn_id))
 
     def delete(self, ids: list[str]) -> int:
         now = _now()
@@ -176,7 +236,10 @@ class Store:
                 "UPDATE transactions SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
                 [(now, now, i) for i in ids],
             )
-            return cur.rowcount
+            deleted = cur.rowcount
+            self._conn.executemany("UPDATE debt_payments SET deleted_at = ? WHERE txn_id = ? AND deleted_at IS NULL",
+                                   [(now, i) for i in ids])
+            return deleted
 
     def import_dedup(self, items: list[dict], source: str) -> tuple[int, int]:
         """Importa evitando duplicados por contenido (fecha, tipo, categoría, importe, nota).
@@ -222,7 +285,7 @@ class Store:
     def debts(self) -> list[dict]:
         debts = self._rows("SELECT id, creditor, initial_cents, note, created_at FROM debts"
                            " WHERE deleted_at IS NULL ORDER BY created_at")
-        payments = self._rows("SELECT id, debt_id, date, cents, note FROM debt_payments"
+        payments = self._rows("SELECT id, debt_id, date, cents, note, txn_id FROM debt_payments"
                               " WHERE deleted_at IS NULL ORDER BY date DESC, created_at DESC")
         for d in debts:
             d["payments"] = [p for p in payments if p["debt_id"] == d["id"]]
@@ -237,7 +300,11 @@ class Store:
         )
 
     def delete_debt(self, debt_id: str) -> int:
-        return self._exec("UPDATE debts SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", (_now(), debt_id))
+        """Borra la deuda; sus gastos se quedan, ya sin enlazar."""
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE transactions SET debt_id = NULL WHERE debt_id = ?", (debt_id,))
+            return self._conn.execute("UPDATE debts SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+                                      (_now(), debt_id)).rowcount
 
     def debt_exists(self, debt_id: str) -> bool:
         return bool(self._rows("SELECT 1 AS x FROM debts WHERE id = ? AND deleted_at IS NULL", (debt_id,)))
@@ -251,8 +318,12 @@ class Store:
         )
 
     def delete_payment(self, payment_id: str) -> int:
-        return self._exec("UPDATE debt_payments SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
-                          (_now(), payment_id))
+        """Borra el pago; si venía de un gasto, el gasto se queda, ya sin enlazar."""
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE transactions SET debt_id = NULL WHERE id ="
+                               " (SELECT txn_id FROM debt_payments WHERE id = ? AND deleted_at IS NULL)", (payment_id,))
+            return self._conn.execute("UPDATE debt_payments SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+                                      (_now(), payment_id)).rowcount
 
     # --- Bucket list ------------------------------------------------------------------------
 

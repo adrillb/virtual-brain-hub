@@ -3,6 +3,7 @@
 - /auth/*: login con contraseña, logout y estado de la sesión.
 - /api/system: estado de la Pi y /health de cada servicio.
 - /api/appearance: los colores elegidos en Ajustes (GET y POST), guardados en un JSON junto al gateway.
+- /api/network: historial de la conexión de la Pi (respuesta de internet y del router, y cortes).
 - /api/watchdog: la vigilancia de la Pi (avisos por Telegram) y sus umbrales (Ajustes > Sistema).
 - /api/<servicio>/<ruta>: reenvía al /api/<ruta> del servicio con el token interno y el usuario de la
   web. Solo GET, salvo los POST de config.ALLOWED_POSTS (solo lectura, salvo la app de gastos).
@@ -26,7 +27,7 @@ from svc_common import INTERNAL_TOKEN_HEADER, USER_ID_HEADER, ServiceError
 from svc_common.app import _rss_mb
 from svc_common.errors import install_error_handlers
 
-from . import appearance, auth, config, system, watchdog
+from . import appearance, auth, config, network, system, watchdog
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -51,10 +52,15 @@ async def lifespan(app: FastAPI):
         raise RuntimeError(f"Falta configuración de web-svc: {', '.join(missing)}")
     app.state.http = httpx.AsyncClient(timeout=config.SERVICE_TIMEOUT_S)
     app.state.watchdog = watchdog.Watchdog(app.state.http)
-    task = asyncio.create_task(app.state.watchdog.run()) if config.WATCHDOG else None
+    app.state.network = network.Store(config.NETWORK_DB)
+    tasks = [asyncio.create_task(app.state.watchdog.run())] if config.WATCHDOG else []
+    if config.NETWORK_HOST:
+        tasks.append(asyncio.create_task(network.run(app.state.network)))
     yield
-    if task:
+    for task in tasks:
         task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)    # que nadie escriba ya en el SQLite
+    app.state.network.close()
     await app.state.http.aclose()
 
 
@@ -147,6 +153,13 @@ async def system_status(request: Request) -> dict:
     services = await asyncio.gather(*(_health(http, n, u) for n, u in config.SERVICES.items()))
     web = {"name": "web", "ok": True, "service": "web", "version": VERSION, "rss_mb": _rss_mb()}
     return {"pi": await run_in_threadpool(system.snapshot), "services": [web, *services]}
+
+
+@app.get("/api/network", dependencies=[Depends(require_session)])
+async def network_history(request: Request, hours: int = 24) -> dict:
+    if hours not in network.RANGES:
+        raise ServiceError("bad_range", f"hours debe ser uno de {sorted(network.RANGES)}", 422)
+    return await run_in_threadpool(network.history, request.app.state.network, hours)
 
 
 @app.get("/api/watchdog", dependencies=[Depends(require_session)])

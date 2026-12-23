@@ -53,7 +53,10 @@ def validate(t: dict) -> dict:
         uuid.UUID(tid)
     except ValueError:
         raise ServiceError("invalid_arguments", "id debe ser un UUID", 422)
-    return {"id": tid, "date": t["date"], "type": t["type"], "category": t["category"], "cents": cents, "note": note}
+    out = {"id": tid, "date": t["date"], "type": t["type"], "category": t["category"], "cents": cents, "note": note}
+    if "debt_id" in t:      # sin la clave, el enlace con la deuda no se toca
+        out["debt_id"] = check_uuid(t["debt_id"]) if t["debt_id"] else None
+    return out
 
 
 def summary(month: str = "") -> dict:
