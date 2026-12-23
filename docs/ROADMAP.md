@@ -165,8 +165,10 @@ Registra las nóminas y estima lo que saldrá en la renta: `/finanzas` › **Nó
   los últimos seis meses. % de IRPF: el fijado a mano, el de la última nómina mensual o el que saldría del sueldo.
 - **Estado:** de menos o de más si el resultado previsto pasa de ±100 €.
 - **Carga inicial:** `python -m app.import_payslips datos.json` (repetible; el JSON se queda fuera del repo).
-- **Limitaciones:** declaración individual en Galicia. El alquiler, u otras deducciones autonómicas, se ponen ya calculados
-  en «Otras deducciones». Los años sin cifras propias usan las del último cargado y se avisa.
+- **Comunidad:** la de cada año, en «Mi situación» (Galicia por defecto, o Cataluña). Otra = otra entrada en `REGIONS`.
+- **Limitaciones:** declaración individual. El alquiler, u otras deducciones autonómicas, se ponen ya calculados
+  en «Otras deducciones». Un año futuro sin cifras usa las del último cargado y se avisa;
+  uno anterior a 2026 enseña las nóminas, sin calcular la renta.
 - **Pendiente:** apuntar la nómina desde `/dinero`; confirmar en el DOG la rebaja gallega (0,25 puntos en los cuatro primeros
   tramos desde 2026) y la base máxima de cotización de 2027.
 - **Cada enero:** añadir el año a `tax_rules.py` con sus fuentes y un caso de prueba. En primavera, comparar con el borrador.

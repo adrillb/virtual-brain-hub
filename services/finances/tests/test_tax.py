@@ -8,8 +8,12 @@ from app import tax, tax_rules
 OLD_GALICIA = [(0, .09), (12985.35, .1165), (21068.60, .149), (35200, .184), (60000, .225)]
 
 
+def rules_of(year, region="galicia"):
+    return tax_rules.for_year(year, region)[0]
+
+
 def before_cut(year):
-    return {**tax_rules.YEARS[year], "region": OLD_GALICIA}
+    return {**rules_of(year), "region": OLD_GALICIA}
 
 
 @pytest.mark.parametrize("year,gross,ss,base,due,rate", [
@@ -28,10 +32,17 @@ def test_design_cases(year, gross, ss, base, due, rate):
 
 
 def test_galicia_cut_lowers_a_quarter_point_up_to_60000():
-    new, old = (tax.income_tax(r, 30000, 1950)["tax"] for r in (tax_rules.YEARS[2026], before_cut(2026)))
+    new, old = (tax.income_tax(r, 30000, 1950)["tax"] for r in (rules_of(2026), before_cut(2026)))
     assert old - new == pytest.approx((26050 - 5789) * .0025, abs=.01)
-    new, old = (tax.income_tax(r, 90000, 4000)["tax"] for r in (tax_rules.YEARS[2026], before_cut(2026)))
+    new, old = (tax.income_tax(r, 90000, 4000)["tax"] for r in (rules_of(2026), before_cut(2026)))
     assert old - new == pytest.approx((60000 - 5789) * .0025, abs=.01)
+
+
+def test_catalonia():
+    """Base 26.050 €: 1.187,50 + 1.187,50 + 4.050 al 16 %, menos el mínimo de 5.550 € al 9,5 %."""
+    r = tax.income_tax(rules_of(2026, "catalonia"), 30000, 1950)
+    assert r["region"] == pytest.approx(2375 + 648 - 527.25)
+    assert r["state"] == tax.income_tax(rules_of(2026), 30000, 1950)["state"]
 
 
 def test_two_payers():
@@ -45,7 +56,7 @@ def test_two_payers():
 
 
 def test_personal_situation():
-    rules = tax_rules.YEARS[2026]
+    rules = rules_of(2026)
     plain = tax.income_tax(rules, 30000, 1950)
     assert tax.income_tax(rules, 30000, 1950, children=2)["tax"] < plain["tax"]
     # El plan de pensiones resta como mucho 1.500 €, al tipo marginal de ese tramo.
@@ -59,7 +70,7 @@ def test_personal_situation():
 
 
 def test_social_security():
-    rules = tax_rules.YEARS[2026]
+    rules = rules_of(2026)
     assert tax.social_security(rules, 2000) == pytest.approx(130)
     assert tax.social_security(rules, 2000, .5) == pytest.approx(65)
     assert tax.social_security(rules, 5201.20) == pytest.approx(5101.20 * .065 + 100 * .0019)

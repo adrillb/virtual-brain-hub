@@ -167,6 +167,24 @@ def test_two_payers_must_declare():
     assert c["must_declare"] and c["payers"] == 2
 
 
+def test_region_of_each_year():
+    post("payslips", slip(gross_cents=3000000, ss_cents=195000))
+    galicia = view()["current"]
+    assert galicia["region_name"] == "Galicia" and galicia["notes"]
+    post("tax-years", {"year": 2026, "data": {"region": "catalonia"}})
+    c = view()["current"]
+    assert c["region_name"] == "Cataluña" and c["notes"] == [] and c["tax_cents"] > galicia["tax_cents"]
+    assert view(2027)["current"]["region_name"] == "Galicia"        # cada año lleva la suya
+    post("tax-years", {"year": 2026, "data": {"region": "x"}}, 422)
+
+
+def test_old_years_are_not_estimated():
+    post("payslips", slip(date="2024-06-28"))
+    assert view(2024)["current"]["estimated"] is False and view(2024)["current"]["gross_cents"] == 250000
+    assert {y["year"]: y["estimated"] for y in view()["years"]} == {2024: False, 2026: True}
+    assert view(2030)["current"]["estimated"] is True
+
+
 def test_tax_year_validation():
     post("tax-years", {"year": 2026, "data": {"children": 1}})
     post("tax-years", {"year": 2026, "data": {"donations_cents": 10000}})

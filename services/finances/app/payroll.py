@@ -20,7 +20,7 @@ MARGIN = 100            # euros de diferencia con los que se da el IRPF por ajus
 # Lo personal de cada año: importes en céntimos, salvo el % y los hijos. Vacío = 0 (o sin fijar, en el %).
 AMOUNTS = ("pension_cents", "donations_cents", "deductions_cents", "other_income_cents", "other_withheld_cents",
            "savings_cents", "savings_withheld_cents")
-EMPTY_YEAR = {"irpf_pct": None, "children": 0, **{k: 0 for k in AMOUNTS}}
+EMPTY_YEAR = {"region": "galicia", "irpf_pct": None, "children": 0, **{k: 0 for k in AMOUNTS}}
 
 
 def _bad(message: str) -> ServiceError:
@@ -86,6 +86,10 @@ def save_tax_year(year: int, data: dict) -> dict:
         elif k == "children":
             if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 15:
                 raise _bad("Número de hijos no válido")
+            out[k] = v
+        elif k == "region":
+            if v not in tax_rules.REGIONS:
+                raise _bad("Comunidad no válida")
             out[k] = v
         elif k == "irpf_pct":
             if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 60):
@@ -155,7 +159,7 @@ def _forecast_month(salaries: list[dict], year: int, month: int) -> dict:
 
 def _year(year: int, payslips: list[dict], salaries: list[dict], personal: dict, today: date) -> dict:
     """Todo el año: lo cobrado, lo previsto y la renta que sale."""
-    rules, rules_year = tax_rules.for_year(year)
+    rules, rules_year = tax_rules.for_year(year, personal["region"])
     mine = [p for p in payslips if p["date"][:4] == str(year)]
     paid_months = {int(p["date"][5:7]) for p in mine if p["kind"] in MONTHLY}
 
@@ -206,7 +210,9 @@ def _year(year: int, payslips: list[dict], salaries: list[dict], personal: dict,
     already = withheld - sum(m["expected"]["irpf"] for m in months if m["expected"])
     status = "below" if cents(result) > MARGIN * 100 else "above" if cents(result) < -MARGIN * 100 else "even"
     return {
-        "year": year, "rules_year": rules_year, "note": rules["note"] if rules_year == year else "",
+        "year": year, "rules_year": rules_year, "notes": [n for n in (rules["note"], rules["region_note"]) if n and rules_year == year],
+        # Un año anterior a las primeras cifras cargadas: se enseñan las nóminas, no una renta inventada.
+        "estimated": rules_year <= year, "region_name": rules["region_name"],
         "status": status, "result": result, "rate": current if current is not None else rate,
         "keep_rate": max(0.0, (steps["tax"] - already) / pending * 100) if pending > 0 else None,
         "gross": gross, "ss": ss, "net": gross - ss - withheld_work, "tax": steps["tax"], "withheld": withheld,
@@ -260,5 +266,5 @@ def view(year: int = 0) -> dict:
         "mismatches": mismatches,
         "salaries": salaries,
         "personal": _personal(year),
-        "years": [_to_cents({k: y[k] for k in ("year", "result", "gross", "net", "tax", "withheld")}) for y in years],
+        "years": [_to_cents({k: y[k] for k in ("year", "estimated", "result", "gross", "net", "tax", "withheld")}) for y in years],
     }

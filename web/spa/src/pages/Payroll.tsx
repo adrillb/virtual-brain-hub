@@ -62,6 +62,7 @@ interface Salary {
 }
 
 interface Personal {
+  region: string;
   irpf_pct: number | null;
   children: number;
   pension_cents: number;
@@ -78,7 +79,9 @@ interface PayrollData {
   current: {
     year: number;
     rules_year: number;
-    note: string;
+    notes: string[];
+    estimated: boolean; // false: año sin cifras fiscales, solo se enseñan las nóminas
+    region_name: string;
     status: "below" | "even" | "above";
     result_cents: number;
     rate: number;
@@ -100,7 +103,7 @@ interface PayrollData {
   mismatches: { date: string; income_cents: number; received_cents: number }[];
   salaries: Salary[];
   personal: Personal;
-  years: { year: number; result_cents: number; gross_cents: number; net_cents: number; tax_cents: number; withheld_cents: number }[];
+  years: { year: number; estimated: boolean; result_cents: number; gross_cents: number; net_cents: number; tax_cents: number; withheld_cents: number }[];
 }
 
 const KINDS: { value: Kind; label: string }[] = [
@@ -183,17 +186,17 @@ function YearView({ data, openForm }: { data: PayrollData; openForm: (p: Partial
   }
   return (
     <>
-      <StatusCard data={data} />
+      {c.estimated && <StatusCard data={data} />}
       <Notices data={data} />
-      <SimpleGrid cols={{ base: 2, sm: 4 }}>
+      <SimpleGrid cols={{ base: 2, sm: c.estimated ? 4 : 3 }}>
         <StatCard label="Bruto" value={eur0(c.gross_cents)} hint="cobrado y previsto" />
         <StatCard label="Neto" value={eur0(c.net_cents)} hint="antes de la tarjeta de empleado" />
         <StatCard label="IRPF retenido" value={eur0(c.withheld_cents)} hint={`${pct((c.withheld_cents / c.gross_cents) * 100)} de media`} />
-        <StatCard label="IRPF que toca" value={eur0(c.tax_cents)} hint={`${pct((c.tax_cents / c.gross_cents) * 100)} de media`} />
+        {c.estimated && <StatCard label="IRPF que toca" value={eur0(c.tax_cents)} hint={`${pct((c.tax_cents / c.gross_cents) * 100)} de media`} />}
       </SimpleGrid>
       <MonthsChart months={c.months} />
       <PayslipList data={data} openForm={openForm} />
-      <Folded title="Cálculo paso a paso" hint="Cómo sale el resultado"><Steps data={data} /></Folded>
+      {c.estimated && <Folded title="Cálculo paso a paso" hint="Cómo sale el resultado"><Steps data={data} /></Folded>}
       {data.years.length > 1 && <YearsTable rows={data.years} />}
     </>
   );
@@ -251,8 +254,9 @@ function Notices({ data }: { data: PayrollData }) {
     items.push(`${longMonth(m.date.slice(0, 7)).split(" ")[0]}: el ingreso es de ${eur(m.income_cents)} y sus nóminas suman ${eur(m.received_cents)}. ${
       diff > 0 ? `Faltan ${eur(diff)}: ¿otra nómina o un finiquito?` : `Sobran ${eur(-diff)}.`}`);
   }
-  if (c.rules_year !== c.year) items.push(`No hay cifras fiscales de ${c.year}: se usan las de ${c.rules_year}, así que el resultado es orientativo.`);
-  if (c.note) items.push(c.note);
+  if (!c.estimated) items.push(`No hay cifras fiscales de ${c.year}: ves tus nóminas, pero no el cálculo de la renta.`);
+  else if (c.rules_year !== c.year) items.push(`No hay cifras fiscales de ${c.year}: se usan las de ${c.rules_year}, así que el resultado es orientativo.`);
+  items.push(...c.notes);
   if (!items.length) return null;
   return (
     <Alert variant="light" color="yellow" icon={<IconAlertTriangle size={18} />}>
@@ -517,7 +521,7 @@ function Steps({ data }: { data: PayrollData }) {
     { label: "− Plan de pensiones", value: -s.pension_cents, show: s.pension_cents > 0 },
     { label: "Base sobre la que se paga", value: s.base_cents, strong: true },
     { label: `Parte estatal (mínimo exento ${eur(s.min_state_cents)})`, value: s.state_cents },
-    { label: `Parte gallega (mínimo exento ${eur(s.min_region_cents)})`, value: s.region_cents },
+    { label: `Parte de ${c.region_name} (mínimo exento ${eur(s.min_region_cents)})`, value: s.region_cents },
     { label: "− Deducción por salario bajo", value: -s.low_wage_cents, show: s.low_wage_cents > 0 },
     { label: "− Donativos", value: -s.donations_cents, show: s.donations_cents > 0 },
     { label: "− Otras deducciones", value: -s.deductions_cents, show: s.deductions_cents > 0 },
@@ -535,7 +539,7 @@ function Steps({ data }: { data: PayrollData }) {
         </Group>
       ))}
       <Text size="xs" c="dimmed" mt={4}>
-        De cada 100 € más de base pagarías {pct(c.marginal * 100)}. Declaración individual en Galicia, con las cifras de {c.rules_year}.
+        De cada 100 € más de base pagarías {pct(c.marginal * 100)}. Declaración individual en {c.region_name}, con las cifras de {c.rules_year}.
       </Text>
     </Stack>
   );
@@ -559,7 +563,7 @@ function YearsTable({ rows }: { rows: PayrollData["years"] }) {
                 <Table.Td>{r.year}</Table.Td>
                 <Table.Td ta="right">{eur0(r.gross_cents)}</Table.Td>
                 <Table.Td ta="right">{eur0(r.net_cents)}</Table.Td>
-                <Table.Td ta="right">{r.result_cents >= 0 ? "Pagar" : "Devolver"} {eur0(Math.abs(r.result_cents))}</Table.Td>
+                <Table.Td ta="right">{r.estimated ? `${r.result_cents >= 0 ? "Pagar" : "Devolver"} ${eur0(Math.abs(r.result_cents))}` : "–"}</Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
@@ -650,7 +654,7 @@ function SalaryForm({ initial, payers, today, onClose, onSaved }: {
   );
 }
 
-const PERSONAL: { key: Exclude<keyof Personal, "irpf_pct" | "children">; label: string }[] = [
+const PERSONAL: { key: Exclude<keyof Personal, "region" | "irpf_pct" | "children">; label: string }[] = [
   { key: "pension_cents", label: "Aportado al plan de pensiones" },
   { key: "donations_cents", label: "Donativos a ONG" },
   { key: "deductions_cents", label: "Otras deducciones (total a restar)" },
@@ -665,11 +669,13 @@ function PersonalForm({ year, data, reload }: { year: number; data: Personal; re
   const [values, setValues] = useState(initial);
   const [children, setChildren] = useState<number | string>(data.children || "");
   const [rate, setRate] = useState<number | string>(data.irpf_pct ?? "");
+  const [region, setRegion] = useState(data.region);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     setValues(initial());
     setChildren(data.children || "");
     setRate(data.irpf_pct ?? "");
+    setRegion(data.region);
   }, [data]);
   const save = async () => {
     try {
@@ -677,7 +683,7 @@ function PersonalForm({ year, data, reload }: { year: number; data: Personal; re
         year,
         data: {
           ...Object.fromEntries(PERSONAL.map((f) => [f.key, cents(values[f.key])])),
-          children: Number(children) || 0, irpf_pct: rate === "" ? null : Number(rate),
+          region, children: Number(children) || 0, irpf_pct: rate === "" ? null : Number(rate),
         },
       });
       setStatus({ ok: true, text: "Guardado ✓" });
@@ -693,8 +699,10 @@ function PersonalForm({ year, data, reload }: { year: number; data: Personal; re
   return (
     <form onSubmit={(e) => { e.preventDefault(); save(); }}>
       <Text size="sm" fw={600}>Datos de la renta de {year}</Text>
-      <Text size="xs" c="dimmed" mb="xs">Todo es opcional: deja vacío lo que no tengas.</Text>
+      <Text size="xs" c="dimmed" mb="xs">Todo es opcional salvo la comunidad: deja vacío lo que no tengas.</Text>
       <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
+        <Select label="Dónde viviste más días" value={region} allowDeselect={false} onChange={(v) => v && touch(setRegion)(v)}
+          data={[{ value: "galicia", label: "Galicia" }, { value: "catalonia", label: "Cataluña" }]} />
         {PERSONAL.map((f) => (
           <Euros key={f.key} label={f.label} value={values[f.key]} onChange={touch((v) => setValues((x) => ({ ...x, [f.key]: v })))} />
         ))}
