@@ -78,3 +78,32 @@ body { background-color: var(--vbh-page, var(--mantine-color-body)); }
   .vbh-tile:last-child:nth-child(3n + 1) .vbh-tile-icon { margin-bottom: 0; }
   .vbh-tile:last-child:nth-child(3n + 1) .vbh-tile-text { flex: 1; min-width: 0; }
 }
+
+/* Selector de emojis (EmojiInput) */
+.vbh-emojis {
+  margin-top: 6px;
+  padding: 8px;
+  max-height: 230px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.vbh-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  margin-bottom: 6px;
+}
+
+.vbh-emoji-grid button {
+  height: 38px;
+  font-size: 22px;
+  line-height: 38px;
+  text-align: center;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.vbh-emoji-grid button:active {
+  background: var(--mantine-color-default-hover);
+}

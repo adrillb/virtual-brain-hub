@@ -2,7 +2,7 @@
 
 import {
   ActionIcon, Badge, Button, Card, Checkbox, Chip, Collapse, Group, Menu, Modal, NumberInput, Progress,
-  SegmentedControl, Select, SimpleGrid, Stack, Switch, TagsInput, Text, Textarea, TextInput, Title, UnstyledButton,
+  SegmentedControl, Select, SimpleGrid, Stack, Switch, TagsInput, Text, TextInput, Title, UnstyledButton,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import {
@@ -11,6 +11,8 @@ import {
 } from "@tabler/icons-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
+import EmojiInput from "../EmojiInput";
+import NoteInput, { LinkedText, type NoteHandle } from "../NoteInput";
 import { Leaving, useCompleting } from "../completing";
 import { LoadState } from "../components";
 import { askDelete } from "../dialogs";
@@ -465,6 +467,7 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
   const [horizon, setHorizon] = useState<Horizon>(defaultHorizon);
   const [chosen, setChosen] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  const noteRef = useRef<NoteHandle>(null);
   const [items, setItems] = useState<CheckItem[]>([]);
   const [day, setDay] = useState(tomorrowIso());
   const [remind, setRemind] = useState<Remind>(NO_REMIND);
@@ -495,7 +498,7 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
     e.preventDefault();
     if (!title.trim() || remindProblem(remind, due)) return;
     setBusy(true);
-    const ok = await onAdd({ title, horizon, tags: chosen, note, items,
+    const ok = await onAdd({ title, horizon, tags: chosen, note: noteRef.current?.final() ?? note, items,
       ...(horizon === "date" ? { due_date: day } : {}),
       ...(remind.on ? { remind_date: remindDay(remind, due), remind_time: remind.time, remind_urgent: remind.urgent } : {}) });
     setBusy(false);
@@ -514,8 +517,7 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
         <Card withBorder padding="md">
           <form onSubmit={submit}>
             <Stack gap="sm">
-              <TextInput ref={titleRef} label="Qué hay que hacer" placeholder="Llamar al banco" value={title}
-                onChange={(e) => setTitle(e.currentTarget.value)} />
+              <EmojiInput key={String(opened)} ref={titleRef} label="Qué hay que hacer" placeholder="Llamar al banco" value={title} onChange={setTitle} />
               <div>
                 <Text size="sm" fw={500} mb={6}>Cuándo</Text>
                 <Chip.Group multiple={false} value={horizon} onChange={(v) => {
@@ -534,7 +536,7 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
               <TagsInput label="Etiquetas (opcional)" placeholder="Escribe y pulsa Enter" {...tagProposals(tags)} value={chosen}
                 onChange={setChosen} clearable acceptValueOnBlur enterKeyHint="enter" splitChars={[","]} />
               <ChecklistEditor items={items} onChange={setItems} />
-              <Textarea label="Nota (opcional)" autosize minRows={1} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+              <NoteInput ref={noteRef} key={`note-${opened}`} label="Nota (opcional)" value={note} onChange={setNote} />
               <Group justify="flex-end">
                 <Button variant="default" onClick={close}>Cerrar</Button>
                 <Button type="submit" color="accent" loading={busy} disabled={!title.trim() || (horizon === "date" && !day) || !!remindProblem(remind, due)}>Añadir</Button>
@@ -601,7 +603,7 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
           style={{ cursor: onEdit ? "pointer" : undefined, overflowWrap: "anywhere" }}>
           <span className="vbh-strike">{t.title}</span>
         </Text>
-        {t.note && <Text size="xs" c="dimmed" lineClamp={2}>{t.note}</Text>}
+        {t.note && <Text size="xs" c="dimmed" lineClamp={2} style={{ overflowWrap: "anywhere" }}><LinkedText>{t.note}</LinkedText></Text>}
         {t.items.length > 0 && (
           <UnstyledButton mt={2} py={4} pr="sm" aria-expanded={!folded} aria-label={`Lista de control de «${t.title}»`}
             onClick={(e) => {
@@ -754,6 +756,7 @@ function TodoEditor({ todo, tags, reminder, onClose, onSave, onItemsSaved }: {
   } | null>(null);
   const [lastId, setLastId] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
+  const noteRef = useRef<NoteHandle>(null);
   const live = useLiveItems(todo?.id ?? null, onItemsSaved);
   const current: Remind = reminder
     ? { on: true, day: reminder.next_at!.slice(0, 10) === todo?.due_date ? null : reminder.next_at!.slice(0, 10), time: reminder.next_at!.slice(11, 16), urgent: reminder.urgent } : NO_REMIND;
@@ -777,7 +780,7 @@ function TodoEditor({ todo, tags, reminder, onClose, onSave, onItemsSaved }: {
     <Modal opened={!!todo} onClose={onClose} title="Editar ToDo" centered>
       {form && todo && (
         <Stack>
-          <TextInput label="Qué hay que hacer" value={form.title} onChange={(e) => setForm({ ...form, title: e.currentTarget.value })} />
+          <EmojiInput label="Qué hay que hacer" value={form.title} onChange={(title) => setForm({ ...form, title })} />
           <Select label="Cuándo" data={HORIZONS} value={form.horizon} allowDeselect={false}
             description={form.horizon !== todo.horizon && form.horizon !== "date" ? "La fecha límite se recalcula desde hoy." : undefined}
             onChange={(v) => v && setForm({ ...form, horizon: v as Horizon,
@@ -797,14 +800,15 @@ function TodoEditor({ todo, tags, reminder, onClose, onSave, onItemsSaved }: {
             }}
             status={live.error ? <Text size="xs" c="red">No se ha guardado la lista: {live.error}</Text>
               : <Text size="xs" c="dimmed">La lista se guarda sola, sin pulsar Guardar.</Text>} />
-          <Textarea label="Nota" autosize minRows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} />
+          <NoteInput ref={noteRef} label="Nota" minRows={2} value={form.note} onChange={(note) => setForm({ ...form, note })} />
           {failed && <Text size="sm" c="red">No se ha podido guardar. Inténtalo otra vez.</Text>}
           <Group justify="flex-end">
             <Button variant="default" onClick={onClose}>Cancelar</Button>
             <Button disabled={!form.title.trim() || (form.horizon === "date" && !form.day) || !!problem} onClick={async () => {
+              const note = noteRef.current?.final() ?? form.note;
               await live.settled(); // primero la lista, por si quedaba algo por enviar
               setFailed(!(await onSave({
-                id: todo.id, title: form.title, note: form.note, tags: form.tags,
+                id: todo.id, title: form.title, note, tags: form.tags,
                 ...(live.error ? { items: form.items } : {}),
                 ...(form.horizon !== todo.horizon ? { horizon: form.horizon } : {}),
                 ...(form.horizon === "date" ? { horizon: "date", due_date: form.day } : {}),
@@ -879,6 +883,7 @@ function NewGoal({ onAdd }: { onAdd: (body: object) => Promise<boolean> }) {
   const [form, setForm] = useState(empty);
   const [milestone, setMilestone] = useState("");
   const [busy, setBusy] = useState(false);
+  const noteRef = useRef<NoteHandle>(null);
   const titleRef = useRef<HTMLInputElement>(null);
 
   const close = () => {
@@ -899,7 +904,7 @@ function NewGoal({ onAdd }: { onAdd: (body: object) => Promise<boolean> }) {
     const milestones = milestone.trim() ? [...form.milestones, milestone.trim()] : form.milestones;
     setBusy(true);
     const ok = await onAdd({
-      title: form.title, note: form.note, target_date: form.target_date || null,
+      title: form.title, note: noteRef.current?.final() ?? form.note, target_date: form.target_date || null,
       progress: form.manual ? form.progress : null,
       milestones: milestones.map((title) => ({ title, done: false })),
     });
@@ -919,8 +924,8 @@ function NewGoal({ onAdd }: { onAdd: (body: object) => Promise<boolean> }) {
         <Card withBorder padding="md">
           <form onSubmit={submit}>
             <Stack gap="sm">
-              <TextInput ref={titleRef} label="Objetivo" placeholder="Correr una media maratón" value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.currentTarget.value })} />
+              <EmojiInput key={String(opened)} ref={titleRef} label="Objetivo" placeholder="Correr una media maratón" value={form.title}
+                onChange={(title) => setForm({ ...form, title })} />
               <TextInput label="Fecha objetivo (opcional)" type="date" value={form.target_date}
                 onChange={(e) => setForm({ ...form, target_date: e.currentTarget.value })} />
               <div>
@@ -945,8 +950,7 @@ function NewGoal({ onAdd }: { onAdd: (body: object) => Promise<boolean> }) {
                     }} />
                 </Stack>
               </div>
-              <Textarea label="Nota (opcional)" autosize minRows={1} value={form.note}
-                onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} />
+              <NoteInput ref={noteRef} key={`note-${opened}`} label="Nota (opcional)" value={form.note} onChange={(note) => setForm({ ...form, note })} />
               <Switch label="Progreso manual" description="Si no, se calcula con los hitos." checked={form.manual}
                 onChange={(e) => setForm({ ...form, manual: e.currentTarget.checked })} />
               {form.manual && (
@@ -1005,7 +1009,7 @@ function GoalCard({ goal: g, run, onEdit }: {
           <Text size="xs" c={past ? "red" : "dimmed"}>Para el {longFmt.format(asDate(g.target_date))}</Text>
         </Group>
       )}
-      {g.note && <Text size="sm" c="dimmed" mt={6} style={{ whiteSpace: "pre-wrap" }}>{g.note}</Text>}
+      {g.note && <Text size="sm" c="dimmed" mt={6} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><LinkedText>{g.note}</LinkedText></Text>}
 
       {g.progress_value !== null && (
         <Group gap="xs" mt="sm" wrap="nowrap">
@@ -1045,6 +1049,7 @@ function GoalEditor({ goal, onClose, onSave }: {
   onClose: () => void;
   onSave: (body: object) => void;
 }) {
+  const noteRef = useRef<NoteHandle>(null);
   type Form = { title: string; note: string; target_date: string; manual: boolean; progress: number };
   const [form, setForm] = useState<Form | null>(null);
   const [lastKey, setLastKey] = useState<string | null>(null);
@@ -1060,12 +1065,11 @@ function GoalEditor({ goal, onClose, onSave }: {
     <Modal opened={goal !== null} onClose={onClose} title="Editar objetivo" centered>
       {form && (
         <Stack>
-          <TextInput label="Objetivo" placeholder="Correr una media maratón" value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.currentTarget.value })} />
+          <EmojiInput label="Objetivo" placeholder="Correr una media maratón" value={form.title}
+            onChange={(title) => setForm({ ...form, title })} />
           <TextInput label="Fecha objetivo (opcional)" type="date" value={form.target_date}
             onChange={(e) => setForm({ ...form, target_date: e.currentTarget.value })} />
-          <Textarea label="Nota (opcional)" autosize minRows={2} value={form.note}
-            onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} />
+          <NoteInput ref={noteRef} label="Nota (opcional)" minRows={2} value={form.note} onChange={(note) => setForm({ ...form, note })} />
           <Switch label="Progreso manual" description="Si no, se calcula con los hitos (si los tiene)." checked={form.manual}
             onChange={(e) => setForm({ ...form, manual: e.currentTarget.checked })} />
           {form.manual && (
@@ -1076,7 +1080,7 @@ function GoalEditor({ goal, onClose, onSave }: {
             <Button variant="default" onClick={onClose}>Cancelar</Button>
             <Button disabled={!form.title.trim()} onClick={() => onSave({
               ...(existing ? { id: existing.id } : {}),
-              title: form.title, note: form.note, target_date: form.target_date || null,
+              title: form.title, note: noteRef.current?.final() ?? form.note, target_date: form.target_date || null,
               progress: form.manual ? form.progress : null,
             })}>Guardar</Button>
           </Group>
