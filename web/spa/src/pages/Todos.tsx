@@ -20,7 +20,7 @@ import { askDelete } from "../dialogs";
 import { useApi } from "../useApi";
 import { useSwipe } from "../useSwipe";
 import TodoSearch from "./TodoSearch";
-import { type Reminder, ReminderModal, RemindersView, UrgentCheckbox, useReminders, whenText } from "./Reminders";
+import { type Reminder, ReminderModal, RemindersView, UrgentCheckbox, UrgentPill, useReminders, whenText } from "./Reminders";
 
 type Horizon = "today" | "tomorrow" | "next_3_days" | "week" | "month" | "date" | "long_term";
 
@@ -635,14 +635,14 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
             {due && !t.done_at && (
               <Text size="xs" c={t.overdue ? "red" : "dimmed"} fw={t.overdue ? 600 : undefined}>{due}</Text>
             )}
-            {reminder && (
+            {reminder && (reminder.urgent ? (
+              <UrgentPill bell>{reminder.waiting ? "insistiendo" : whenText(reminder.next_at)}</UrgentPill>
+            ) : (
               <Group gap={2} wrap="nowrap">
-                <IconBell size={12} color={`var(--mantine-color-${reminder.urgent ? "red" : "accent"}-6)`} />
-                <Text size="xs" c={reminder.urgent ? "red.7" : "accent.7"}>
-                  {reminder.waiting ? "insistiendo" : whenText(reminder.next_at)}
-                </Text>
+                <IconBell size={12} color="var(--mantine-color-accent-6)" />
+                <Text size="xs" c="accent.7">{whenText(reminder.next_at)}</Text>
               </Group>
-            )}
+            ))}
             {t.tags.map((g) => (
               <Badge key={g} size="xs" variant="light" color={tagColor(colors, g)} style={{ textTransform: "none", cursor: "pointer" }}
                 onClick={(e) => {

@@ -7,7 +7,7 @@ import { useDisclosure } from "@mantine/hooks";
 import {
   IconBell, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconRefresh, IconRepeat, IconTrash,
 } from "@tabler/icons-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { LoadState } from "../components";
 import { askDelete } from "../dialogs";
@@ -76,10 +76,22 @@ export function useReminders() {
 
 // --- Formulario (alta inline y edición en ventana) -------------------------------------------
 
+// Pastilla de urgente; las flechas indican que se repite hasta confirmarlo.
+export function UrgentPill({ children = "Urgente", bell = false, onClick }: {
+  children?: ReactNode; bell?: boolean; onClick?: (e: MouseEvent) => void;
+}) {
+  return (
+    <span className="vbh-urgent" title="Urgente: se repite hasta que lo confirmes" onClick={onClick} role={onClick ? "button" : undefined}
+      style={onClick ? { cursor: "pointer" } : undefined}>
+      {bell && <IconBell size={12} />}{children}<IconRefresh size={12} />
+    </span>
+  );
+}
+
 export function UrgentCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <Checkbox color="red" label="Urgente" checked={checked} onChange={(e) => onChange(e.currentTarget.checked)}
-      description="Se repite cada 10 min hasta que lo confirmes con el botón de Telegram (como mucho 12 h)." />
+    <Checkbox color="accent" label="Urgente" checked={checked} onChange={(e) => onChange(e.currentTarget.checked)}
+      description="Se repite hasta que lo confirmes con el botón de Telegram. Cada cuánto y cuánto tiempo, en Ajustes › Telegram." />
   );
 }
 
@@ -335,13 +347,12 @@ function ReminderRow({ r, onEdit, onDelete, onAck }: {
           {r.repeat !== "none" && (
             <Group gap={2}><IconRepeat size={12} color="var(--mantine-color-dimmed)" /><Text size="xs" c="dimmed">{r.repeat_label}</Text></Group>
           )}
-          {r.urgent && <Badge size="xs" variant="light" color="red" style={{ textTransform: "none" }}>Urgente</Badge>}
+          {r.urgent && !r.waiting && <UrgentPill />}
           {r.waiting && (
-            <Badge size="xs" color="red" style={{ textTransform: "none", cursor: "pointer" }}
-              onClick={(e) => {
-                e.stopPropagation();
-                onAck?.();
-              }}>Insistiendo · confirmar</Badge>
+            <UrgentPill onClick={(e) => {
+              e.stopPropagation();
+              onAck?.();
+            }}>Insistiendo · confirmar</UrgentPill>
           )}
           {r.todo && (
             <Badge size="xs" variant="light" color={r.todo.done ? "gray" : "accent"} style={{ textTransform: "none" }}>

@@ -209,7 +209,7 @@ Servicio nuevo, personal (solo Adri). Dos cosas:
   - **Repaso mensual** el día 1 a las 09:00 (`TODOS_REVIEW_DAY`, `TODOS_REVIEW_TIME`): Objetivos abiertos
     y ToDos a largo plazo.
 
-#### Cumpleaños y santos (acordado y construido el 2026-12-24; falta importar y archivar en MeisterTask)
+#### Cumpleaños y santos ✅ (2026-12-24; importados desde MeisterTask)
 Un tipo de aviso aparte dentro de **ToDos › Avisos**. Sin sección propia ni tarjeta nueva en Inicio.
 
 - **Dónde se ve:** en Avisos, un desplegable cerrado por defecto, separado de los avisos normales, con el
@@ -232,12 +232,11 @@ Un tipo de aviso aparte dentro de **ToDos › Avisos**. Sin sección propia ni t
 - **Bot:** añadir y cambiar fechas, y preguntar por las próximas (`list_birthdays`, `save_birthday`, `greet_person`).
 - **Importación desde MeisterTask:** se leen las tareas de la sección Birthdays y se propone nombre, tipo y
   día (según los emojis; el año de la tarea no es el de nacimiento). Se revisa en la web antes de guardar y
-  repetirla no duplica. **Después**, comprobado que está bien y con el visto bueno de Adri, se archivan esas
-  tareas en MeisterTask, para que no salgan repetidas en el resumen de las 06:30 ni en "Tu día".
+  repetirla no duplica. Las tareas **siguen abiertas en MeisterTask** y, de momento, llegan los dos avisos
+  (decisión de Adri): el de la plataforma y el del resumen de las 06:30.
 - **Datos:** tablas propias en todos-svc (personas, fechas, ideas), dentro de las copias diarias. Los nombres
   nunca van al repositorio.
-- **Orden:** (1) datos, avisos y tests; (2) Avisos, ficha e Inicio; (3) importación y revisión; (4) bot;
-  (5) archivar en MeisterTask.
+- **Orden:** (1) datos, avisos y tests; (2) Avisos, ficha e Inicio; (3) importación y revisión; (4) bot.
 
 **Permisos de la plataforma (decisión del 2026-12-20):** Mery solo debe poder ver y modificar la lista
 de la compra; nada más (ni finanzas ni ToDos).

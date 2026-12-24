@@ -107,3 +107,17 @@ body { background-color: var(--vbh-page, var(--mantine-color-body)); }
 .vbh-emoji-grid button:active {
   background: var(--mantine-color-default-hover);
 }
+
+/* Aviso urgente: pastilla en el color de la web. El rojo queda para lo atrasado. */
+.vbh-urgent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  line-height: 1.45;
+  background: light-dark(var(--mantine-color-accent-1), var(--mantine-color-accent-8));
+  color: light-dark(var(--mantine-color-accent-8), var(--mantine-color-accent-0));
+}

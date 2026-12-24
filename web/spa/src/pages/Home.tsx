@@ -13,7 +13,7 @@ import MoneyRingIcon from "../MoneyRingIcon";
 import { useApi } from "../useApi";
 import { Leaving, useCompleting } from "../completing";
 import { celebration, kindIcon, type Person, usePeople } from "./Birthdays";
-import type { Reminder } from "./Reminders";
+import { type Reminder, UrgentPill } from "./Reminders";
 
 interface HomeTodo {
   id: number;
@@ -300,7 +300,7 @@ function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTod
                 ) : it.kind === "person" ? (
                   <Text size="sm" lh={1.2}>{it.emoji}</Text>
                 ) : it.kind === "reminder" ? (
-                  <IconBell size={18} color={`var(--mantine-color-${it.urgent ? "red" : "accent"}-6)`} />
+                  <IconBell size={18} color="var(--mantine-color-accent-6)" />
                 ) : (
                   <IconChecklist size={18} color={sectionVar("tareas")} />
                 )}
@@ -311,7 +311,7 @@ function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTod
                 <Text size="sm" fw={500} style={{ overflowWrap: "anywhere" }}><span className="vbh-strike">{it.title}</span></Text>
                 <Group gap={6}>
                   {it.overdue && <Text size="xs" c="red.7" fw={600}>Atrasado</Text>}
-                  {it.urgent && <Text size="xs" c="red.7">Urgente</Text>}
+                  {it.urgent && <UrgentPill />}
                   {it.detail && <Text size="xs" c="dimmed" lineClamp={1}>{it.detail}</Text>}
                 </Group>
               </UnstyledButton>
