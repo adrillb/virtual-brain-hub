@@ -37,7 +37,7 @@
       "url": "/dinero",
       "icons": [
         {
-          "src": "/shortcuts/shortcut-gastos.png",
+          "src": "/shortcuts/shortcut-gastos-anillo.png",
           "sizes": "192x192",
           "type": "image/png"
         }
