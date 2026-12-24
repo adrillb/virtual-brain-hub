@@ -680,12 +680,39 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
 }
 
 // Lista de control editable: marcar, quitar y añadir (Enter). Sirve para el alta y para editar.
+// Texto de un elemento mientras se cambia: Enter o salir del campo lo guarda; Escape, o dejarlo vacío, no toca nada.
+function ItemInput({ value, onDone }: { value: string; onDone: (title: string) => void }) {
+  const [text, setText] = useState(value);
+  const closed = useRef(false); // al cerrarse, el campo también pierde el foco: que no cuente dos veces
+  const finish = (title: string) => {
+    if (closed.current) return;
+    closed.current = true;
+    onDone(title.trim() || value);
+  };
+  return (
+    <TextInput size="sm" style={{ flex: 1 }} value={text} autoFocus maxLength={200} enterKeyHint="done"
+      aria-label={`Cambiar «${value}»`} data-mantine-stop-propagation="true" // Escape no cierra el formulario
+      onChange={(e) => setText(e.currentTarget.value)} onBlur={() => finish(text)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          finish(text);
+        } else if (e.key === "Escape") finish(value);
+      }} />
+  );
+}
+
 function ChecklistEditor({ items, onChange, status }: {
   items: CheckItem[];
   onChange: (items: CheckItem[]) => void;
   status?: ReactNode;
 }) {
   const [text, setText] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const rename = (i: number, title: string) => {
+    setEditing(null);
+    if (title !== items[i].title) onChange(items.map((x, j) => (j === i ? { ...x, title } : x)));
+  };
   const add = () => {
     if (!text.trim()) return;
     onChange([...items, { title: text.trim(), done: false }]);
@@ -697,8 +724,15 @@ function ChecklistEditor({ items, onChange, status }: {
       <Stack gap={4}>
         {items.map((it, i) => (
           <Group key={it.id ?? `n${i}`} gap={6} wrap="nowrap">
-            <Checkbox size="xs" color="accent" checked={it.done} style={{ flex: 1 }} label={it.title}
-              onChange={(e) => onChange(items.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
+            {editing === i ? <ItemInput value={it.title} onDone={(title) => rename(i, title)} /> : (
+              <>
+                <Checkbox size="xs" color="accent" checked={it.done} style={{ flex: 1 }} label={it.title}
+                  onChange={(e) => onChange(items.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
+                <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Cambiar «${it.title}»`} onClick={() => setEditing(i)}>
+                  <IconPencil size={14} />
+                </ActionIcon>
+              </>
+            )}
             <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Quitar «${it.title}»`}
               onClick={() => onChange(items.filter((_, j) => j !== i))}>
               <IconTrash size={14} />
