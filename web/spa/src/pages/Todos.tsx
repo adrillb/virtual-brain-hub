@@ -10,6 +10,7 @@ import {
   IconTrophy,
 } from "@tabler/icons-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { api } from "../api";
 import EmojiInput from "../EmojiInput";
 import NoteInput, { LinkedText, type NoteHandle } from "../NoteInput";
@@ -192,7 +193,7 @@ const TABS: Tab[] = ["todos", "goals", "reminders"];
 const TAB_LABELS: Record<Tab, string> = { todos: "ToDos", goals: "Objetivos", reminders: "Avisos" };
 
 export default function TodosPage() {
-  const [tab, setTab] = useState<Tab>("todos");
+  const [tab, setTab] = useState<Tab>((useLocation().state as { tab?: Tab } | null)?.tab ?? "todos"); // Inicio puede pedir Avisos
   const [searching, { toggle: toggleSearch, close: closeSearch }] = useDisclosure(false);
   const [enterFrom, setEnterFrom] = useState<"left" | "right" | null>(null);
 

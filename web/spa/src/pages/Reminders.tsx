@@ -12,6 +12,7 @@ import { api } from "../api";
 import { LoadState } from "../components";
 import { askDelete } from "../dialogs";
 import { useApi } from "../useApi";
+import BirthdaysCard from "./Birthdays";
 
 export type Repeat = "none" | "daily" | "weekdays" | "weekly" | "monthly" | "yearly";
 
@@ -302,6 +303,8 @@ export function RemindersView() {
           </Collapse>
         </div>
       )}
+
+      <BirthdaysCard />
 
       <ReminderModal opened={!!editing} title={editing?.active === false ? "Reactivar aviso" : "Editar aviso"}
         submitLabel={editing?.active === false ? "Reactivar" : "Guardar"}

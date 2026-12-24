@@ -12,6 +12,7 @@ from svc_common.auth import require_user_id
 
 from . import config
 from . import logic as lg
+from . import people as pp
 from . import reminders as rm
 from . import settings as st
 from .tools import authorize, prompt_context, registry, visible
@@ -230,10 +231,62 @@ async def reminder_delete(body: IdIn) -> dict:
     return {"deleted": body.id}
 
 
+class IdeaIn(BaseModel):
+    id: int | None = None
+    title: str = Field(max_length=600)
+    done: bool = False
+
+
+class PersonIn(BaseModel):
+    id: int | None = None
+    name: str | None = Field(default=None, max_length=100)
+    birthday: str | None = Field(default=None, max_length=5)    # 'MM-DD'; null = sin cumpleaños
+    saint: str | None = Field(default=None, max_length=5)       # 'MM-DD'; null = sin santo
+    birth_year: int | None = None
+    margin: str | None = Field(default=None, max_length=2)      # 3d, 1w, 2w, 1m; null = sin aviso con margen
+    ideas: list[IdeaIn] | None = Field(default=None, max_length=60)
+
+
+class ImportEntry(BaseModel):
+    ref: str = Field(min_length=1, max_length=60)               # p. ej. 'meistertask:123'
+    name: str = Field(max_length=100)
+    day: str = Field(max_length=5)
+    kinds: list[str] = Field(max_length=2)
+
+
+class ImportIn(BaseModel):
+    people: list[ImportEntry] = Field(max_length=500)
+
+
+@api.get("/people")
+async def get_people() -> dict:
+    """Cumpleaños y santos, por la próxima fecha. imported: orígenes ya importados."""
+    return {"today": lg.today().isoformat(), "margins": pp.MARGINS, "people": await run_in_threadpool(pp.list_people),
+            "imported": sorted(await run_in_threadpool(lg.store.date_refs))}
+
+
+@api.post("/people")
+async def save_person(body: PersonIn) -> dict:
+    """Crea (sin id) o cambia solo los campos enviados."""
+    changes = body.model_dump(include=body.model_fields_set - {"id"})
+    return {"person": await run_in_threadpool(lambda: pp.save_person(body.id, **changes))}
+
+
+@api.post("/people/delete")
+async def person_delete(body: IdIn) -> dict:
+    await run_in_threadpool(pp.delete_person, body.id)
+    return {"deleted": body.id}
+
+
+@api.post("/people/import")
+async def people_import(body: ImportIn) -> dict:
+    return await run_in_threadpool(pp.import_people, [e.model_dump() for e in body.people])
+
+
 @asynccontextmanager
 async def lifespan(_app):
     # Sin BOT_URL (desarrollo y tests) no hay a quién enviar: no se arranca el hilo de avisos.
-    scheduler = rm.Scheduler() if config.BOT_URL else None
+    scheduler = rm.Scheduler([pp.tick]) if config.BOT_URL else None
     if scheduler:
         scheduler.start()
     yield

@@ -6,6 +6,7 @@ from svc_common import Tool, ToolRegistry
 
 from . import config
 from . import logic as lg
+from . import people as pp
 from . import settings as st
 from . import reminders as rm
 
@@ -294,6 +295,90 @@ def ack_reminder(user_id: str, reminder_id: int) -> dict:
     return _reminder_out(rm.ack_reminder(reminder_id))
 
 
+def _person_out(p: dict) -> dict:
+    return {"id": p["id"], "name": p["name"], "age": p["age"], "birth_year": p["birth_year"],
+            "dates": [{"kind": d["kind"], "next": d["next"], "days_left": d["days_left"], "turns": d["turns"],
+                       "greeted": d["greeted"]} for d in p["dates"]],
+            "early_notice": pp.MARGINS.get(p["margin"]), "gift_ideas": p["ideas"] or None}
+
+
+@registry.tool(
+    name="list_birthdays",
+    description="Cumpleaños (birthday) y santos (saint) de la gente del usuario, por orden de la próxima fecha, con "
+                "la edad si se sabe, los días que faltan y las ideas de regalo. Úsalo para '¿cuándo es el cumple "
+                "de X?', '¿qué cumples hay este mes?' o para buscar el id antes de cambiar uno.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Solo quien contenga este nombre (opcional)."},
+            "month": {"type": "integer", "minimum": 1, "maximum": 12, "description": "Solo ese mes (opcional)."},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Cuántas personas (10 si no se indica)."},
+        },
+    },
+)
+def list_birthdays(user_id: str, name: str = "", month: int | None = None, limit: int = 10) -> dict:
+    people = [p for p in pp.list_people() if pp._fold(name) in pp._fold(p["name"])]
+    if month:
+        people = [p for p in people if any(int(d["day"][:2]) == month for d in p["dates"])]
+    shown = people if month or name else people[:limit]
+    return {"today": lg.today().isoformat(), "total": len(people), "people": [_person_out(p) for p in shown]}
+
+
+@registry.tool(
+    name="save_birthday",
+    description="Apunta un cumpleaños o un santo (sin person_id) o cambia el de alguien: nombre, días, edad o año, "
+                "aviso con margen, ideas de regalo, o borrarlo. Si la persona ya existe (míralo con list_birthdays), "
+                "usa su person_id. El mismo día siempre se le avisa por Telegram: no crees además un aviso.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "person_id": {"type": "integer", "description": "Vacío = persona nueva."},
+            "name": {"type": "string"},
+            "birthday": {"type": "string", "description": "Día del cumpleaños, 'MM-DD'."},
+            "saint": {"type": "string", "description": "Día del santo, 'MM-DD'."},
+            "birth_year": {"type": "integer", "description": "Año de nacimiento, si lo dice."},
+            "age": {"type": "integer", "description": "Edad que tiene hoy, si la dice en vez del año."},
+            "early_notice": {"type": "string", "enum": ["none", *pp.MARGINS],
+                             "description": "Aviso con margen, además del del día: 3d, 1w, 2w, 1m o none. Solo si lo pide."},
+            "add_ideas": {"type": "array", "items": {"type": "string"}, "description": "Ideas de regalo que añadir."},
+            "delete": {"type": "boolean", "description": "true = borrar a la persona y sus fechas."},
+        },
+    },
+    access="write",
+)
+def save_birthday(user_id: str, person_id: int | None = None, name: str | None = None, birthday: str | None = None,
+                  saint: str | None = None, birth_year: int | None = None, age: int | None = None,
+                  early_notice: str | None = None, add_ideas: list[str] | None = None, delete: bool = False) -> dict:
+    if person_id is not None and delete:
+        pp.delete_person(person_id)
+        return {"deleted": person_id}
+    changes: dict[str, Any] = {k: v for k, v in (("name", name), ("birthday", birthday), ("saint", saint),
+                                                 ("birth_year", birth_year), ("age", age)) if v}
+    if early_notice:
+        changes["margin"] = None if early_notice == "none" else early_notice
+    if add_ideas:
+        current = pp.get_person(person_id)["ideas"] if person_id is not None else []
+        changes["ideas"] = current + [{"title": t, "done": False} for t in add_ideas]
+    return _person_out(pp.save_person(person_id, **changes))
+
+
+@registry.tool(
+    name="greet_person",
+    description="Marca que el usuario ya ha felicitado a alguien por su cumpleaños o su santo, para no recordárselo más.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "person_id": {"type": "integer"},
+            "day": {"type": "string", "description": "Día celebrado, YYYY-MM-DD (hoy si no se indica)."},
+        },
+        "required": ["person_id"],
+    },
+    access="write",
+)
+def greet_person(user_id: str, person_id: int, day: str | None = None) -> dict:
+    return _person_out(pp.greet(person_id, day))
+
+
 def prompt_context(user_id: str) -> str:
     if user_id not in config.USER_IDS:
         return ""
@@ -309,6 +394,7 @@ def prompt_context(user_id: str) -> str:
         "Si pide 'apunta / recuérdame X' sin mencionar MeisterTask ni un proyecto, usa add_todo. "
         "Si pide que le avises a un día y hora concretos ('recuérdame mañana a las 9…', 'avísame cada lunes…'), "
         "usa add_reminder; si es algo por hacer, puedes crear también el ToDo y ligar el aviso con todo_id. "
+        "Los cumpleaños y santos van con list_birthdays y save_birthday, no como avisos, ToDos ni tareas de MeisterTask. "
         f"Si al apuntar un ToDo no dice cuándo, usa horizon {st.get()['default_horizon']}. "
         + (f"Etiquetas que ya usa: {', '.join(tags)}." if tags else "")
     )

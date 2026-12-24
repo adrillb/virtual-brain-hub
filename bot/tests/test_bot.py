@@ -259,3 +259,13 @@ def test_backup_channel_endpoints(core):
     assert client.post("/backup/send", json={**body, "content_b64": "%%%"}, headers=h).status_code == 422
     assert client.post("/backup/delete", json={"message_id": 77}, headers=h).json() == {"deleted": True}
     assert client.post("/backup/delete", json={"message_id": 1}, headers=h).json()["deleted"] is False
+
+
+def test_other_buttons_stay_only_if_they_do_the_same(core):
+    core.hub = make_hub({"todos": "http://todos"})
+    greet = [Button(text=f"✅ {i}", tool="todos__update_todo", args={"todo_id": i, "done": True}) for i in (7, 8)]
+    run(core.notify(ADMIN, "Hoy", [*greet, Button(text="👀 Visto", tool="todos__ack_reminder", args={"reminder_id": 1})]))
+    first, second, other = (d for _, d in core.sent[-1][2])
+    assert core.same_tool(second, first) and not core.same_tool(first, first) and not core.same_tool(other, first)
+    assert run(core.run_action(ADMIN, first))[0]
+    assert not core.same_tool(first, second)       # ya usado

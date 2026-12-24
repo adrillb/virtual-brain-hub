@@ -101,13 +101,17 @@ def build_handlers(core: BotCore, llm: AsyncOpenAI):
         logger.info("[Botón] user=%s ok=%s: %s", user_id, ok, text)
         await query.answer(text, show_alert=not ok)
         if ok and query.message:
-            # Quita el botón y deja constancia en el propio aviso.
+            # Quita el botón y deja constancia en el propio aviso. Los que hacen lo mismo con otra cosa se quedan
+            # (varios cumpleaños en un mensaje); las alternativas (✅ Hecho / 👀 Visto) se van con el pulsado.
+            rows = query.message.reply_markup.inline_keyboard if query.message.reply_markup else []
+            left = [(b.text, b.callback_data) for row in rows for b in row if core.same_tool(b.callback_data, query.data)]
+            markup = _keyboard(left) if left else None
             try:
                 await query.edit_message_text(f"{query.message.text_html}\n\n<i>{html.escape(text)}</i>",
-                                              parse_mode=ParseMode.HTML)
+                                              parse_mode=ParseMode.HTML, reply_markup=markup)
             except BadRequest as exc:
                 logger.warning("[Botón] no se pudo editar el mensaje: %s", exc)
-                await query.edit_message_reply_markup(None)
+                await query.edit_message_reply_markup(markup)
 
     async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         chat = update.effective_chat
@@ -137,6 +141,12 @@ class BackupChannel:
         await self.telegram.bot.delete_message(self.chat_id, message_id)
 
 
+def _keyboard(buttons: list[tuple[str, str]]) -> InlineKeyboardMarkup:
+    """Uno o dos botones van en la misma fila; más, uno por fila para que se lea el texto."""
+    keys = [InlineKeyboardButton(t, callback_data=d) for t, d in buttons]
+    return InlineKeyboardMarkup([keys] if len(keys) <= 2 else [[k] for k in keys])
+
+
 async def main() -> None:
     _check_config()
     llm = AsyncOpenAI(api_key=config.OPENAI_API_KEY)
@@ -145,7 +155,7 @@ async def main() -> None:
 
     async def send(chat_id: str, text: str, buttons: list[tuple[str, str]] | None = None) -> None:
         chunks = split_message(text, FORMATTED_LIMIT)
-        markup = InlineKeyboardMarkup([[InlineKeyboardButton(t, callback_data=d) for t, d in buttons]]) if buttons else None
+        markup = _keyboard(buttons) if buttons else None
         for i, chunk in enumerate(chunks):
             extra = markup if i == len(chunks) - 1 else None
             await _send_formatted(

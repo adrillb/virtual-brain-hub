@@ -209,6 +209,36 @@ Servicio nuevo, personal (solo Adri). Dos cosas:
   - **Repaso mensual** el día 1 a las 09:00 (`TODOS_REVIEW_DAY`, `TODOS_REVIEW_TIME`): Objetivos abiertos
     y ToDos a largo plazo.
 
+#### Cumpleaños y santos (acordado y construido el 2026-12-24; falta importar y archivar en MeisterTask)
+Un tipo de aviso aparte dentro de **ToDos › Avisos**. Sin sección propia ni tarjeta nueva en Inicio.
+
+- **Dónde se ve:** en Avisos, un desplegable cerrado por defecto, separado de los avisos normales, con el
+  número de fechas y la próxima. Dentro: el próximo destacado, lista por meses con los días que faltan,
+  buscador y botón de añadir. En Inicio, una línea en "Tu día" solo el mismo día.
+- **Tipos:** cumpleaños 🎂 y santo ⛪, nada más. Una persona puede tener los dos.
+- **Ficha:** nombre, día y mes, edad o año de nacimiento (opcional), aviso con margen e ideas de regalo
+  (lista para marcar, con enlaces). Las ideas son de la persona, no de cada fecha.
+- **Edad y año:** se rellena cualquiera de los dos y el otro se calcula al momento. La edad es la que tiene
+  hoy, así que cuenta si ya ha cumplido este año (hace falta el día). Se guarda solo el año, para que la edad
+  no caduque. La ficha muestra la edad actual; la lista y el aviso, la que cumple.
+- **Avisos por Telegram:**
+  - El mismo día a las **00:00**, siempre, con el botón "Ya he felicitado".
+  - Si no se pulsa, **un solo** recordatorio a las **18:00**.
+  - Con margen, solo en quien se active: 3 días, 1 semana, 2 semanas o 1 mes antes, a las **10:00**. Solo
+    recuerda la fecha: sin mencionar regalos ni las ideas apuntadas.
+  - Si coinciden varias personas, un solo mensaje con un botón para cada una (hasta 8 por mensaje).
+  - Lo que se apunta con la hora ya pasada no se avisa con retraso.
+  - El 29 de febrero se avisa el 28 los años que no son bisiestos.
+- **Bot:** añadir y cambiar fechas, y preguntar por las próximas (`list_birthdays`, `save_birthday`, `greet_person`).
+- **Importación desde MeisterTask:** se leen las tareas de la sección Birthdays y se propone nombre, tipo y
+  día (según los emojis; el año de la tarea no es el de nacimiento). Se revisa en la web antes de guardar y
+  repetirla no duplica. **Después**, comprobado que está bien y con el visto bueno de Adri, se archivan esas
+  tareas en MeisterTask, para que no salgan repetidas en el resumen de las 06:30 ni en "Tu día".
+- **Datos:** tablas propias en todos-svc (personas, fechas, ideas), dentro de las copias diarias. Los nombres
+  nunca van al repositorio.
+- **Orden:** (1) datos, avisos y tests; (2) Avisos, ficha e Inicio; (3) importación y revisión; (4) bot;
+  (5) archivar en MeisterTask.
+
 **Permisos de la plataforma (decisión del 2026-12-20):** Mery solo debe poder ver y modificar la lista
 de la compra; nada más (ni finanzas ni ToDos).
 

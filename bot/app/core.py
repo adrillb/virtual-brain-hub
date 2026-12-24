@@ -98,6 +98,13 @@ class BotCore:
             else:
                 await self.send(user_id, chunk)
 
+    def same_tool(self, data: str, pressed: str) -> bool:
+        """Si otro botón del mensaje, sin usar, hace lo mismo que el pulsado pero con otra cosa."""
+        if data == pressed:
+            return False
+        a, b = (self.store.get_action(d.removeprefix(ACTION_PREFIX)) for d in (data, pressed))
+        return bool(a and b and a["tool"] == b["tool"] and not a["used_at"])
+
     async def run_action(self, user_id: str, data: str) -> tuple[bool, str]:
         """Ejecuta el botón pulsado. Devuelve (hecho, texto corto para Telegram)."""
         action = self.store.get_action(data.removeprefix(ACTION_PREFIX))

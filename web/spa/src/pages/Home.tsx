@@ -12,6 +12,7 @@ import { formatMoney0, formatNumber } from "../format";
 import MoneyRingIcon from "../MoneyRingIcon";
 import { useApi } from "../useApi";
 import { Leaving, useCompleting } from "../completing";
+import { celebration, kindIcon, type Person, usePeople } from "./Birthdays";
 import type { Reminder } from "./Reminders";
 
 interface HomeTodo {
@@ -44,6 +45,7 @@ function greeting(): string {
 export default function HomePage() {
   const todos = useApi<{ todos: HomeTodo[] }>("/api/todos/todos?done_days=0");
   const reminders = useApi<{ reminders: Reminder[] }>("/api/todos/reminders");
+  const people = usePeople();
   const tasks = useApi<TasksDashboard>("/api/tasks/dashboard?days=7");
   const finances = useApi<{ current: MonthTotals; budget_total: number }>("/api/finances/dashboard");
   const bot = useApi<BotActivity>("/api/bot/activity?days=7");
@@ -170,7 +172,7 @@ export default function HomePage() {
         </Tile>
       </div>
 
-      {layout.day && <YourDay today={today} todos={open} reminders={reminders.data?.reminders ?? []}
+      {layout.day && <YourDay today={today} people={people.data?.people ?? []} todos={open} reminders={reminders.data?.reminders ?? []}
         tasks={tasks.data} leaving={leaving} error={doneError} onTodoDone={complete} />}
     </Stack>
   );
@@ -219,7 +221,8 @@ function Tile({ to, label, section, icon, alert, loading, children }: {
 interface DayItem {
   key: string;
   time: string | null; // "HH:MM" o null (sin hora)
-  kind: "reminder" | "todo" | "task";
+  kind: "reminder" | "todo" | "task" | "person";
+  emoji?: string;
   title: string;
   detail?: string;
   overdue?: boolean;
@@ -227,8 +230,9 @@ interface DayItem {
   todoId?: number;
 }
 
-function YourDay({ today, todos, reminders, tasks, leaving, error, onTodoDone }: {
+function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTodoDone }: {
   today: string;
+  people: Person[];
   todos: HomeTodo[];
   reminders: Reminder[];
   tasks: TasksDashboard | null;
@@ -240,6 +244,13 @@ function YourDay({ today, todos, reminders, tasks, leaving, error, onTodoDone }:
 
   const items = useMemo(() => {
     const out: DayItem[] = [];
+    const party: DayItem[] = []; // cumpleaños y santos de hoy: siempre los primeros
+    for (const p of people) {
+      for (const d of p.dates) {
+        if (d.next === today) party.push({ key: `p${d.id}`, time: null, kind: "person", title: celebration(p.name, d),
+          emoji: kindIcon(d.kind), detail: d.greeted ? "ya felicitado" : undefined });
+      }
+    }
     for (const r of reminders) {
       if (!r.next_at?.startsWith(today) && !r.waiting) continue;
       out.push({ key: `r${r.id}`, time: r.next_at?.slice(11, 16) ?? null, kind: "reminder",
@@ -257,12 +268,12 @@ function YourDay({ today, todos, reminders, tasks, leaving, error, onTodoDone }:
         detail: task.project_name + (task.section_name ? ` · ${task.section_name}` : "") });
     }
     // Primero lo que tiene hora (por hora); después lo atrasado y el resto.
-    return out.sort((a, b) => {
+    return party.concat(out.sort((a, b) => {
       if (a.time && b.time) return a.time.localeCompare(b.time);
       if (a.time || b.time) return a.time ? -1 : 1;
       return Number(!!b.overdue) - Number(!!a.overdue);
-    });
-  }, [today, todos, reminders, tasks]);
+    }));
+  }, [today, people, todos, reminders, tasks]);
 
   return (
     <Card withBorder radius="lg">
@@ -286,6 +297,8 @@ function YourDay({ today, todos, reminders, tasks, leaving, error, onTodoDone }:
                 {it.kind === "todo" ? (
                   <Checkbox radius="xl" color="accent" size="sm" checked={leaving.has(it.todoId!)} aria-label={`Hecho: ${it.title}`}
                     classNames={{ inner: "vbh-check" }} onChange={() => onTodoDone(it.todoId!)} />
+                ) : it.kind === "person" ? (
+                  <Text size="sm" lh={1.2}>{it.emoji}</Text>
                 ) : it.kind === "reminder" ? (
                   <IconBell size={18} color={`var(--mantine-color-${it.urgent ? "red" : "accent"}-6)`} />
                 ) : (
@@ -293,7 +306,8 @@ function YourDay({ today, todos, reminders, tasks, leaving, error, onTodoDone }:
                 )}
               </div>
               <UnstyledButton style={{ flex: 1, minWidth: 0 }}
-                onClick={() => navigate(it.kind === "task" ? "/tareas" : "/todos")}>
+                onClick={() => navigate(it.kind === "task" ? "/tareas" : "/todos",
+                  it.kind === "person" ? { state: { tab: "reminders" } } : undefined)}>
                 <Text size="sm" fw={500} style={{ overflowWrap: "anywhere" }}><span className="vbh-strike">{it.title}</span></Text>
                 <Group gap={6}>
                   {it.overdue && <Text size="xs" c="red.7" fw={600}>Atrasado</Text>}

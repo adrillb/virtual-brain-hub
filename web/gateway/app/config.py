@@ -75,4 +75,7 @@ ALLOWED_POSTS = {
     ("todos", "reminders"),
     ("todos", "reminders/delete"),
     ("todos", "reminders/ack"),
+    ("todos", "people"),
+    ("todos", "people/delete"),
+    ("todos", "people/import"),
 }

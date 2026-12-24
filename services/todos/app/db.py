@@ -91,6 +91,41 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- Cumpleaños y santos. El día es 'MM-DD'; el año de nacimiento, opcional, es de la persona.
+CREATE TABLE IF NOT EXISTS people (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    birth_year INTEGER,
+    margin TEXT CHECK (margin IN ('3d', '1w', '2w', '1m')),   -- aviso con margen; NULL = no
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS person_dates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL REFERENCES people (id),
+    kind TEXT NOT NULL CHECK (kind IN ('birthday', 'saint')),
+    day TEXT NOT NULL,
+    armed_at TEXT NOT NULL,                   -- local: no se envían avisos anteriores a este momento
+    greeted_on TEXT,                          -- último día (YYYY-MM-DD) en que se marcó como felicitado
+    source_ref TEXT,                          -- de dónde se importó, para no duplicar
+    UNIQUE (person_id, kind)
+);
+-- Avisos ya enviados de cada fecha: el día que se celebra y la tanda (day, again, margin).
+CREATE TABLE IF NOT EXISTS person_notices (
+    date_id INTEGER NOT NULL REFERENCES person_dates (id) ON DELETE CASCADE,
+    occurrence TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    PRIMARY KEY (date_id, occurrence, stage)
+);
+CREATE TABLE IF NOT EXISTS person_ideas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL REFERENCES people (id),
+    title TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    done_at TEXT
+);
 """
 
 
@@ -134,8 +169,8 @@ class Store:
                 if "color" not in cols:
                     self._conn.execute("ALTER TABLE tags ADD COLUMN color TEXT")
             # v3: todo_items; v4: reminders y meta (tablas nuevas, sin migrar datos); v5: horizon 'date';
-            # v6: avisos urgentes; v7: color de etiquetas.
-            self._conn.execute("PRAGMA user_version = 7")
+            # v6: avisos urgentes; v7: color de etiquetas; v8: personas (tablas nuevas).
+            self._conn.execute("PRAGMA user_version = 8")
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:
@@ -393,6 +428,85 @@ class Store:
     def delete_reminder(self, reminder_id: int) -> None:
         with self._lock, self._conn:
             self._conn.execute("UPDATE reminders SET deleted_at = ? WHERE id = ?", (_now(), reminder_id))
+
+    # --- Cumpleaños y santos -----------------------------------------------------------------
+
+    def people(self, person_id: int | None = None) -> list[dict]:
+        """Personas con sus fechas e ideas de regalo."""
+        where, params = ("AND id = ?", (person_id,)) if person_id is not None else ("", ())
+        rows = self._rows("SELECT id, name, birth_year, margin FROM people WHERE deleted_at IS NULL "
+                          f"{where} ORDER BY id", params)
+        by_id = {r["id"]: r for r in rows}
+        for r in rows:
+            r["dates"], r["ideas"] = [], []
+        for d in self._rows("SELECT id, person_id, kind, day, armed_at, greeted_on FROM person_dates ORDER BY kind"):
+            if d["person_id"] in by_id:
+                by_id[d["person_id"]]["dates"].append(d)
+        for i in self._rows("SELECT id, person_id, title, done_at FROM person_ideas ORDER BY position, id"):
+            if i["person_id"] in by_id:
+                by_id[i["person_id"]]["ideas"].append(
+                    {"id": i["id"], "title": i["title"], "done": i["done_at"] is not None})
+        return rows
+
+    def save_person(self, person_id: int | None, fields: dict, dates: dict[str, str | None],
+                    ideas: list[dict] | None, now_local: str, rearm: bool, source_ref: str | None = None) -> int:
+        """Crea o actualiza. dates: solo los tipos que cambian (None = quitar esa fecha). ideas None = no tocar.
+        rearm: los avisos de todas sus fechas cuentan desde ahora."""
+        now = _now()
+        with self._lock, self._conn:
+            if person_id is None:
+                cols = ["created_at", "updated_at", *fields]
+                person_id = self._conn.execute(
+                    f"INSERT INTO people ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                    (now, now, *fields.values())).lastrowid
+            elif fields:
+                sets = ", ".join(f"{k} = ?" for k in fields)
+                self._conn.execute(f"UPDATE people SET {sets}, updated_at = ? WHERE id = ?",
+                                   (*fields.values(), now, person_id))
+            if rearm:
+                self._conn.execute("UPDATE person_dates SET armed_at = ? WHERE person_id = ?", (now_local, person_id))
+            for kind, day in dates.items():
+                if day is None:
+                    self._conn.execute("DELETE FROM person_dates WHERE person_id = ? AND kind = ?", (person_id, kind))
+                else:
+                    self._conn.execute(
+                        "INSERT INTO person_dates (person_id, kind, day, armed_at, source_ref) VALUES (?, ?, ?, ?, ?) "
+                        "ON CONFLICT (person_id, kind) DO UPDATE SET day = excluded.day, armed_at = excluded.armed_at "
+                        "WHERE day != excluded.day", (person_id, kind, day, now_local, source_ref))
+            if ideas is not None:
+                old = {r[0]: r[1] for r in self._conn.execute(
+                    "SELECT id, done_at FROM person_ideas WHERE person_id = ?", (person_id,))}
+                self._conn.execute("DELETE FROM person_ideas WHERE person_id = ?", (person_id,))
+                for pos, it in enumerate(ideas):
+                    done_at = (old.get(it.get("id")) or now) if it.get("done") else None
+                    self._conn.execute(
+                        "INSERT INTO person_ideas (id, person_id, title, position, done_at) VALUES (?, ?, ?, ?, ?)",
+                        (it.get("id") if it.get("id") in old else None, person_id, it["title"], pos, done_at))
+            return person_id
+
+    def delete_person(self, person_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE people SET deleted_at = ? WHERE id = ?", (_now(), person_id))
+
+    def set_greeted(self, date_ids: list[int], day: str) -> None:
+        with self._lock, self._conn:
+            self._conn.executemany("UPDATE person_dates SET greeted_on = ? WHERE id = ?", [(day, i) for i in date_ids])
+
+    def date_refs(self) -> set[str]:
+        """Orígenes ya importados (de personas sin borrar)."""
+        return {r["source_ref"] for r in self._rows(
+            "SELECT d.source_ref FROM person_dates d JOIN people p ON p.id = d.person_id "
+            "WHERE p.deleted_at IS NULL AND d.source_ref IS NOT NULL")}
+
+    def person_notices(self, since: str) -> set[tuple[int, str, str]]:
+        """Avisos enviados de fechas que se celebran desde `since`."""
+        return {(r["date_id"], r["occurrence"], r["stage"]) for r in self._rows(
+            "SELECT date_id, occurrence, stage FROM person_notices WHERE occurrence >= ?", (since,))}
+
+    def add_person_notices(self, notices: list[tuple[int, str, str]]) -> None:
+        with self._lock, self._conn:
+            self._conn.executemany("INSERT OR IGNORE INTO person_notices VALUES (?, ?, ?, ?)",
+                                   [(*n, _now()) for n in notices])
 
     def get_meta(self, key: str) -> str | None:
         rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))

@@ -396,7 +396,8 @@ def tick(now: datetime | None = None, send=_post_notify) -> dict:
 class Scheduler:
     """Hilo que llama a `tick` cada TICK_S segundos mientras el servicio está en marcha."""
 
-    def __init__(self):
+    def __init__(self, extra=()):
+        self._extra = list(extra)   # otras revisiones en cada vuelta (cumpleaños); si una falla, las demás siguen
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="reminders", daemon=True)
 
@@ -419,4 +420,11 @@ class Scheduler:
                                 " + repaso" if report["review"] else "")
             except Exception:
                 logger.exception("[Avisos] fallo revisando avisos")
+            for check in self._extra:
+                try:
+                    report = check()
+                    if any(report.values()):
+                        logger.info("[Avisos] %s: %s", check.__module__.rsplit(".", 1)[-1], report)
+                except Exception:
+                    logger.exception("[Avisos] fallo en %s", check.__module__)
             self._stop.wait(TICK_S)

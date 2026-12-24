@@ -26,7 +26,7 @@ export function LinkedText({ children, onlyLinks = false }: { children: string; 
 }
 
 // Dirección lista para guardar ("ejemplo.com" -> "https://ejemplo.com"), o null si no lo es.
-function cleanUrl(text: string): string | null {
+export function cleanUrl(text: string): string | null {
   const raw = text.trim();
   if (!raw || /\s/.test(raw)) return null;
   try {
@@ -36,6 +36,12 @@ function cleanUrl(text: string): string | null {
   } catch {
     return null;
   }
+}
+
+// [texto](dirección); sin texto se muestra la propia dirección.
+export function mdLink(label: string, url: string): string {
+  const text = label.replace(/[[\]\n]/g, " ").trim() || url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+  return `[${text}](${url})`;
 }
 
 // Lo que hay que guardar: la nota con el enlace que se estuviera rellenando, aunque no se haya pulsado «Añadir enlace».
@@ -62,10 +68,9 @@ export default function NoteInput({ label, value, onChange, minRows = 1, ref }: 
   };
   const withLink = () => {
     if (!link || !url) return value;
-    const text = link.text.replace(/[[\]\n]/g, " ").trim() || url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
     const before = value.slice(0, link.from);
     const after = value.slice(link.to);
-    return `${before}${/\S$/.test(before) ? " " : ""}[${text}](${url})${/^\S/.test(after) ? " " : ""}${after}`;
+    return `${before}${/\S$/.test(before) ? " " : ""}${mdLink(link.text, url)}${/^\S/.test(after) ? " " : ""}${after}`;
   };
   const insert = () => {
     if (!url) return;

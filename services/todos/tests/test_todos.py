@@ -17,7 +17,7 @@ def h(user=OWNER):
 @pytest.fixture(autouse=True)
 def clean_db():
     c = lg.store._conn
-    for table in ("reminders", "meta", "todo_items", "todo_tags", "tags", "todos", "milestones", "goals"):
+    for table in ("person_notices", "person_ideas", "person_dates", "people", "reminders", "meta", "todo_items", "todo_tags", "tags", "todos", "milestones", "goals"):
         c.execute(f"DELETE FROM {table}")
     c.commit()
 
@@ -34,7 +34,7 @@ def test_only_owner():
     assert client.get("/api/todos").status_code == 401
     assert client.get("/api/todos", headers=h(OTHER)).status_code == 403
     assert client.get("/tools", headers=h(OTHER)).json()["tools"] == []
-    assert len(client.get("/tools", headers=h()).json()["tools"]) == 9   # 5 de ToDos/Objetivos + 4 de avisos
+    assert len(client.get("/tools", headers=h()).json()["tools"]) == 12   # 5 de ToDos/Objetivos + 4 de avisos + 3 de cumpleaños
 
 
 def test_groups_follow_the_date():

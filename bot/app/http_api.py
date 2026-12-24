@@ -23,7 +23,7 @@ class ButtonIn(BaseModel):
 class Notification(BaseModel):
     user_id: str = Field(min_length=1)
     text: str = Field(min_length=1)
-    buttons: list[ButtonIn] = Field(default_factory=list, max_length=4)
+    buttons: list[ButtonIn] = Field(default_factory=list, max_length=8)
 
 
 class BackupFile(BaseModel):
