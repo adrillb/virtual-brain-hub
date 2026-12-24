@@ -23,7 +23,8 @@ from . import config, system
 
 logger = logging.getLogger(__name__)
 RETRY_S = 30
-KEEP = 20
+KEEP = 500                                               # años de reinicios, para el recuento
+MONTH_S = 30 * 86400
 CLOCK_OK = Path("/run/systemd/timesync/synchronized")    # systemd lo crea al sincronizar; /run se vacía al arrancar
 
 
@@ -127,6 +128,11 @@ async def run(send, enabled) -> None:
 
 
 def history(limit: int = 5) -> dict:
+    """Los últimos reinicios y cuántos ha habido (y de golpe) en 30 días y en total."""
     data = _read()
-    return {"since": data.get("since"),
-            "events": [{k: e[k] for k in ("sudden", "off", "on")} for e in data.get("events", [])[:limit]]}
+    events = data.get("events", [])
+    # Sin ninguna hora (raro: un arranque que ni llegó a sincronizarla) solo cuenta en el total.
+    month = [e for e in events if (e["on"] or e["off"] or 0) >= time.time() - MONTH_S]
+    count = lambda es: {"all": len(es), "sudden": sum(e["sudden"] for e in es)}  # noqa: E731
+    return {"since": data.get("since"), "month": count(month), "total": count(events),
+            "events": [{k: e[k] for k in ("sudden", "off", "on")} for e in events[:limit]]}

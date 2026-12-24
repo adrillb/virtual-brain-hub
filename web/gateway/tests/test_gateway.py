@@ -353,6 +353,11 @@ def test_reboots(tmp_path, monkeypatch):
     asyncio.run(boots.settle(send, False, at(6, 5), 60))
     assert len(sent) == 2
     assert [(e["sudden"], e["on"] is not None) for e in boots.history()["events"]] == [(True, True), (False, True), (True, True)]
+    h = boots.history(1)
+    assert len(h["events"]) == 1 and h["month"] == h["total"] == {"all": 3, "sudden": 2}
+    monkeypatch.setattr(boots.time, "time", lambda: at(5, 30) + 30 * 86400)     # solo el de las 06:00 sigue en el mes
+    h = boots.history()
+    assert h["month"] == {"all": 1, "sudden": 1} and h["total"] == {"all": 3, "sudden": 2}
     config.BOOTS_FILE.write_text("{roto")                    # un fichero dañado no impide arrancar
     boots.started(None, "e")
     assert boots.history()["events"] == []

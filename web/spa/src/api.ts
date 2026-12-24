@@ -49,6 +49,11 @@ export interface ServiceHealth {
   error?: string;
 }
 
+export interface RebootCount {
+  all: number;
+  sudden: number; // de golpe
+}
+
 export interface SystemStatus {
   pi: {
     temperature_c: number | null;
@@ -59,7 +64,7 @@ export interface SystemStatus {
   };
   services: ServiceHealth[];
   // Horas en segundos (epoch); `since`: desde cuándo se vigila.
-  reboots: { since: number | null; events: { sudden: boolean; off: number | null; on: number | null }[] };
+  reboots: { since: number | null; month?: RebootCount; total?: RebootCount; events: { sudden: boolean; off: number | null; on: number | null }[] };
 }
 
 export interface Task {
