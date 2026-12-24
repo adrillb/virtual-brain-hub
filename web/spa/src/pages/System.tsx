@@ -21,9 +21,9 @@ export default function SystemPage() {
           Se actualiza cada 30 s
         </Text>
       </Group>
+      <ConnectionCard />
       <LoadState loading={loading} error={error} hasData={!!data} />
       {data && <SystemView data={data} />}
-      <ConnectionCard />
     </Stack>
   );
 }
@@ -90,20 +90,24 @@ function SystemView({ data }: { data: SystemStatus }) {
 
   return (
     <>
-      <SimpleGrid cols={{ base: 2, sm: 4 }}>
-        <StatCard
-          label="Servicios"
-          value={`${services.length - down.length}/${services.length}`}
-          hint={down.length ? `Caídos: ${down.map((s) => s.name).join(", ")}` : "Todos funcionando"}
-          color={down.length ? "red" : undefined}
-        />
-        <StatCard
-          label="Temperatura"
-          value={pi.temperature_c != null ? `${pi.temperature_c} °C` : "—"}
-          color={pi.temperature_c != null ? tempColor(pi.temperature_c) : undefined}
-        />
-        <StatCard label="Encendida" value={formatDuration(pi.uptime_s)} />
-        <StatCard label="Carga (1 min)" value={pi.load_avg ? pi.load_avg[0].toFixed(2) : "—"} hint="4 núcleos" />
+      {/* Métricas en dos columnas y, a su derecha, los reinicios (en el móvil, debajo). */}
+      <SimpleGrid cols={{ base: 1, sm: data.reboots?.since ? 2 : 1 }}>
+        <SimpleGrid cols={2} style={{ gridAutoRows: "1fr" }}>
+          <StatCard
+            label="Servicios"
+            value={`${services.length - down.length}/${services.length}`}
+            hint={down.length ? `Caídos: ${down.map((s) => s.name).join(", ")}` : "Todos funcionando"}
+            color={down.length ? "red" : undefined}
+          />
+          <StatCard
+            label="Temperatura"
+            value={pi.temperature_c != null ? `${pi.temperature_c} °C` : "—"}
+            color={pi.temperature_c != null ? tempColor(pi.temperature_c) : undefined}
+          />
+          <StatCard label="Encendida" value={formatDuration(pi.uptime_s)} />
+          <StatCard label="Carga (1 min)" value={pi.load_avg ? pi.load_avg[0].toFixed(2) : "—"} hint="4 núcleos" />
+        </SimpleGrid>
+        <RebootsCard reboots={data.reboots} />
       </SimpleGrid>
 
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -137,8 +141,6 @@ function SystemView({ data }: { data: SystemStatus }) {
           </Text>
         </Card>
       </SimpleGrid>
-
-      <RebootsCard reboots={data.reboots} />
 
       <Card withBorder>
         <Text fw={600} mb="xs">
