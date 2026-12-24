@@ -24,6 +24,7 @@ os.environ.update({
     "WEB_WATCHDOG_FILE": str(_spa / "watchdog.json"),
     "WEB_WATCHDOG": "0",
     "WEB_NETWORK_DB": str(_spa / "network.db"),
+    "WEB_BOOTS_FILE": str(_spa / "boots.json"),
     "WEB_NETWORK_HOST": "",
 })
 
@@ -308,3 +309,72 @@ def test_network_api(client):
     login(client)
     assert client.get("/api/network?hours=168").json()["step_minutes"] == 30
     assert client.get("/api/network?hours=5").status_code == 422
+
+
+def test_reboots(tmp_path, monkeypatch):
+    import asyncio
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app import boots, config
+    monkeypatch.setattr(config, "BOOTS_FILE", tmp_path / "boots.json")
+    at = lambda h, m: int(datetime(2026, 12, 24, h, m, tzinfo=ZoneInfo("Europe/Madrid")).timestamp())  # noqa: E731
+    sent = []
+
+    async def send(text):
+        sent.append(text)
+
+    async def broken(text):
+        raise RuntimeError("el bot aún no responde")
+
+    boots.started(None, "a")                                 # la primera vez no hay con qué comparar
+    assert boots.history()["events"] == []
+    monkeypatch.setattr(boots.time, "time", lambda: at(2, 0))
+    boots.stopping()
+    boots.started(at(2, 0), "a")                             # un despliegue: mismo arranque
+    assert boots.history()["events"] == []
+
+    boots.started(at(3, 12), "b")                            # corte de luz
+    try:
+        asyncio.run(boots.settle(broken, True, at(3, 42), 120))
+    except RuntimeError:
+        pass
+    asyncio.run(boots.settle(send, True, at(3, 43), 180))
+    asyncio.run(boots.settle(send, True, at(3, 44), 240))
+    assert sent == ["⚡ La Raspberry se apagó de golpe a las 03:12, más o menos, y ha vuelto a las 03:40 "
+                    "(28 min apagada). Puede haber sido un corte de luz, el cargador o un bloqueo."]
+
+    monkeypatch.setattr(boots.time, "time", lambda: at(5, 0))
+    boots.stopping()                                         # reinicio ordenado
+    boots.started(at(4, 59), "c")
+    asyncio.run(boots.settle(send, True, at(5, 2), 60))
+    assert sent[1:] == ["🔄 La Raspberry se apagó con normalidad a las 05:00 y ha vuelto a las 05:01 (1 min apagada)."]
+
+    boots.started(at(6, 0), "d")                             # con el aviso apagado se registra igual
+    asyncio.run(boots.settle(send, False, at(6, 5), 60))
+    assert len(sent) == 2
+    assert [(e["sudden"], e["on"] is not None) for e in boots.history()["events"]] == [(True, True), (False, True), (True, True)]
+    config.BOOTS_FILE.write_text("{roto")                    # un fichero dañado no impide arrancar
+    boots.started(None, "e")
+    assert boots.history()["events"] == []
+
+
+def test_reboot_waits_for_the_clock(tmp_path, monkeypatch):
+    import asyncio
+    from app import boots, config
+    monkeypatch.setattr(config, "BOOTS_FILE", tmp_path / "boots.json")
+    monkeypatch.setattr(boots, "CLOCK_OK", tmp_path / "synchronized")
+    monkeypatch.setattr(boots, "RETRY_S", 0.01)
+    boots.started(None, "a")
+    boots.started(1000, "b")
+    sent = []
+
+    async def go():
+        async def send(text):
+            sent.append(text)
+        task = asyncio.create_task(boots.run(send, lambda: True))
+        await asyncio.sleep(0.05)
+        assert sent == []
+        boots.CLOCK_OK.touch()
+        await asyncio.wait_for(task, 2)
+    asyncio.run(go())
+    assert len(sent) == 1

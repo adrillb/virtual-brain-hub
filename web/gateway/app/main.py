@@ -27,7 +27,7 @@ from svc_common import INTERNAL_TOKEN_HEADER, USER_ID_HEADER, ServiceError
 from svc_common.app import _rss_mb
 from svc_common.errors import install_error_handlers
 
-from . import appearance, auth, config, network, system, watchdog
+from . import appearance, auth, boots, config, network, system, watchdog
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -53,10 +53,23 @@ async def lifespan(app: FastAPI):
     app.state.http = httpx.AsyncClient(timeout=config.SERVICE_TIMEOUT_S)
     app.state.watchdog = watchdog.Watchdog(app.state.http)
     app.state.network = network.Store(config.NETWORK_DB)
-    tasks = [asyncio.create_task(app.state.watchdog.run())] if config.WATCHDOG else []
+    # Antes de empezar a medir: la última medida guardada dice hasta cuándo estuvo encendida.
+    try:
+        boots.started(app.state.network.last_at())
+    except OSError:
+        logger.exception("[Reinicios] no se pudo guardar el arranque")
+    tasks = []
+    if config.WATCHDOG:
+        tasks.append(asyncio.create_task(app.state.watchdog.run()))
+        tasks.append(asyncio.create_task(boots.run(app.state.watchdog.send,
+                                                   lambda: watchdog.get()["reboots"]["enabled"])))
     if config.NETWORK_HOST:
         tasks.append(asyncio.create_task(network.run(app.state.network)))
     yield
+    try:
+        boots.stopping()
+    except OSError:
+        logger.exception("[Reinicios] no se pudo guardar el cierre")
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)    # que nadie escriba ya en el SQLite
@@ -152,7 +165,8 @@ async def system_status(request: Request) -> dict:
     http: httpx.AsyncClient = request.app.state.http
     services = await asyncio.gather(*(_health(http, n, u) for n, u in config.SERVICES.items()))
     web = {"name": "web", "ok": True, "service": "web", "version": VERSION, "rss_mb": _rss_mb()}
-    return {"pi": await run_in_threadpool(system.snapshot), "services": [web, *services]}
+    return {"pi": await run_in_threadpool(system.snapshot), "services": [web, *services],
+            "reboots": await run_in_threadpool(boots.history)}
 
 
 @app.get("/api/network", dependencies=[Depends(require_session)])

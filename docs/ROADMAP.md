@@ -331,6 +331,12 @@ SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, com
 - **Pieza:** un servicio nuevo `backups-svc` (puerto 8104, mismo patrón que el resto: API de estado,
   ajustes y «copia ahora», programador propio) y un endpoint del bot para mandar ficheros al canal.
 
+### Reinicios de la Pi (construido el 2026-12-24)
+El gateway (`boots.py`) compara el identificador de arranque de Linux con el guardado en `boots.json`. Al
+cerrarse deja una marca; si al arrancar falta, la Pi se apagó de golpe (corte de luz, cargador o bloqueo: no se
+distinguen). Avisa por Telegram al volver, cuando la hora está sincronizada (la Pi no tiene reloj con pila), y
+Sistema muestra los últimos. Se desactiva en Ajustes › Sistema. No puede avisar durante el corte.
+
 ### Imagen de la SD (acordada y construida el 2026-12-22)
 - A demanda, sin calendario: una basta, y se repite tras un cambio grande en la Pi. Los datos van en la copia diaria.
 - Botón en Ajustes > Copias de seguridad → `backups-svc` crea `~/vbh-sdimage/request` → `vbh-sdimage.path` lanza

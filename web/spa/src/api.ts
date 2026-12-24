@@ -58,6 +58,8 @@ export interface SystemStatus {
     disk_gb: { total: number; used: number; free: number };
   };
   services: ServiceHealth[];
+  // Horas en segundos (epoch); `since`: desde cuándo se vigila.
+  reboots: { since: number | null; events: { sudden: boolean; off: number | null; on: number | null }[] };
 }
 
 export interface Task {

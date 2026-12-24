@@ -33,6 +33,8 @@ WATCHDOG = os.environ.get("WEB_WATCHDOG", "1") != "0"
 # Vacío WEB_NETWORK_HOST la apaga.
 NETWORK_DB = Path(os.environ.get("WEB_NETWORK_DB", GATEWAY_DIR / "network.db"))
 NETWORK_HOST = os.environ.get("WEB_NETWORK_HOST", "1.1.1.1")
+# Reinicios de la Pi (Sistema): último arranque e historial.
+BOOTS_FILE = Path(os.environ.get("WEB_BOOTS_FILE", GATEWAY_DIR / "boots.json"))
 TIMEZONE = os.environ.get("TIMEZONE", "Europe/Madrid")
 
 # Intentos de login fallidos permitidos por IP antes de bloquearla un rato.

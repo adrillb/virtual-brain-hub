@@ -14,6 +14,7 @@ interface WatchdogSettings {
   memory: { enabled: boolean; min_available_pct: number };
   bot_cost: { enabled: boolean; max_eur: number };
   backups: { enabled: boolean };
+  reboots: { enabled: boolean };
 }
 
 interface WatchdogStatus {
@@ -129,6 +130,10 @@ export default function SystemSettings() {
             </Rule>
             <Rule label="Copias de seguridad" enabled={form.backups.enabled} onToggle={(v) => set("backups", { enabled: v })}
               hint="Aviso si una copia falla o si la última buena tiene más de 26 h.">
+              <span />
+            </Rule>
+            <Rule label="Reinicios de la Pi" enabled={form.reboots.enabled} onToggle={(v) => set("reboots", { enabled: v })}
+              hint="Un aviso cuando vuelve a encenderse. Dice si se apagó de golpe, por ejemplo por un corte de luz, y cuánto estuvo apagada.">
               <span />
             </Rule>
             <Group>

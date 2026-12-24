@@ -82,6 +82,10 @@ class Store:
         with self._lock:
             return self._conn.execute("SELECT * FROM samples WHERE at >= ? ORDER BY at", (at,)).fetchall()
 
+    def last_at(self) -> int | None:
+        with self._lock:
+            return self._conn.execute("SELECT MAX(at) FROM samples").fetchone()[0]
+
     def close(self) -> None:
         self._conn.close()
 

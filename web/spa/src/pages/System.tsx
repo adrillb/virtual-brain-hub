@@ -1,5 +1,5 @@
 import { Badge, Card, Group, Progress, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
-import { IconCircleCheck, IconCircleX } from "@tabler/icons-react";
+import { IconBolt, IconCircleCheck, IconCircleX, IconRefresh } from "@tabler/icons-react";
 import type { SystemStatus } from "../api";
 import { LoadState, StatCard } from "../components";
 import { formatDuration } from "../format";
@@ -25,6 +25,43 @@ export default function SystemPage() {
       {data && <SystemView data={data} />}
       <ConnectionCard />
     </Stack>
+  );
+}
+
+const at = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const day = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long" });
+const date = (s: number) => new Date(s * 1000);
+
+// Últimos reinicios de la Pi; los de golpe (corte de luz, cargador o bloqueo) se distinguen.
+function RebootsCard({ reboots }: { reboots?: SystemStatus["reboots"] }) {
+  if (!reboots?.since) return null;
+  return (
+    <Card withBorder>
+      <Text fw={600} mb="xs">Reinicios</Text>
+      {reboots.events.length === 0 ? (
+        <Text size="sm">Ninguno desde el {day.format(date(reboots.since))}, cuando se empezó a vigilar.</Text>
+      ) : (
+        <Stack gap={6}>
+          {reboots.events.map((e, i) => (
+            <Group key={e.on ?? e.off ?? i} gap="sm" wrap="nowrap" align="flex-start">
+              {e.sudden ? <IconBolt size={18} color="var(--mantine-color-orange-6)" style={{ flex: "none", marginTop: 1 }} />
+                : <IconRefresh size={18} color="var(--mantine-color-dimmed)" style={{ flex: "none", marginTop: 1 }} />}
+              <div>
+                <Text size="sm" fw={500}>{e.on ? at.format(date(e.on)) : e.off ? at.format(date(e.off)) : "Sin hora"} · {
+                  e.sudden ? "se apagó de golpe" : "apagado normal"}</Text>
+                {e.off && e.on && e.on > e.off && (
+                  <Text size="xs" c="dimmed">Estuvo apagada {formatDuration(Math.max(60, e.on - e.off))}, desde las {
+                    at.format(date(e.off)).split(", ").pop()}</Text>
+                )}
+              </div>
+            </Group>
+          ))}
+        </Stack>
+      )}
+      {reboots.events.some((e) => e.sudden) && (
+        <Text size="xs" c="dimmed" mt="xs">De golpe puede ser un corte de luz, el cargador o un bloqueo.</Text>
+      )}
+    </Card>
   );
 }
 
@@ -84,6 +121,8 @@ function SystemView({ data }: { data: SystemStatus }) {
           </Text>
         </Card>
       </SimpleGrid>
+
+      <RebootsCard reboots={data.reboots} />
 
       <Card withBorder>
         <Text fw={600} mb="xs">

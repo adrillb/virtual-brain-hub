@@ -5,6 +5,7 @@
   debajo de `min_available_pct`. Aviso al pasar el umbral y al volver (con margen, para no repetir
   avisos si el valor baila alrededor del umbral).
 - Coste del bot en el mes por encima de `max_eur`: un aviso al mes.
+- Reinicio de la Pi (boots.py): un aviso al volver, diciendo si se apagó de golpe.
 - Copias de seguridad (backups-svc): aviso si la última falla o si la última buena tiene más de 26 h.
 
 Los ajustes y el mes del último aviso de coste se guardan en un JSON junto al gateway (fuera de git).
@@ -38,6 +39,7 @@ DEFAULTS = {
     "memory": {"enabled": True, "min_available_pct": 10},
     "bot_cost": {"enabled": True, "max_eur": 5},
     "backups": {"enabled": True},
+    "reboots": {"enabled": True},
 }
 BACKUP_LATE_H = 26
 # (mínimo, máximo) de cada número editable.
