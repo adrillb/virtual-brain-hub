@@ -248,9 +248,38 @@ def save_todo(todo_id: int | None, *, remind_time: str | None = None, remind_dat
 
 def ack_reminder(reminder_id: int) -> dict:
     """Confirma un aviso urgente: deja de repetirse (hasta su próximo envío, si se repite)."""
-    get_reminder(reminder_id)
+    r = get_reminder(reminder_id)
     lg.store.set_nag(reminder_id, None, 0)
+    tidy_messages([r])
     return get_reminder(reminder_id)
+
+
+def set_todo_done(todo_id: int, done: bool) -> dict:
+    """Marca el ToDo y, si tenía avisos urgentes, deja en Telegram solo el último mensaje de cada uno."""
+    todo = lg.set_done(todo_id, done)
+    if done:
+        tidy_messages([r for r in lg.store.reminders() if r["todo_id"] == todo_id])
+    return todo
+
+
+def message_group(reminder_id: int) -> str:
+    return f"reminder:{reminder_id}"
+
+
+def tidy_messages(reminders: list[dict]) -> None:
+    """Pide al bot que borre las repeticiones. En segundo plano: completar no espera a Telegram ni falla por él."""
+    pending = [r for r in reminders if r.get("urgent")]
+    if pending and config.BOT_URL:
+        threading.Thread(target=_post_tidy, args=(pending,), daemon=True).start()
+
+
+def _post_tidy(reminders: list[dict]) -> None:
+    for r in reminders:
+        try:
+            requests.post(f"{config.BOT_URL}/notify/tidy", json={"user_id": r["user_id"], "group": message_group(r["id"])},
+                          headers={INTERNAL_TOKEN_HEADER: config.INTERNAL_TOKEN}, timeout=30).raise_for_status()
+        except Exception:
+            logger.exception("[Avisos] no se pudieron borrar las repeticiones del aviso %s", r["id"])
 
 
 def delete_reminder(reminder_id: int) -> None:
@@ -303,7 +332,10 @@ def reminder_message(r: dict, nag: int = 0) -> dict | None:
     if r.get("urgent"):
         lines.append(f"Urgente: te lo repito cada {st.get()['nag_minutes']} min hasta que lo confirmes"
                      + (f" (aviso nº {nag + 1})." if nag else "."))
-    return {"user_id": r["user_id"], "text": "\n".join(lines), "buttons": buttons}
+    message = {"user_id": r["user_id"], "text": "\n".join(lines), "buttons": buttons}
+    if r.get("urgent"):
+        message["group"] = message_group(r["id"])
+    return message
 
 
 def review_message(frequency: str = "monthly") -> str | None:

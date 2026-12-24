@@ -1,6 +1,6 @@
 import {
   IconCalendarEvent, IconChevronLeft, IconChevronRight, IconDotsVertical, IconFileImport, IconLayoutDashboard, IconListCheck, IconPigMoney, IconRefresh,
-  IconReportMoney, IconScale, IconSearch, IconTag, IconHome,
+  IconReportMoney, IconScale, IconSearch, IconTag, IconHome, IconUsers,
 } from "@tabler/icons-react";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -15,7 +15,7 @@ import { useDebts } from "./debts";
 import Donut from "./Donut";
 import "./money.css";
 import Money from "./MoneyText";
-import Search from "./Search";
+import Search, { SplitList } from "./Search";
 import Settings, { type SettingsTab } from "./Settings";
 import TxnList, { type ListMode } from "./TxnList";
 import PeriodPicker from "./PeriodPicker";
@@ -93,6 +93,7 @@ export default function MoneyApp() {
   const [menu, setMenu] = useState(false);
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [searching, setSearching] = useState(false);
+  const [splitting, setSplitting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -119,6 +120,8 @@ export default function MoneyApp() {
     setHeld(null);
   };
 
+  // De todos los meses: lo que se busca es que ninguno se quede olvidado.
+  const splits = useMemo(() => txns.filter((t) => t.split_pending).sort((a, b) => a.date.localeCompare(b.date)), [txns]);
   const monthTxns = useMemo(() => txns.filter((t) => inPeriod(period, t.date)), [txns, pkey]); // eslint-disable-line react-hooks/exhaustive-deps
   const byCategory = useMemo(() => {
     const sums = new Map<string, number>();
@@ -202,7 +205,7 @@ export default function MoneyApp() {
       onTouchEnd={(e) => {
         const start = touch.current;
         touch.current = null;
-        if (!start || sheet || held || settings || searching || picking) return;
+        if (!start || sheet || held || settings || searching || splitting || picking) return;
         const dx = e.changedTouches[0].clientX - start.x;
         const dy = e.changedTouches[0].clientY - start.y;
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.2) {
@@ -284,6 +287,14 @@ export default function MoneyApp() {
             setPeriod(p);
             setPicking(false);
           }} />
+      )}
+
+      {splits.length > 0 && (
+        <button className="money-splits" onClick={() => setSplitting(true)}>
+          <IconUsers size={16} stroke={1.8} />
+          {splits.length === 1 ? "1 gasto por repartir" : `${splits.length} gastos por repartir`}
+          <IconChevronRight size={16} stroke={2} />
+        </button>
       )}
 
       <div className={`money-body ${listOpen ? "list-open" : ""}`}>
@@ -371,6 +382,10 @@ export default function MoneyApp() {
           onSelect={(t) => setAdding({ type: t.type, editing: t })} />
       )}
 
+      {splitting && (
+        <SplitList txns={splits} onClose={() => setSplitting(false)} onSelect={(t) => setAdding({ type: t.type, editing: t })} />
+      )}
+
       {/* Después del buscador: al editar desde la búsqueda, la pantalla de edición queda encima. */}
       {sheet && (
         <AddSheet
@@ -387,9 +402,13 @@ export default function MoneyApp() {
             setAdding(null);
             flash("Movimiento borrado");
           } : undefined}
-          onSave={(t) => {
+          onSave={async (t) => {
             if (sheet.editing) {
-              update({ ...t, id: sheet.editing.id });
+              // Al cambiar el importe de uno por repartir, lo normal es que ya sea el definitivo.
+              const final = t.split_pending && sheet.editing.split_pending && t.cents !== sheet.editing.cents
+                && await ask({ title: "¿Es ya la cifra final?", text: "Si lo es, deja de estar por repartir.",
+                  confirm: "Sí, es la final", cancel: "Aún no" });
+              update({ ...t, id: sheet.editing.id, ...(final ? { split_pending: false } : {}) });
               setAdding(null);
               showDate(t.date);
               flash("Cambios guardados");

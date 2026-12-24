@@ -69,7 +69,7 @@ def list_transactions(user_id: str, date_from: str, date_to: str, category: str 
     items = fin.store.list(date_from, date_to, cat, limit=100)
     return {"transactions": [
         {"date": t["date"], "type": t["type"], "category": categories.NAMES.get(t["category"], t["category"]),
-         "amount": _euros(t["cents"]), "note": t["note"]}
+         "amount": _euros(t["cents"]), "note": t["note"], "split_pending": t["split_pending"]}
         for t in items
     ]}
 
@@ -88,23 +88,26 @@ def list_transactions(user_id: str, date_from: str, date_to: str, category: str 
             "amount": {"type": "number", "description": "Importe en euros, positivo (p. ej. 12.5)"},
             "note": {"type": "string", "description": "Nota breve: qué es o dónde (opcional)"},
             "date": {"type": "string", "description": "Fecha YYYY-MM-DD (opcional, por defecto hoy)"},
+            "split_pending": {"type": "boolean", "description": "true solo si el usuario dice que el gasto es a repartir "
+                              "y que aún falta la cifra final: queda marcado para que no se le olvide actualizarla."},
         },
         "required": ["type", "category", "amount"],
     },
     access="write",
 )
-def add_transaction(user_id: str, type: str, category: str, amount: float, note: str = "", date: str = "") -> dict:
+def add_transaction(user_id: str, type: str, category: str, amount: float, note: str = "", date: str = "",
+                    split_pending: bool = False) -> dict:
     cat = categories.resolve(category, type)
     if not cat:
         raise ServiceError("invalid_arguments", f"La categoría {category} no es de tipo {type}", 422)
     t = fin.validate({
         "type": type, "category": cat, "cents": round(float(amount) * 100), "note": note,
-        "date": date or fin.today().isoformat(),
+        "date": date or fin.today().isoformat(), "split_pending": split_pending,
     })
     fin.store.upsert([t], source="telegram")
     notify.check_alerts_async([t])
     return {"saved": True, "date": t["date"], "category": categories.NAMES[cat], "amount": _euros(t["cents"]),
-            "type": type, "note": t["note"]}
+            "type": type, "note": t["note"], "split_pending": t["split_pending"]}
 
 
 # --- Permisos: las finanzas son personales --------------------------------------------------

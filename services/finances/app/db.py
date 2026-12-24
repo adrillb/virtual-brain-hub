@@ -145,7 +145,10 @@ class Store:
             # v2: tabla meta (nueva, sin migrar datos).
             # v3: un gasto puede estar enlazado a una deuda y tiene allí su pago. `adopted`: el pago ya
             # estaba apuntado a mano y se aprovechó al enlazar (al desenlazar vuelve a ser suelto).
-            for table, column, spec in (("transactions", "debt_id", "TEXT"), ("debt_payments", "txn_id", "TEXT"),
+            for table, column, spec in (("transactions", "debt_id", "TEXT"),
+                                        # v6: gasto a repartir, con la cifra final por poner.
+                                        ("transactions", "split_pending", "INTEGER NOT NULL DEFAULT 0"),
+                                        ("debt_payments", "txn_id", "TEXT"),
                                         ("debt_payments", "adopted", "INTEGER NOT NULL DEFAULT 0"),
                                         # v5: la empresa da tarjeta de empleado y descuenta de la nómina lo gastado.
                                         ("salaries", "card", "INTEGER NOT NULL DEFAULT 0")):
@@ -154,7 +157,7 @@ class Store:
             self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_txn ON debt_payments (txn_id)"
                                " WHERE txn_id IS NOT NULL AND deleted_at IS NULL")
             # v4: nóminas, sueldos y datos de la renta (tablas nuevas, sin migrar datos).
-            self._conn.execute("PRAGMA user_version = 5")
+            self._conn.execute("PRAGMA user_version = 6")
 
     def get_meta(self, key: str) -> str | None:
         rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))
@@ -183,7 +186,7 @@ class Store:
 
     def list(self, date_from: str | None = None, date_to: str | None = None,
              category: str | None = None, limit: int | None = None) -> list[dict]:
-        sql = f"SELECT {', '.join(FIELDS)}, debt_id FROM transactions WHERE deleted_at IS NULL"
+        sql = f"SELECT {', '.join(FIELDS)}, debt_id, split_pending FROM transactions WHERE deleted_at IS NULL"
         params: list = []
         if date_from:
             sql += " AND date >= ?"
@@ -198,13 +201,16 @@ class Store:
         if limit:
             sql += " LIMIT ?"
             params.append(limit)
-        return self._rows(sql, params)
+        rows = self._rows(sql, params)
+        for r in rows:
+            r["split_pending"] = bool(r["split_pending"])
+        return rows
 
     def upsert(self, items: list[dict], source: str = "app") -> int:
         """Crea o actualiza por ID. Un movimiento ya borrado sigue borrado.
 
         Si trae la clave debt_id, lo enlaza a esa deuda (None = desenlazar); si no la trae, no toca el
-        enlace. En los dos casos, el pago enlazado se actualiza con el importe, la fecha y la nota."""
+        enlace (con split_pending, la marca de "por repartir", igual). En los dos casos, el pago enlazado se actualiza con el importe, la fecha y la nota."""
         now = _now()
         with self._lock, self._conn:
             for t in items:
@@ -222,6 +228,9 @@ class Store:
                 if "debt_id" in t:
                     self._conn.execute("UPDATE transactions SET debt_id = ? WHERE id = ? AND deleted_at IS NULL",
                                        (t["debt_id"], t["id"]))
+                if "split_pending" in t:
+                    self._conn.execute("UPDATE transactions SET split_pending = ? WHERE id = ? AND deleted_at IS NULL",
+                                       (int(t["split_pending"]), t["id"]))
                 self._sync_payment(t["id"], now)
                 if before:
                     self._income_changed(t, before, now)

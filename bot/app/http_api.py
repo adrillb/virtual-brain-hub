@@ -24,6 +24,12 @@ class Notification(BaseModel):
     user_id: str = Field(min_length=1)
     text: str = Field(min_length=1)
     buttons: list[ButtonIn] = Field(default_factory=list, max_length=8)
+    group: str | None = Field(default=None, min_length=1, max_length=80)   # repeticiones de un mismo aviso
+
+
+class Tidy(BaseModel):
+    user_id: str = Field(min_length=1)
+    group: str = Field(min_length=1, max_length=80)
 
 
 class BackupFile(BaseModel):
@@ -46,10 +52,16 @@ def build_app(core: BotCore, lifespan=None, openai_usage: OpenAIUsage | None = N
         if not core.is_allowed(body.user_id):
             raise ServiceError("unknown_user", f"El usuario {body.user_id} no está registrado en el bot", 404)
         try:
-            await core.notify(body.user_id, body.text, [Button(**b.model_dump()) for b in body.buttons] or None)
+            await core.notify(body.user_id, body.text, [Button(**b.model_dump()) for b in body.buttons] or None,
+                              body.group)
         except Exception as exc:
             raise ServiceError("telegram_error", f"Telegram rechazó el mensaje: {exc}", 502)
         return {"sent": True}
+
+    @notify_router.post("/notify/tidy")
+    async def notify_tidy(body: Tidy) -> dict:
+        """Aviso completado: borra sus repeticiones y deja solo el último mensaje."""
+        return {"deleted": await core.tidy(body.user_id, body.group)}
 
     def _channel():
         if core.channel is None:

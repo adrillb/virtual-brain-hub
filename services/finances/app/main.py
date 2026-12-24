@@ -38,6 +38,7 @@ class TxnIn(BaseModel):
     cents: int
     note: str = ""
     debt_id: str | None = None      # deuda que paga este gasto; sin enviar = no tocar el enlace
+    split_pending: bool | None = None   # a repartir y con la cifra final por poner; sin enviar = no tocar
 
 
 class UpsertBody(BaseModel):

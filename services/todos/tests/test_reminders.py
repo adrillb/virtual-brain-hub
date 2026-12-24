@@ -291,3 +291,18 @@ def test_urgent_todo_reminder_stops_when_done_and_has_limit(monkeypatch):
     assert nags == [[u["id"]], [u["id"]], [u["id"]], [], []]
     # Quitar "urgente" o reprogramar también lo para.
     assert post("reminders", {"id": u["id"], "urgent": False}).json()["reminder"]["urgent"] is False
+
+
+def test_done_or_seen_tidies_urgent_messages(monkeypatch):
+    asked = []
+    monkeypatch.setattr(rm, "tidy_messages", lambda rs: asked.append([r["id"] for r in rs if r["urgent"]]))
+    todo = lg.save_todo(None, title="Pagar", horizon="long_term")
+    at = (rm.now_local() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
+    urgent = rm.save_reminder(None, user_id="42", at=at, todo_id=todo["id"], urgent=True)
+    normal = rm.save_reminder(None, user_id="42", at=at, todo_id=todo["id"])
+    assert rm.reminder_message(lg.store.reminder(urgent["id"]))["group"] == f"reminder:{urgent['id']}"
+    assert "group" not in rm.reminder_message(lg.store.reminder(normal["id"]))
+    rm.ack_reminder(urgent["id"])
+    rm.set_todo_done(todo["id"], True)
+    rm.set_todo_done(todo["id"], False)      # reabrirlo no borra nada
+    assert asked == [[urgent["id"]], [urgent["id"]]]

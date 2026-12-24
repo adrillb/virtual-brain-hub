@@ -1,5 +1,5 @@
 import { askDelete } from "../dialogs";
-import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconScale, IconTrash, IconWallet } from "@tabler/icons-react";
+import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconScale, IconTrash, IconUsers, IconWallet } from "@tabler/icons-react";
 import { useMemo, useRef, useState } from "react";
 import {
   type Category, categoryById, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SET_ASIDE_CATEGORIES, visibleExpense,
@@ -42,6 +42,9 @@ export function evaluate(expr: string): number | null {
 
 const longDate = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" });
 
+// Opción del desplegable de deudas: gasto a repartir al que le falta la cifra final (no es una deuda).
+const SPLIT = "split";
+
 // Pantalla de añadir (o de editar, con `editing`): fecha, importe con calculadora, nota y categoría.
 export default function AddSheet({ type, preset: presetProp, editing, closing, txns, debts, onSave, onDelete, onClose }: {
   type: Txn["type"];
@@ -62,7 +65,8 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
   const [suggested, setSuggested] = useState<Category | undefined>();
   const preset = presetProp ?? (editing ? categoryById(editing.category) : suggested);
   const [picking, setPicking] = useState(false);
-  const [debtId, setDebtId] = useState(editing?.debt_id ?? "");
+  const [debtId, setDebtId] = useState(editing?.split_pending ? SPLIT : editing?.debt_id ?? "");
+  const split = debtId === SPLIT;
   const debt = debts.find((d) => d.id === debtId);
   const [noteFocused, setNoteFocused] = useState(false);
   const noteRef = useRef<HTMLInputElement>(null);
@@ -116,7 +120,7 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
   const save = (category: Category) => {
     if (cents <= 0) return;
     onSave({ date, type, category: category.id, cents, note: note.trim(),
-      ...(type === "expense" ? { debt_id: debtId || null } : {}) });
+      ...(type === "expense" ? { debt_id: split ? null : debtId || null, split_pending: split } : {}) });
   };
 
   const [y, m, d] = date.split("-").map(Number);
@@ -187,16 +191,17 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
                 onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                 onChange={(e) => setNote(e.currentTarget.value)} />
             </label>
-            {type === "expense" && debts.length > 0 && (
-              // El desplegable del sistema, transparente, encima del icono. Enlazado: icono en color y a quién.
+            {type === "expense" && (
+              // El desplegable del sistema, transparente, encima del icono. Marcado: icono en color y qué es.
               <label className={`money-add-debt ${debtId ? "is-on" : ""}`}>
-                <IconScale size={26} stroke={1.3} />
-                {debt && <span>{debt.creditor}</span>}
-                <select value={debtId} onChange={(e) => setDebtId(e.currentTarget.value)} aria-label="Deuda que paga este gasto">
-                  <option value="">Ninguna deuda</option>
+                {split ? <IconUsers size={26} stroke={1.3} /> : <IconScale size={26} stroke={1.3} />}
+                {(split || debt) && <span>{split ? "Por repartir" : debt!.creditor}</span>}
+                <select value={debtId} onChange={(e) => setDebtId(e.currentTarget.value)} aria-label="Gasto por repartir o deuda que paga">
+                  <option value="">Gasto normal</option>
+                  <option value={SPLIT}>Por repartir (falta la cifra final)</option>
                   {debts.map((d) => {
                     const left = splitEuros(d.remaining_cents);
-                    return <option key={d.id} value={d.id}>{d.creditor} · quedan {left.whole}{left.decimals}</option>;
+                    return <option key={d.id} value={d.id}>Deuda: {d.creditor} · quedan {left.whole}{left.decimals}</option>;
                   })}
                 </select>
               </label>

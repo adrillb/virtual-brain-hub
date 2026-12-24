@@ -269,3 +269,35 @@ def test_other_buttons_stay_only_if_they_do_the_same(core):
     assert core.same_tool(second, first) and not core.same_tool(first, first) and not core.same_tool(other, first)
     assert run(core.run_action(ADMIN, first))[0]
     assert not core.same_tool(first, second)       # ya usado
+
+
+def test_completing_an_urgent_reminder_leaves_one_message(core):
+    core.hub = make_hub({"todos": "http://todos"})
+    deleted, ids = [], iter(range(100, 200))
+
+    async def send(chat_id, text, buttons=None):
+        core.sent.append((chat_id, text, buttons))
+        return [next(ids)]
+
+    async def delete(chat_id, message_id):
+        deleted.append(message_id)
+        if message_id == 100:
+            raise RuntimeError("message can't be deleted")     # uno que falla no impide borrar el resto
+
+    core.send, core.delete = send, delete
+    done = lambda i: [Button(text="✅ Hecho", tool="todos__update_todo", args={"todo_id": i, "done": True})]  # noqa: E731
+    for _ in range(4):
+        run(core.notify(ADMIN, "🚨 Llamar", done(7), "reminder:1"))             # 100 a 103
+    run(core.notify(ADMIN, "🚨 Otro", done(404), "reminder:2"))                 # 104: otro aviso, no se toca
+    run(core.notify(ADMIN, "🚨 Otro", done(404), "reminder:2"))                 # 105
+    pressed = core.sent[2][2][0][1]
+    assert run(core.run_action(ADMIN, pressed, 102))[0]
+    assert deleted == [100, 101, 103]                                          # queda el pulsado
+    assert run(core.tidy(ADMIN, "reminder:1")) == 0                            # el servicio lo pide después: nada
+
+    assert not run(core.run_action(ADMIN, core.sent[4][2][0][1], 104))[0]      # si falla, siguen todos...
+    assert deleted == [100, 101, 103]
+    client = TestClient(build_app(core), raise_server_exceptions=False)
+    r = client.post("/notify/tidy", json={"user_id": ADMIN, "group": "reminder:2"}, headers={"X-Internal-Token": "test-token"})
+    assert r.json() == {"deleted": 1} and deleted[-1] == 104                    # ...y se pueden ordenar luego: el último
+    assert client.post("/notify/tidy", json={"user_id": ADMIN, "group": "x"}).status_code == 401

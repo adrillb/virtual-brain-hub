@@ -44,13 +44,13 @@ def _check_config() -> None:
 FORMATTED_LIMIT = 3500
 
 
-async def _send_formatted(send, chunk: str) -> None:
+async def _send_formatted(send, chunk: str):
     """Envía con formato (HTML de Telegram); si Telegram lo rechaza, como texto plano."""
     try:
-        await send(to_html(chunk), ParseMode.HTML)
+        return await send(to_html(chunk), ParseMode.HTML)
     except BadRequest as exc:
         logger.warning("[Formato] Telegram rechazó el HTML (%s); se envía sin formato", exc)
-        await send(plain(chunk), None)
+        return await send(plain(chunk), None)
 
 
 async def _reply(update: Update, text: str) -> None:
@@ -97,7 +97,8 @@ def build_handlers(core: BotCore, llm: AsyncOpenAI):
     async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
         user_id = str(query.from_user.id)
-        ok, text = await core.run_action(user_id, query.data or "")
+        ok, text = await core.run_action(user_id, query.data or "",
+                                         query.message.message_id if query.message else None)
         logger.info("[Botón] user=%s ok=%s: %s", user_id, ok, text)
         await query.answer(text, show_alert=not ok)
         if ok and query.message:
@@ -153,17 +154,24 @@ async def main() -> None:
     hub = ServiceHub(config.SERVICES, config.INTERNAL_TOKEN, config.SERVICE_TIMEOUT_S)
     telegram = Application.builder().token(config.TELEGRAM_TOKEN).build()
 
-    async def send(chat_id: str, text: str, buttons: list[tuple[str, str]] | None = None) -> None:
+    async def send(chat_id: str, text: str, buttons: list[tuple[str, str]] | None = None) -> list[int]:
+        ids = []
         chunks = split_message(text, FORMATTED_LIMIT)
         markup = _keyboard(buttons) if buttons else None
         for i, chunk in enumerate(chunks):
             extra = markup if i == len(chunks) - 1 else None
-            await _send_formatted(
+            msg = await _send_formatted(
                 lambda t, mode, extra=extra: telegram.bot.send_message(
                     chat_id=int(chat_id), text=t, parse_mode=mode, reply_markup=extra), chunk)
+            ids.append(msg.message_id)
+        return ids
+
+    async def delete(chat_id: str, message_id: int) -> None:
+        await telegram.bot.delete_message(int(chat_id), message_id)
 
     core = BotCore(llm, hub, BotUsers(config.USERS_FILE), InteractionStore(config.DB_FILE), send,
-                   channel=BackupChannel(telegram, config.BACKUP_CHAT_ID) if config.BACKUP_CHAT_ID else None)
+                   channel=BackupChannel(telegram, config.BACKUP_CHAT_ID) if config.BACKUP_CHAT_ID else None,
+                   delete=delete)
     for handler in build_handlers(core, llm):
         telegram.add_handler(handler)
 

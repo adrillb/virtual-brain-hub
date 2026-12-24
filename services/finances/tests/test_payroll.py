@@ -235,4 +235,4 @@ def test_migration_from_v3_keeps_data(tmp_path):
     s._conn.execute("PRAGMA user_version = 3"); s._conn.commit(); s._conn.close()
     s = Store(path)
     assert s.count() == 1 and s.payslips() == []
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 5
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 6

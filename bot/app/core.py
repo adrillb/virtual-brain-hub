@@ -16,7 +16,8 @@ TELEGRAM_LIMIT = 4096
 NO_ACCESS = "No tienes acceso a este bot."
 
 # (chat_id, texto, botones): botones = [(texto, callback_data)] o None
-Sender = Callable[..., Awaitable[None]]
+# Devuelve los identificadores de los mensajes enviados.
+Sender = Callable[..., Awaitable[list[int] | None]]
 
 ACTION_PREFIX = "a:"
 
@@ -51,10 +52,12 @@ def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:
 
 
 class BotCore:
-    def __init__(self, llm, hub: ServiceHub, users: BotUsers, store: InteractionStore, send: Sender, channel=None):
+    def __init__(self, llm, hub: ServiceHub, users: BotUsers, store: InteractionStore, send: Sender, channel=None,
+                 delete=None):
         self.llm, self.hub, self.users, self.store, self.send = llm, hub, users, store, send
         # Canal privado de copias de seguridad: objeto con send_document(...) y delete(...), o None.
         self.channel = channel
+        self.delete = delete        # async (chat_id, message_id): borra un mensaje del chat
 
     def is_allowed(self, user_id: str) -> bool:
         return self.users.get(user_id) is not None
@@ -86,17 +89,40 @@ class BotCore:
             except Exception as exc:
                 logger.error("No se pudo notificar al admin %s: %s", admin.telegram_id, exc)
 
-    async def notify(self, user_id: str, text: str, buttons: list[Button] | None = None) -> None:
+    async def notify(self, user_id: str, text: str, buttons: list[Button] | None = None,
+                     group: str | None = None) -> None:
+        """group: los mensajes de un mismo aviso (sus repeticiones), para poder dejar solo uno al completarlo."""
         chunks = split_message(text)
         keyboard = None
         if buttons:
             keyboard = [(b.text, ACTION_PREFIX + self.store.save_action(
                 user_id=user_id, tool=b.tool, args=b.args, label=b.text, done_text=b.done_text)) for b in buttons]
+        ids: list[int] = []
         for i, chunk in enumerate(chunks):
             if keyboard and i == len(chunks) - 1:
-                await self.send(user_id, chunk, keyboard)   # los botones van en el último trozo
+                ids += await self.send(user_id, chunk, keyboard) or []   # los botones van en el último trozo
             else:
-                await self.send(user_id, chunk)
+                ids += await self.send(user_id, chunk) or []
+        if group and ids:
+            self.store.save_sent(user_id, group, ids)
+
+    async def tidy(self, user_id: str, group: str) -> int:
+        """Aviso completado fuera del botón (web o por mensaje): deja solo el último. Devuelve los borrados."""
+        rows = self.store.take_sent(user_id, group)
+        return await self._delete_others(user_id, rows, rows[-1][0]) if rows else 0
+
+    async def _delete_others(self, user_id: str, rows: list[tuple[int, int, str]], keep: int) -> int:
+        batch = next((b for m, b, _ in rows if m == keep), None)
+        deleted = 0
+        for message_id, b, _ in rows:
+            if b == batch or self.delete is None:
+                continue
+            try:
+                await self.delete(user_id, message_id)
+                deleted += 1
+            except Exception as exc:        # ya borrado a mano, o de hace más de 48 h
+                logger.info("[Avisos] no se pudo borrar el mensaje %s: %s", message_id, exc)
+        return deleted
 
     def same_tool(self, data: str, pressed: str) -> bool:
         """Si otro botón del mensaje, sin usar, hace lo mismo que el pulsado pero con otra cosa."""
@@ -105,8 +131,14 @@ class BotCore:
         a, b = (self.store.get_action(d.removeprefix(ACTION_PREFIX)) for d in (data, pressed))
         return bool(a and b and a["tool"] == b["tool"] and not a["used_at"])
 
-    async def run_action(self, user_id: str, data: str) -> tuple[bool, str]:
-        """Ejecuta el botón pulsado. Devuelve (hecho, texto corto para Telegram)."""
+    def _restore(self, user_id: str, group: str | None, rows: list[tuple[int, int, str]]) -> None:
+        for batch in dict.fromkeys(b for _, b, _ in rows):
+            mine = [r for r in rows if r[1] == batch]
+            self.store.save_sent(user_id, group, [m for m, _, _ in mine], mine[0][2])
+
+    async def run_action(self, user_id: str, data: str, message_id: int | None = None) -> tuple[bool, str]:
+        """Ejecuta el botón pulsado. Devuelve (hecho, texto corto para Telegram).
+        Si su mensaje es una de las repeticiones de un aviso, borra las demás."""
         action = self.store.get_action(data.removeprefix(ACTION_PREFIX))
         if action is None:
             return False, "Este botón ya no es válido."
@@ -116,7 +148,15 @@ class BotCore:
         if action["used_at"]:
             return False, "Ya estaba hecho."
         # Pasa por el servicio como cualquier tool: mismos permisos que un mensaje normal.
-        raw = await self.hub.call_tool(action["tool"], action["args"], user_id)
+        # Antes de ejecutarla se apartan los mensajes del aviso: el servicio también pide ordenar al completarlo,
+        # y se quedaría con el último en lugar de con el pulsado.
+        group = self.store.group_of(user_id, message_id) if message_id else None
+        rows = self.store.take_sent(user_id, group) if group else []
+        try:
+            raw = await self.hub.call_tool(action["tool"], action["args"], user_id)
+        except Exception:
+            self._restore(user_id, group, rows)
+            raise
         try:
             result = json.loads(raw)
         except ValueError:
@@ -126,6 +166,9 @@ class BotCore:
                        tool_calls=[{"name": action["tool"], "args": action["args"], "result": raw[:2000]}],
                        error=error)
         if error:
+            self._restore(user_id, group, rows)
             return False, f"No se pudo: {error}"[:190]
         self.store.mark_action_used(action["token"])
+        if rows:
+            await self._delete_others(user_id, rows, message_id)
         return True, action["done_text"] or "Hecho ✅"

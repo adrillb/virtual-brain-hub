@@ -2,6 +2,7 @@
 
 - Alertas: tras guardar movimientos se mira el mes de cada uno; cada umbral (de cada categoría con
   presupuesto y del total) avisa una sola vez por mes. Lo ya avisado se guarda en meta "alerts_sent".
+- Por repartir: una vez a la semana, los gastos marcados a los que aún les falta la cifra final.
 - Recordatorio: un hilo mira cada minuto; a la hora elegida, si el último movimiento apuntado tiene más
   de N días, avisa (una vez al día como mucho).
 """
@@ -9,7 +10,7 @@
 import json
 import logging
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -17,6 +18,7 @@ import httpx
 from svc_common import INTERNAL_TOKEN_HEADER
 
 from . import config
+from . import categories
 from . import finance as fin
 from . import planning
 from . import settings as st
@@ -146,6 +148,43 @@ def tick(now: datetime | None = None, send=None) -> bool:
     return True
 
 
+def split_text(limit: int = 10) -> str | None:
+    """Los gastos por repartir (los más antiguos primero, que son los que más se olvidan)."""
+    items = [t for t in fin.store.list() if t["split_pending"]][::-1]
+    if not items:
+        return None
+    lines = ["⚖️ Tienes 1 gasto por repartir:" if len(items) == 1 else f"⚖️ Tienes {len(items)} gastos por repartir:"]
+    for t in items[:limit]:
+        what = t["note"] or categories.NAMES.get(t["category"], t["category"])
+        amount = f"{t['cents'] / 100:,.2f} €".translate(str.maketrans(",.", ".,"))
+        lines.append(f"  • {what}: {amount} ({int(t['date'][8:])}/{int(t['date'][5:7])})")
+    if len(items) > limit:
+        lines.append(f"  … y {len(items) - limit} más")
+    return "\n".join([*lines, "Cuando sepas la cifra final, cámbiala en la app de gastos."])
+
+
+def split_tick(now: datetime | None = None, send=None) -> bool:
+    """El aviso semanal. Cada cita se da por pasada aunque no haya nada que avisar, para que marcar un gasto
+    a mitad de semana no lo dispare; si la Pi estaba apagada a esa hora, se envía al volver."""
+    now = now or datetime.now(ZoneInfo(config.TIMEZONE)).replace(tzinfo=None, second=0, microsecond=0)
+    cfg = st.get()["split_reminder"]
+    hour, minute = map(int, cfg["time"].split(":"))
+    slot = (now - timedelta(days=(now.weekday() - cfg["weekday"]) % 7)).replace(hour=hour, minute=minute, second=0,
+                                                                                 microsecond=0)
+    if slot > now:
+        slot -= timedelta(days=7)
+    key = slot.strftime("%Y-%m-%dT%H:%M")
+    seen = fin.store.get_meta("split_reminder_slot")
+    if seen is not None and seen >= key:
+        return False
+    # La primera vez no hay cita anterior con la que comparar: empieza a contar desde aquí.
+    text = split_text() if cfg["enabled"] and seen is not None else None
+    if text:
+        (send or _post)(text)
+    fin.store.set_meta("split_reminder_slot", key)
+    return bool(text)
+
+
 class Scheduler:
     def __init__(self):
         self._stop = threading.Event()
@@ -167,5 +206,10 @@ class Scheduler:
                     logger.info("[Finanzas] recordatorio de apuntar enviado")
             except Exception:
                 logger.exception("[Finanzas] fallo en el recordatorio de apuntar")
+            try:
+                if split_tick():
+                    logger.info("[Finanzas] aviso de gastos por repartir enviado")
+            except Exception:
+                logger.exception("[Finanzas] fallo en el aviso de gastos por repartir")
             self._stop.wait(TICK_S)
 

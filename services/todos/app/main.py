@@ -97,7 +97,7 @@ async def save_todo(body: TodoIn, user_id: str = Depends(require_user_id)) -> di
 
 @api.post("/todos/done")
 async def todo_done(body: DoneIn) -> dict:
-    return {"todo": await run_in_threadpool(lg.set_done, body.id, body.done)}
+    return {"todo": await run_in_threadpool(rm.set_todo_done, body.id, body.done)}
 
 
 @api.post("/todos/delete")

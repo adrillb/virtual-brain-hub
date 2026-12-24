@@ -2,6 +2,7 @@
 
 - budget_alerts: aviso por Telegram al llegar a cada umbral (%) de una categoría con presupuesto y/o del total.
 - log_reminder: aviso si llevas `days` días sin apuntar nada, a la hora `time`.
+- split_reminder: aviso semanal (weekday 0 = lunes, a la hora `time`) si quedan gastos por repartir.
 - categories: nombres elegidos y qué categoría de gasto va en cada una de las 14 casillas de la app
   (None = casilla vacía; las que no están en ninguna casilla quedan ocultas al apuntar).
 
@@ -26,6 +27,7 @@ def _defaults() -> dict:
     return {
         "budget_alerts": {"enabled": True, "thresholds": [80, 100], "categories": True, "total": True},
         "log_reminder": {"enabled": True, "days": 3, "time": "21:00"},
+        "split_reminder": {"enabled": True, "weekday": 6, "time": "20:00"},
         "categories": {"names": {}, "slots": [cid for cid, _, _ in categories.EXPENSE]},
     }
 
@@ -78,6 +80,20 @@ def _check_reminder(value: dict, current: dict) -> dict:
     return out
 
 
+def _check_split(value: dict, current: dict) -> dict:
+    out = dict(current)
+    for k, v in value.items():
+        if k == "enabled":
+            out[k] = bool(v)
+        elif k == "weekday" and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 6:
+            out[k] = v
+        elif k == "time" and isinstance(v, str) and _TIME.match(v):
+            out[k] = v
+        else:
+            raise _bad(f"Aviso de gastos por repartir no válido: {k}.")
+    return out
+
+
 def _check_categories(value: dict, current: dict) -> dict:
     out = dict(current)
     for k, v in value.items():
@@ -115,6 +131,8 @@ def update(patch: dict) -> dict:
                 data[key] = _check_alerts(value, data[key])
             elif key == "log_reminder":
                 data[key] = _check_reminder(value, data[key])
+            elif key == "split_reminder":
+                data[key] = _check_split(value, data[key])
             elif key == "categories":
                 data[key] = _check_categories(value, data[key])
             else:

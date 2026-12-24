@@ -460,3 +460,38 @@ def test_migration_from_v2_keeps_data(tmp_path):
         s = db.Store(path)
         assert s.list()[0]["debt_id"] is None and s.debts()[0]["payments"][0]["txn_id"] is None
         s._conn.close()
+
+
+def test_split_pending(monkeypatch):
+    from datetime import datetime
+
+    from app import notify
+    D = lambda s: datetime.strptime(s, "%Y-%m-%d %H:%M")  # noqa: E731
+    sent = []
+    mark = lambda i: next(r["split_pending"] for r in fin.store.list() if r["id"] == i)  # noqa: E731
+    assert not notify.split_tick(D("2026-12-23 10:00"), sent.append)            # primera vez: solo toma nota
+    a = txn(date="2026-12-12", cents=123450, note="Casa rural", split_pending=True)
+    b = txn(date="2026-12-20", cents=8420, note="", split_pending=True)
+    _save(a)
+    _save(b)
+    assert mark(a["id"]) is True
+    _save({k: v for k, v in a.items() if k != "split_pending"})                 # un cliente sin actualizar no la quita
+    assert mark(a["id"]) is True
+    assert not notify.split_tick(D("2026-12-27 19:59"), sent.append)            # el domingo a las 20:00
+    def broken(text):
+        raise RuntimeError
+    with pytest.raises(RuntimeError):
+        notify.split_tick(D("2026-12-27 20:00"), broken)
+    assert notify.split_tick(D("2026-12-27 20:01"), sent.append)                # si falla, se reintenta
+    assert not notify.split_tick(D("2026-12-28 20:00"), sent.append) and len(sent) == 1
+    assert sent[0].startswith("⚖️ Tienes 2 gastos por repartir:\n  • Casa rural: 1.234,50 € (12/12)\n  • ")
+    assert "84,20 € (20/12)" in sent[0]
+    _save({**a, "split_pending": False})
+    _save({**b, "split_pending": False})
+    assert mark(a["id"]) is False
+    assert not notify.split_tick(D("2027-01-03 20:00"), sent.append)            # nada pendiente
+    _save({**a, "split_pending": True})
+    assert not notify.split_tick(D("2027-01-04 09:00"), sent.append)            # marcar entre semana no lo dispara
+    r = client.post("/api/settings", headers=h(), json={"split_reminder": {"weekday": 0, "time": "09:30"}})
+    assert r.json()["settings"]["split_reminder"] == {"enabled": True, "weekday": 0, "time": "09:30"}
+    assert client.post("/api/settings", headers=h(), json={"split_reminder": {"weekday": 7}}).status_code == 422

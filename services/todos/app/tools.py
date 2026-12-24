@@ -148,7 +148,7 @@ def update_todo(user_id: str, todo_id: int, done: bool | None = None, title: str
                             due_date=due_date, remind_time=remind_time, remind_date=remind_date,
                             remind_urgent=remind_urgent, source="telegram", user_id=user_id)
     if done is not None:
-        todo = lg.set_done(todo_id, done)
+        todo = rm.set_todo_done(todo_id, done)
     return _todo_out(todo)
 
 

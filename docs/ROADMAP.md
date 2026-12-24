@@ -331,6 +331,14 @@ SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, com
 - **Pieza:** un servicio nuevo `backups-svc` (puerto 8104, mismo patrón que el resto: API de estado,
   ajustes y «copia ahora», programador propio) y un endpoint del bot para mandar ficheros al canal.
 
+### ToDos a medias, avisos urgentes y gastos por repartir (construido el 2026-12-24)
+- **ToDo a medias:** el formulario de alta se guarda en el dispositivo (`localStorage`) mientras se escribe, no en la
+  Pi: así no aparecen ToDos incompletos en la lista. Cerrar lo conserva; Descartar lo borra.
+- **Avisos urgentes:** los mensajes de un aviso comparten `group`; al completarlo o marcarlo como visto, el bot borra
+  las repeticiones y deja el pulsado (o el último, si se completa desde la web). Telegram solo deja borrar 48 h.
+- **Gastos por repartir** (`split_pending`): se marcan donde se elige la deuda y cuentan con el importe que tengan. La
+  app enseña cuántos quedan y hay un mensaje semanal (domingo a las 20:00, en Ajustes › Finanzas).
+
 ### Reinicios de la Pi (construido el 2026-12-24)
 El gateway (`boots.py`) compara el identificador de arranque de Linux con el guardado en `boots.json`. Al
 cerrarse deja una marca; si al arrancar falta, la Pi se apagó de golpe (corte de luz, cargador o bloqueo: no se

@@ -925,6 +925,26 @@
   color: var(--primary-dark);
 }
 
+.money-debt-mark.is-split {
+  color: #d98324;
+}
+
+/* Aviso de gastos por repartir, bajo el mes. */
+.money-app .money-splits {
+  flex: none;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px auto 4px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: rgba(217, 131, 36, 0.14);
+  color: #d98324;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .money-calc {
   margin-top: auto;
   display: grid;

@@ -6,7 +6,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import {
-  IconBell, IconCalendarEvent, IconSearch, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash,
+  IconBell, IconCalendarEvent, IconCheck, IconSearch, IconTag, IconX, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash,
   IconTrophy,
 } from "@tabler/icons-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -246,6 +246,49 @@ const NO_TAG = "\u0000sin"; // no puede coincidir con una etiqueta real
 const matchesTag = (t: Todo, tag: string | null) =>
   !tag || (tag === NO_TAG ? t.tags.length === 0 : t.tags.some((g) => g.toLowerCase() === tag.toLowerCase()));
 
+// Filtro por etiqueta: un botón que las despliega. Con una elegida se ve cuál, y la X la quita.
+function TagFilter({ tags, untagged, value, onChange }: {
+  tags: TagInfo[];
+  untagged: number;
+  value: string | null;
+  onChange: (tag: string | null) => void;
+}) {
+  const current = tags.find((t) => t.name.toLowerCase() === value?.toLowerCase());
+  const color = value === NO_TAG ? "gray" : current?.color ?? "accent";
+  const item = (key: string, label: string, open: number, dot: string) => {
+    const on = key === NO_TAG ? value === NO_TAG : key === current?.name;
+    return (
+      <Menu.Item key={key} onClick={() => onChange(on ? null : key)}
+        leftSection={<IconTag size={16} color={`var(--mantine-color-${dot}-6)`} />}
+        rightSection={on ? <IconCheck size={16} /> : open ? <Text size="xs" c="dimmed">{open}</Text> : undefined}>
+        {label}
+      </Menu.Item>
+    );
+  };
+  return (
+    <Group gap={4}>
+      <Menu position="bottom-start" withinPortal>
+        <Menu.Target>
+          <Button size="xs" variant={value ? "light" : "default"} color={value ? color : undefined}
+            leftSection={<IconTag size={14} />} rightSection={<IconChevronDown size={14} />}>
+            {value === NO_TAG ? "Sin etiqueta" : value ? `#${current?.name ?? value}` : "Etiquetas"}
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown mah="50vh" miw={200} style={{ overflowY: "auto" }}>
+          {tags.map((t) => item(t.name, `#${t.name}`, t.open, t.color ?? "gray"))}
+          <Menu.Divider />
+          {item(NO_TAG, "Sin etiqueta", untagged, "gray")}
+        </Menu.Dropdown>
+      </Menu>
+      {value && (
+        <ActionIcon variant="subtle" color="gray" onClick={() => onChange(null)} aria-label="Quitar el filtro de etiqueta">
+          <IconX size={16} />
+        </ActionIcon>
+      )}
+    </Group>
+  );
+}
+
 function TodosView() {
   const { data, error, loading, reload } = useApi<TodosData>("/api/todos/todos?done_days=0");
   const settings = useApi<{ settings: { default_horizon: Horizon } }>("/api/todos/settings");
@@ -316,19 +359,7 @@ function TodosView() {
       {actionError && <Text c="red" size="sm">{actionError}</Text>}
       <LoadState loading={loading} error={error} hasData={!!data} />
 
-      {tagNames.length > 0 && (
-        <Chip.Group multiple={false} value={tag ?? ""} onChange={(v) => setTag(v || null)}>
-          <Group gap={6}>
-            <Chip value="" size="xs" variant="light">Todas</Chip>
-            {data!.tags.map((t) => (
-              <Chip key={t.name} value={t.name} size="xs" variant="light" color={t.color ?? undefined}>
-                #{t.name}{t.open ? ` · ${t.open}` : ""}
-              </Chip>
-            ))}
-            <Chip value={NO_TAG} size="xs" variant="light" color="gray">Sin etiqueta{untagged ? ` · ${untagged}` : ""}</Chip>
-          </Group>
-        </Chip.Group>
-      )}
+      {tagNames.length > 0 && <TagFilter tags={data!.tags} untagged={untagged} value={tag} onChange={setTag} />}
 
       {data && open.length === 0 && (
         <Text c="dimmed" ta="center" py="lg">{tag === NO_TAG ? "Todo lo pendiente tiene etiqueta." : tag ? `Nada pendiente con #${tag}.` : "Nada pendiente. 🎉"}</Text>
@@ -457,6 +488,30 @@ function DoneList({ total, tag, colors, version, onTag, onDone, onDelete }: {
   );
 }
 
+// El ToDo a medias se guarda en este dispositivo mientras se escribe: no se pierde al cerrar el formulario ni la app.
+interface Draft {
+  title: string;
+  horizon: Horizon;
+  tags: string[];
+  note: string;
+  items: CheckItem[];
+  day: string;
+  remind: Remind;
+}
+const DRAFT_KEY = "vbh-todo-draft";
+function readDraft(): Draft | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null") as Draft | null;
+    if (!d || typeof d.title !== "string" || !Array.isArray(d.items) || !Array.isArray(d.tags) || !d.remind) return null;
+    const today = isoDay(new Date());
+    // De otro día: las fechas ya pasadas vuelven a la propuesta de siempre.
+    return { ...d, day: d.day >= today ? d.day : tomorrowIso(),
+      remind: d.remind.day && d.remind.day < today ? { ...d.remind, day: null } : d.remind };
+  } catch {
+    return null;
+  }
+}
+
 function QuickAdd({ tags, defaultHorizon, onAdd }: {
   tags: string[];
   defaultHorizon: Horizon;
@@ -464,20 +519,26 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
 }) {
   // Primero solo el botón; al pulsarlo se despliega el formulario, empezando por el título.
   const [opened, setOpened] = useState(false);
-  const [title, setTitle] = useState("");
-  const [horizon, setHorizon] = useState<Horizon>(defaultHorizon);
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [note, setNote] = useState("");
+  const [draft] = useState(readDraft);
+  const [title, setTitle] = useState(draft?.title ?? "");
+  const [horizon, setHorizon] = useState<Horizon>(draft?.horizon ?? defaultHorizon);
+  const [chosen, setChosen] = useState<string[]>(draft?.tags ?? []);
+  const [note, setNote] = useState(draft?.note ?? "");
   const noteRef = useRef<NoteHandle>(null);
-  const [items, setItems] = useState<CheckItem[]>([]);
-  const [day, setDay] = useState(tomorrowIso());
-  const [remind, setRemind] = useState<Remind>(NO_REMIND);
+  const [items, setItems] = useState<CheckItem[]>(draft?.items ?? []);
+  const [day, setDay] = useState(draft?.day ?? tomorrowIso());
+  const [remind, setRemind] = useState<Remind>(draft?.remind ?? NO_REMIND);
+  const started = !!(title.trim() || note.trim() || items.length || chosen.length);
+  useEffect(() => {
+    if (started) localStorage.setItem(DRAFT_KEY, JSON.stringify({ title, horizon, tags: chosen, note, items, day, remind }));
+    else localStorage.removeItem(DRAFT_KEY);
+  }, [started, title, horizon, chosen, note, items, day, remind]);
   const due = lastDay(horizon, day);
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   // Los ajustes llegan después de montar: si aún no se ha tocado, el plazo pasa al de Ajustes.
   useEffect(() => {
-    if (!title) setHorizon(defaultHorizon);
+    if (!started) setHorizon(defaultHorizon);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultHorizon]);
 
@@ -490,7 +551,13 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
     setDay(tomorrowIso());
     setRemind(NO_REMIND);
   };
+  // Cerrar conserva lo escrito (también un enlace a medio añadir en la nota); Descartar lo borra.
   const close = () => {
+    setNote(noteRef.current?.final() ?? note);
+    setOpened(false);
+  };
+  const discard = async () => {
+    if (!await askDelete("¿Descartar este ToDo?", title.trim() ? `«${title.trim()}»` : undefined, "Descartar")) return;
     setOpened(false);
     reset();
   };
@@ -503,7 +570,10 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
       ...(horizon === "date" ? { due_date: day } : {}),
       ...(remind.on ? { remind_date: remindDay(remind, due), remind_time: remind.time, remind_urgent: remind.urgent } : {}) });
     setBusy(false);
-    if (ok) close(); // si falla, el formulario se queda con lo escrito
+    if (ok) { // si falla, el formulario se queda con lo escrito
+      setOpened(false);
+      reset();
+    }
   };
 
   return (
@@ -511,7 +581,8 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
       <Group justify="space-between">
         <Text c="dimmed" size="sm">Cosas que tienes que hacer, con cuándo y etiquetas.</Text>
         {!opened && (
-          <Button leftSection={<IconPlus size={16} />} color="accent" onClick={() => setOpened(true)}>Nuevo ToDo</Button>
+          <Button leftSection={started ? <IconPencil size={16} /> : <IconPlus size={16} />} color="accent"
+            onClick={() => setOpened(true)}>{started ? "Seguir con el ToDo" : "Nuevo ToDo"}</Button>
         )}
       </Group>
       <Collapse expanded={opened} onTransitionEnd={() => opened && titleRef.current?.focus()}>
@@ -538,7 +609,9 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
                 onChange={setChosen} clearable acceptValueOnBlur enterKeyHint="enter" splitChars={[","]} />
               <ChecklistEditor items={items} onChange={setItems} />
               <NoteInput ref={noteRef} key={`note-${opened}`} label="Nota (opcional)" value={note} onChange={setNote} />
+              {started && <Text size="xs" c="dimmed">Se guarda en este dispositivo mientras escribes: si cierras, podrás seguir luego.</Text>}
               <Group justify="flex-end">
+                {started && <Button variant="subtle" color="red" mr="auto" px="xs" onClick={discard}>Descartar</Button>}
                 <Button variant="default" onClick={close}>Cerrar</Button>
                 <Button type="submit" color="accent" loading={busy} disabled={!title.trim() || (horizon === "date" && !day) || !!remindProblem(remind, due)}>Añadir</Button>
               </Group>
@@ -679,7 +752,6 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
   );
 }
 
-// Lista de control editable: marcar, quitar y añadir (Enter). Sirve para el alta y para editar.
 // Texto de un elemento mientras se cambia: Enter o salir del campo lo guarda; Escape, o dejarlo vacío, no toca nada.
 function ItemInput({ value, onDone }: { value: string; onDone: (title: string) => void }) {
   const [text, setText] = useState(value);
@@ -702,6 +774,7 @@ function ItemInput({ value, onDone }: { value: string; onDone: (title: string) =
   );
 }
 
+// Lista de control editable: marcar, cambiar, quitar y añadir (Enter). Sirve para el alta y para editar.
 function ChecklistEditor({ items, onChange, status }: {
   items: CheckItem[];
   onChange: (items: CheckItem[]) => void;

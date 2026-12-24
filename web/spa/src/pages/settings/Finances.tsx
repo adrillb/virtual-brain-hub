@@ -18,6 +18,7 @@ interface FinanceSettings {
   settings: {
     budget_alerts: { enabled: boolean; thresholds: number[]; categories: boolean; total: boolean };
     log_reminder: { enabled: boolean; days: number; time: string };
+    split_reminder: { enabled: boolean; weekday: number; time: string };
     categories: CategorySettings;
   };
 }
@@ -62,6 +63,7 @@ export default function FinanceSettings() {
         <>
           <AlertsCard data={data} reload={reload} />
           <ReminderCard data={data} reload={reload} />
+          {data.settings.split_reminder && <SplitCard data={data} reload={reload} />}
           <CategoriesCard data={data} reload={reload} />
         </>
       )}
@@ -141,6 +143,41 @@ function ReminderCard({ data, reload }: { data: FinanceSettings; reload: () => v
         </Group>
         <Group>
           <Button loading={busy} onClick={() => save({ log_reminder: form })}>Guardar</Button>
+          {status}
+        </Group>
+      </Stack>
+    </Card>
+  );
+}
+
+const WEEKDAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+  .map((label, i) => ({ value: String(i), label }));
+
+function SplitCard({ data, reload }: { data: FinanceSettings; reload: () => void }) {
+  const [form, setForm] = useState(data.settings.split_reminder);
+  const { save, busy, status, dirty } = useSave(reload);
+  useEffect(() => setForm(data.settings.split_reminder), [data]);
+  const set = (patch: Partial<typeof form>) => {
+    setForm({ ...form, ...patch });
+    dirty();
+  };
+  return (
+    <Card withBorder radius="lg">
+      <Group justify="space-between" mb="xs">
+        <Text fw={700}>Gastos por repartir</Text>
+        <Switch checked={form.enabled} label={form.enabled ? "Activado" : "Desactivado"}
+          onChange={(e) => set({ enabled: e.currentTarget.checked })} />
+      </Group>
+      <Stack gap="sm">
+        <Text size="sm" c="dimmed">Un mensaje a la semana mientras quede algún gasto sin su cifra final.</Text>
+        <Group gap="sm" align="flex-end">
+          <Select label="Avisarme el" data={WEEKDAYS} value={String(form.weekday)} allowDeselect={false} w={160}
+            disabled={!form.enabled} onChange={(v) => v && set({ weekday: Number(v) })} />
+          <TextInput type="time" label="A las" value={form.time} w={140} disabled={!form.enabled}
+            onChange={(e) => set({ time: e.currentTarget.value })} />
+        </Group>
+        <Group>
+          <Button loading={busy} onClick={() => save({ split_reminder: form })}>Guardar</Button>
           {status}
         </Group>
       </Stack>

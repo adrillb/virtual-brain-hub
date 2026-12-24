@@ -35,6 +35,16 @@ CREATE TABLE IF NOT EXISTS actions (
     created_at TEXT NOT NULL,
     used_at TEXT
 );
+-- Mensajes enviados de un mismo aviso (el urgente y sus repeticiones), para borrar los que sobran al
+-- completarlo. batch: los trozos de un mismo envío. Telegram no deja borrar pasadas 48 h: se olvidan.
+CREATE TABLE IF NOT EXISTS sent_messages (
+    user_id TEXT NOT NULL,
+    message_id INTEGER NOT NULL,
+    grp TEXT NOT NULL,
+    batch INTEGER NOT NULL,
+    sent_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, message_id)
+);
 """
 
 
@@ -84,6 +94,29 @@ class InteractionStore:
         with self._lock, self._conn:
             self._conn.execute("UPDATE actions SET used_at = ? WHERE token = ?",
                                (datetime.now(UTC).isoformat(timespec="seconds"), token))
+
+    def save_sent(self, user_id: str, group: str, message_ids: list[int], sent_at: str | None = None) -> None:
+        now = datetime.now(UTC)
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM sent_messages WHERE sent_at < ?",
+                               ((now - timedelta(hours=48)).isoformat(timespec="seconds"),))
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO sent_messages (user_id, message_id, grp, batch, sent_at) VALUES (?, ?, ?, ?, ?)",
+                [(user_id, m, group, message_ids[0], sent_at or now.isoformat(timespec="seconds")) for m in message_ids])
+
+    def group_of(self, user_id: str, message_id: int) -> str | None:
+        with self._lock:
+            row = self._conn.execute("SELECT grp FROM sent_messages WHERE user_id = ? AND message_id = ?",
+                                     (user_id, message_id)).fetchone()
+        return row[0] if row else None
+
+    def take_sent(self, user_id: str, group: str) -> list[tuple[int, int, str]]:
+        """(message_id, batch, sent_at) de los mensajes del aviso, del más antiguo al último, y los olvida."""
+        with self._lock, self._conn:
+            rows = self._conn.execute("SELECT message_id, batch, sent_at FROM sent_messages WHERE user_id = ? AND grp = ?"
+                                      " ORDER BY message_id", (user_id, group)).fetchall()
+            self._conn.execute("DELETE FROM sent_messages WHERE user_id = ? AND grp = ?", (user_id, group))
+        return rows
 
     def recent(self, limit: int = 50) -> list[dict]:
         with self._lock:
