@@ -1,4 +1,4 @@
-import { askDelete } from "../dialogs";
+import { ask, askDelete, choose } from "../dialogs";
 import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconListCheck, IconPencil, IconScale, IconTrash, IconUsers, IconWallet } from "@tabler/icons-react";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -123,11 +123,27 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
     });
   };
 
-  const save = (category: Category) => {
-    if (cents <= 0) return;
+  // Un ahorro nuevo sin enlazar: pregunta si va para algo de la bucket list y, si es que sí, para qué.
+  const asking = useRef(false);
+  const askGoal = async () => {
+    const yes = await ask({ title: "¿Enlazarlo a la bucket list?", text: "Sumará en el progreso del elemento que elijas.",
+      confirm: "Sí, elegir", cancel: "No" });
+    if (!yes) return null;
+    return choose({ title: "¿Para qué ahorras?", cancel: "Sin enlazar",
+      options: goals.map((g) => ({ value: g.id, label: g.name, hint: g.done ? "Hecho" : undefined })) });
+  };
+
+  const save = async (category: Category) => {
+    if (cents <= 0 || asking.current) return;
+    let linked: string | null = category.id === "to_savings" ? goalId || null : null;
+    if (category.id === "to_savings" && !linked && !editing && goals.length) {
+      asking.current = true;
+      linked = await askGoal();
+      asking.current = false;
+    }
     onSave({ date, type, category: category.id, cents, note: note.trim(),
       ...(type === "expense" ? { debt_id: split ? null : debtId || null, split_pending: split } : {}),
-      ...(type === "set_aside" ? { goal_id: (category.id === "to_savings" && goalId) || null } : {}) });
+      ...(type === "set_aside" ? { goal_id: linked } : {}) });
   };
 
   const [y, m, d] = date.split("-").map(Number);

@@ -145,7 +145,7 @@ y cómo crece el patrimonio. Se revisa más o menos una vez por semana.
   (del Sheet actual, no de la plantilla compartida); el de ahorro no.
 - **Deudas:** aparte de los gastos: acreedor, importe inicial y pagos; queda lo pendiente y el %.
 - **Bucket list:** nombre, precio y lo ahorrado. Un apartado a Ahorro se puede enlazar a un elemento («Bucket List Link»,
-  opcional): suma en su progreso, aparte de lo puesto a mano (2026-12-25).
+  opcional): suma en su progreso, aparte de lo puesto a mano (2026-12-25). Al crear un ahorro sin enlazar, lo pregunta.
 - **Dónde se edita:** presupuestos, fijos, objetivos, deudas y bucket list en la app `/dinero`.
   El dashboard de la web los muestra.
 - **Combustible** (gasolina, GLP…) va aparte de Vehículos desde el 2026-12-25; Higiene se retiró y sus gastos
