@@ -197,11 +197,12 @@ export default function MoneyApp() {
     }
   };
 
+  // Solo si hay algo que avisar.
   const status =
     sync === "offline" ? (pending ? `Sin conexión · ${pending} sin enviar` : "Sin conexión")
     : sync === "error" ? "Error al sincronizar"
     : pending ? `${pending} sin enviar`
-    : "Todas las cuentas";
+    : null;
 
   return (
     <div className="money-app" style={moneyVars(appearance) as CSSProperties}
@@ -225,10 +226,10 @@ export default function MoneyApp() {
         <button className="money-icon-btn" onClick={() => navigate("/inicio")} aria-label="Ir al inicio de la web">
           <IconLayoutDashboard size={26} stroke={1.6} />
         </button>
-        <div className="money-title">
-          <strong>Mis finanzas</strong>
-          <span className={status === "Todas las cuentas" ? "" : "is-warn"}>{status}</span>
-        </div>
+        <button className="money-title" onClick={() => navigate("/inicio")} aria-label="Gastos: ir al inicio de la web">
+          <strong>Gastos</strong>
+          {status && <span>{status}</span>}
+        </button>
         <button className="money-icon-btn" onClick={() => setSearching(true)} aria-label="Buscar movimientos">
           <IconSearch size={24} stroke={1.8} />
         </button>
