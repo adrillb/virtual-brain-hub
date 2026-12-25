@@ -21,10 +21,10 @@ from .permissions import UserConfig, users
 logger = logging.getLogger(__name__)
 
 
-def _service_block(base_url: str, path: str, user_id: str, what: str) -> str:
-    """Texto del bloque de otro servicio ("" si no hay, si no tiene acceso o si el servicio no responde)."""
+def _service_block(base_url: str, path: str, user_id: str, what: str) -> dict:
+    """Bloque de otro servicio, con su "text" ({} si no hay, si no tiene acceso o si el servicio no responde)."""
     if not base_url:
-        return ""
+        return {}
     try:
         resp = requests.get(
             f"{base_url}{path}",
@@ -32,24 +32,33 @@ def _service_block(base_url: str, path: str, user_id: str, what: str) -> str:
             timeout=10,
         )
         if resp.status_code == 403:
-            return ""
+            return {}
         resp.raise_for_status()
-        return resp.json().get("text", "")
+        return resp.json()
     except Exception:
         # Sin ese bloque el resumen debe salir igual.
         logger.exception("[Resumen diario] no se pudieron leer %s de %s", what, user_id)
-        return ""
+        return {}
 
 
-def todos_block(user_id: str, overdue: bool = True, today: bool = True, tomorrow: bool = True) -> str:
+def todos_block(user_id: str, overdue: bool = True, today: bool = True, tomorrow: bool = True) -> dict:
     if not (overdue or today or tomorrow):
-        return ""
+        return {}
     query = f"?overdue={str(overdue).lower()}&today={str(today).lower()}&tomorrow={str(tomorrow).lower()}"
     return _service_block(config.TODOS_URL, f"/api/digest{query}", user_id, "los ToDos")
 
 
 def finances_block(user_id: str) -> str:
-    return _service_block(config.FINANCES_URL, "/api/digest", user_id, "las finanzas")
+    return _service_block(config.FINANCES_URL, "/api/digest", user_id, "las finanzas").get("text", "")
+
+
+def no_tasks_line(todos: dict) -> str:
+    """Saludo cuando no hay tareas de MeisterTask: si hay ToDos, no dice que el día está libre."""
+    if not todos.get("text"):
+        return "🗓️🚫No hay tareas pendientes para hoy."
+    if todos.get("tomorrow") and not (todos.get("today") or todos.get("overdue")):
+        return "🎉 Hoy no tienes nada pendiente. Esto es lo de mañana:"
+    return "📝 Esto es lo que tienes pendiente:"
 
 
 def build_summary(user: UserConfig) -> dict:
@@ -72,15 +81,15 @@ def build_summary(user: UserConfig) -> dict:
             if not health_ids or set(user.projects) & health_ids:
                 health_tasks = mt.get_health_day_tasks(projects, config.TIMEZONE)
 
-    todos_text = todos_block(user.telegram_id, blocks["todos_overdue"], blocks["todos_today"],
-                             blocks["todos_tomorrow"])
+    todos = todos_block(user.telegram_id, blocks["todos_overdue"], blocks["todos_today"], blocks["todos_tomorrow"])
+    todos_text = todos.get("text", "")
     finances_text = finances_block(user.telegram_id) if blocks["finances"] else ""
     extra = "".join(f"\n\n{b}" for b in (todos_text, finances_text) if b)
     result = {"tasks": tasks, "health_tasks": health_tasks, "todos_text": todos_text, "finances_text": finances_text}
 
     if not tasks and not health_tasks:
         if blocks["meistertask"]:
-            text = "Buenos días!😁\n🗓️🚫No hay tareas pendientes para hoy." + extra
+            text = f"Buenos días!😁\n{no_tasks_line(todos)}" + extra
         else:
             text = "Buenos días!😁" + (extra or "\nHoy no hay nada en tu resumen.")
         return {"text": text, **result}

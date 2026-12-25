@@ -193,6 +193,10 @@ Servicio nuevo, personal (solo Adri). Dos cosas:
   añade al resumen diario si tiene `TODOS_URL`. Si todos-svc falla, el resumen sale sin ToDos.
 - Ampliado el 2026-12-21:
   - **Lista de control** opcional en cada ToDo (checks), desde la web y desde el bot.
+  - **Un elemento puede ser otro ToDo** (`todo_items.linked_id`). Su título y si está hecho se leen siempre del ToDo, así
+    que marcar uno marca el otro. Un solo nivel y cada ToDo en una sola lista. Borrar el enlazado deja un elemento
+    normal; quitar el elemento o borrar el que lo contiene deja el ToDo suelto. Completar el que lo contiene no completa
+    los enlazados.
   - **Avisos** por Telegram a un día y hora: una vez, cada día, de lunes a viernes, cada semana, cada mes
     o cada año. Opcionalmente ligados a un ToDo, con botón "✅ Hecho" en el propio mensaje (el bot guarda
     la acción del botón y la ejecuta como el usuario, con los mismos permisos). Se crean en la pestaña

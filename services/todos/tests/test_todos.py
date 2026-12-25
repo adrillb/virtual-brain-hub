@@ -248,3 +248,58 @@ def test_done_total():
     assert total() == 2
     post("todos/delete", {"id": b["id"]})
     assert total() == 1
+
+
+def test_checklist_item_can_be_another_todo():
+    get = lambda i: lg.get_todo(i)  # noqa: E731
+    bag = post("todos", {"title": "Hacer la maleta", "horizon": "week", "items": [{"title": "DNI", "done": True}, {"title": "Ropa"}]}).json()["todo"]
+    trip = post("todos", {"title": "Viaje", "horizon": "month", "items": [
+        {"title": "Billetes"}, {"title": "x", "linked_id": bag["id"]}]}).json()["todo"]
+    item = trip["items"][1]
+    assert (item["title"], item["done"], item["linked_id"], item["progress"]) == (
+        "Hacer la maleta", False, bag["id"], {"done": 1, "total": 2})
+    assert get(bag["id"])["parent"] == {"id": trip["id"], "title": "Viaje"}
+
+    post("todos/done", {"id": bag["id"], "done": True})                        # se marca en los dos sitios
+    assert get(trip["id"])["items"][1]["done"] is True
+    # Un cliente con la lista antigua (sin linked_id y con el elemento sin marcar) ni lo desenlaza ni lo reabre.
+    old = [{"id": i["id"], "title": i["title"], "done": False} for i in trip["items"]]
+    kept = post("todos", {"id": trip["id"], "items": old}).json()["todo"]["items"][1]
+    assert kept["done"] is True and kept["linked_id"] == bag["id"] and get(bag["id"])["done_at"]
+    call("update_todo", {"todo_id": trip["id"], "uncheck_items": [item["id"]]})    # desde el bot, al revés
+    assert get(bag["id"])["done_at"] is None and get(trip["id"])["items"][1]["done"] is False
+
+    other = post("todos", {"title": "Otro", "horizon": "week"}).json()["todo"]
+    link = lambda parent, child: post("todos", {"id": parent, "items": [{"title": "x", "linked_id": child}]}).status_code  # noqa: E731
+    assert link(other["id"], bag["id"]) == 422                                  # ya está en otra lista
+    assert link(other["id"], trip["id"]) == 422                                 # ya contiene ToDos: un solo nivel
+    assert link(bag["id"], other["id"]) == 422                                  # es parte de otro
+    assert link(other["id"], other["id"]) == 422 and link(other["id"], 99999) == 404
+    out = call("update_todo", {"todo_id": trip["id"], "link_todos": [other["id"]]}).json()["result"]
+    assert [i["title"] for i in out["checklist"]] == ["Billetes", "Hacer la maleta", "Otro"]
+
+    post("todos", {"id": bag["id"], "title": "Maleta"})                         # el nombre es siempre el del ToDo
+    post("todos/done", {"id": bag["id"], "done": True})
+    post("todos/delete", {"id": bag["id"]})                                     # queda como elemento normal
+    item = get(trip["id"])["items"][1]
+    assert (item["title"], item["done"], item["linked_id"]) == ("Maleta", True, None)
+    items = [{**i, "linked_id": None} for i in get(trip["id"])["items"]]
+    post("todos", {"id": trip["id"], "items": items})                           # desenlazar
+    assert get(other["id"])["parent"] is None
+    post("todos", {"id": trip["id"], "items": [{"title": "x", "linked_id": other["id"]}]})
+    post("todos/delete", {"id": trip["id"]})                                    # borrar el que contiene lo deja libre
+    assert get(other["id"])["parent"] is None and get(other["id"])["done_at"] is None
+
+
+def test_migration_v8_to_v9(tmp_path):
+    import sqlite3
+    from app.db import Store
+    path = tmp_path / "t.db"
+    s = Store(path)
+    tid = s.save_todo(None, {"title": "a", "horizon": "long_term", "due_date": None}, None, "web", [{"title": "i", "done": True}])
+    s._conn.execute("ALTER TABLE todo_items DROP COLUMN linked_id")
+    s._conn.execute("PRAGMA user_version = 8")
+    s._conn.commit()
+    s._conn.close()
+    assert Store(path).todo(tid)["items"][0]["done"] is True
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 9

@@ -103,7 +103,8 @@ def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = No
     name="update_todo",
     description="Cambia un ToDo por su id: marcarlo como hecho (o deshacerlo), cambiar título, nota, etiquetas o "
                 "etiqueta temporal (recalcula la fecha límite desde hoy), gestionar su lista de control o borrarlo. "
-                "Busca el id con list_todos (también da los id de la lista de control).",
+                "Busca el id con list_todos (también da los id de la lista de control). Un elemento con linked_id es "
+                "otro ToDo: al marcarlo se completa ese ToDo, y al revés.",
     parameters={
         "type": "object",
         "properties": {
@@ -121,6 +122,8 @@ def add_todo(user_id: str, title: str, horizon: str, tags: list[str] | None = No
             "check_items": {"type": "array", "items": {"type": "integer"}, "description": "Marca como hechos (ids)."},
             "uncheck_items": {"type": "array", "items": {"type": "integer"}, "description": "Desmarca (ids)."},
             "remove_items": {"type": "array", "items": {"type": "integer"}, "description": "Quita de la lista (ids)."},
+            "link_todos": {"type": "array", "items": {"type": "integer"}, "description": "Añade otros ToDos que ya "
+                           "existen (ids de ToDo) como elementos de su lista de control. Solo si lo pide."},
             "delete": {"type": "boolean", "description": "true = borrarlo."},
         },
         "required": ["todo_id"],
@@ -132,21 +135,28 @@ def update_todo(user_id: str, todo_id: int, done: bool | None = None, title: str
                 add_items: list[str] | None = None, check_items: list[int] | None = None,
                 uncheck_items: list[int] | None = None, remove_items: list[int] | None = None,
                 due_date: str | None = None, remind_time: str | None = None, remind_urgent: bool | None = None,
-                delete: bool = False, remind_date: str | None = None) -> dict:
+                delete: bool = False, remind_date: str | None = None, link_todos: list[int] | None = None) -> dict:
     if delete:
         lg.delete_todo(todo_id)
         return {"deleted": todo_id}
     todo = lg.get_todo(todo_id)
     items = None
-    if add_items or check_items or uncheck_items or remove_items:
+    linked_done: dict[int, bool] = {}
+    if add_items or check_items or uncheck_items or remove_items or link_todos:
         check, uncheck, remove = set(check_items or []), set(uncheck_items or []), set(remove_items or [])
         items = [{**it, "done": (it["done"] or it["id"] in check) and it["id"] not in uncheck}
                  for it in todo["items"] if it["id"] not in remove]
+        linked_done = {it["linked_id"]: it["id"] in check for it in todo["items"]
+                       if it["linked_id"] and it["id"] in check | uncheck and it["id"] not in remove}
         items += [{"title": t, "done": False} for t in add_items or []]
+        items += [{"title": lg.get_todo(i)["title"], "done": False, "linked_id": i} for i in link_todos or []]
     if items is not None or any(v is not None for v in (title, horizon, tags, note, due_date, remind_time, remind_date, remind_urgent)):
         todo = rm.save_todo(todo_id, title=title, horizon=horizon, tags=tags, note=note, items=items,
                             due_date=due_date, remind_time=remind_time, remind_date=remind_date,
                             remind_urgent=remind_urgent, source="telegram", user_id=user_id)
+    for linked_id, value in linked_done.items():
+        rm.set_todo_done(linked_id, value)
+    todo = lg.get_todo(todo_id)
     if done is not None:
         todo = rm.set_todo_done(todo_id, done)
     return _todo_out(todo)

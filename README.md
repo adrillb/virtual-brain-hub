@@ -1,14 +1,20 @@
 # virtual-brain-hub
 
-Centro de control personal: servicios pequeños por dominio (tareas, finanzas…), un bot de Telegram y una web,
-corriendo 24/7 en una Raspberry Pi. Sucesor de `virtual-brain`. El plan completo está en
-[docs/ROADMAP.md](docs/ROADMAP.md).
+Centro de control personal: servicios pequeños por dominio (tareas, ToDos, finanzas…), un bot de Telegram y una
+web, corriendo 24/7 en una Raspberry Pi. Sucesor de `virtual-brain`.
+
+- [docs/ROADMAP.md](docs/ROADMAP.md): decisiones de diseño, lo construido y lo pendiente.
+- [docs/RECOVERY.md](docs/RECOVERY.md): qué hacer si se estropea la SD o la Pi.
 
 ## Estructura
 
 ```
 libs/svc_common/   contrato común: token interno, errores JSON, /health, /tools
 services/<x>/      un servicio de dominio = una carpeta, su venv, su .env, su SQLite
+bot/               bot de Telegram (texto y voz) + OpenAI
+web/gateway/       web-svc: contraseña, proxy a los servicios, vigilancia y SPA
+web/spa/           la web y la app de gastos (React + Vite + Mantine)
+scripts/           desarrollo, despliegue, claves, copias e imagen de la SD
 deploy/            units systemd, lista de componentes y deploy.sh
 ```
 
@@ -33,19 +39,24 @@ usuario) y `prompt_context(user_id)`.
 | Servicio | Puerto | Qué hace |
 |---|---|---|
 | `hello` | 8190 | plantilla |
-| `tasks` | 8101 | MeisterTask: 27 tools, permisos por proyecto/sección (`users.json`), resumen diario, `/api/daily-summary`, `/api/dashboard` |
-| `finances` | 8102 | Gastos, ingresos y apartados (SQLite), presupuestos y fijos con historial, deudas, bucket list. API para la app `/dinero` y `/api/dashboard` para la web, importador de CSV de Monefy, 3 tools. Solo para `FINANCES_USER_IDS` |
-| `todos` | 8103 | ToDos con etiqueta temporal (hoy, 3 días, semana, mes, largo plazo) y etiquetas, y Objetivos con fecha, hitos y progreso opcionales. Sección ToDos de la web, 5 tools y bloque en el resumen diario. Solo para `TODOS_USER_IDS` |
-| `bot` | 8100 | Telegram (texto y voz) + OpenAI. Descubre tools y contexto de los servicios de `SERVICES` en cada mensaje. `POST /notify`, `/api/interactions`, `/api/activity` (uso y coste estimado) |
-| `web` | 80 | La web: contraseña, sesión de 30 días, proxy de solo lectura a `/api/<servicio>/…`, `/api/system` y la SPA. Único componente que escucha fuera de localhost |
+| `tasks` | 8101 | MeisterTask: 27 tools, permisos por proyecto/sección (`users.json`) y resumen diario (`/api/daily-summary`), con los bloques de ToDos y Finanzas |
+| `finances` | 8102 | Gastos, ingresos y apartados (SQLite), presupuestos y fijos con historial, deudas enlazadas a gastos, gastos por repartir, bucket list, nóminas y estimación de la renta. Avisos de presupuesto. Importa y exporta el CSV de Monefy. 3 tools. Solo para `FINANCES_USER_IDS` |
+| `todos` | 8103 | ToDos con plazo, etiquetas y lista de control; Objetivos con hitos; avisos por Telegram (también urgentes, que se repiten) y cumpleaños y santos. 12 tools. Solo para `TODOS_USER_IDS` |
+| `backups` | 8104 | Copia diaria cifrada con `age` en la Pi y en un canal privado de Telegram, y la imagen completa de la SD a petición |
+| `bot` | 8100 | Telegram (texto y voz) + OpenAI. Descubre tools y contexto de los servicios de `SERVICES` en cada mensaje. `/notify` (avisos con botones), `/api/interactions`, `/api/activity` y `/api/openai-usage` |
+| `web` | 80 | Contraseña, sesión de 30 días, proxy a `/api/<servicio>/…`, vigilancia (servicios caídos, temperatura, disco, reinicios…), medida de la conexión y la SPA. Único componente que escucha fuera de localhost |
 
 El bot lee `BOT_TELEGRAM_TOKEN`, no `TELEGRAM_TOKEN`, para no usar nunca por accidente el token del bot de
 producción. Su `users.json` solo dice quién puede hablarle y quién es admin; los permisos son de cada servicio.
 
 ## Web (centro de control)
 
-`web/gateway` es web-svc (FastAPI) y `web/spa` la SPA (React + Vite + Mantine) con tres pantallas: Sistema,
-Tareas y Bot. Solo lectura, salvo «enviar el resumen ahora».
+`web/gateway` es web-svc (FastAPI) y `web/spa` la SPA (React + Vite + Mantine): Inicio, ToDos
+(con Objetivos y Avisos), Finanzas, Tareas, Bot, Sistema y Ajustes, más la app de gastos (`/dinero`), que también
+funciona sin conexión. En el móvil se instala como una app.
+
+El proxy deja leer cualquier `/api/...`, pero solo escribir en las rutas de `ALLOWED_POSTS`
+(`web/gateway/app/config.py`): al añadir un endpoint que cambie datos, hay que ponerlo ahí.
 
 - Contraseña: `cd web/gateway && .venv/bin/python -m app.hashpw` y pega la línea en `web/gateway/.env`.
   Cambiarla cierra todas las sesiones. Tras 5 intentos fallidos, la IP queda bloqueada 15 minutos.
@@ -64,9 +75,6 @@ Tareas y Bot. Solo lectura, salvo «enviar el resumen ahora».
 
 ## Desarrollo local
 
-Con los `.env` creados: `./scripts/dev.sh tasks`, `./scripts/dev.sh bot` y, para llamar a mano,
-`./scripts/call.sh tasks GET /tools <telegram_id>`.
-
 ```bash
 cd services/hello
 python3 -m venv .venv
@@ -82,6 +90,10 @@ Con los `.env` creados, los scripts de `scripts/` cargan las variables como syst
 ./scripts/dev.sh tasks                                         # arranca con recarga automática
 ./scripts/call.sh tasks POST /tools/get_projects <telegram_id> '{}'
 ```
+
+No arranques el bot en local con el token de producción: Telegram solo admite un proceso leyendo cada bot.
+
+Tests, en cada carpeta (`services/<x>`, `bot`, `web/gateway`): `.venv/bin/python -m pytest -q`.
 
 ## Despliegue en la Pi
 
@@ -104,32 +116,16 @@ Primera vez:
    recrea los venvs solo.
    Con `--dry-run` muestra qué ficheros copiaría.
 
-Después, en cada actualización: `ssh -t <usuario>@<ip-de-la-pi> 'cd ~/Projects/virtual-brain-hub && ./deploy/deploy.sh'`
-(solo reinstala y reinicia lo que cambió). Si cambias la configuración, vuelve a ejecutar `push-config.sh`.
+Después, en cada actualización, `git push` y el mismo `push-config.sh … --deploy` (solo reinstala y reinicia lo que
+cambió, y antes hace una copia de seguridad). Si cambia la web, además `deploy-web.sh`; si solo cambia la web, basta
+con eso.
 
-### Cambiar el bot de producción (fase 2)
+## Mantenimiento
 
-El bot nuevo lee su token de `BOT_TELEGRAM_TOKEN` en `bot/.env`; el de producción está en
-`TELEGRAM_TOKEN` del `.env` raíz. `scripts/switch-bot.sh` cambia uno por otro, copia la configuración,
-reinicia el bot y comprueba con Telegram qué bot queda en uso (sin imprimir tokens):
-
-```bash
-./scripts/switch-bot.sh <usuario>@<ip-de-la-pi> status   # qué bot está usando
-./scripts/switch-bot.sh <usuario>@<ip-de-la-pi> prod     # pasa a producción
-./scripts/switch-bot.sh <usuario>@<ip-de-la-pi> test     # vuelta atrás al token de pruebas
-```
-
-Antes de `prod`:
-
-1. El `virtual-brain` viejo tiene que estar parado: dos procesos no pueden leer el mismo bot. El script lo
-   comprueba y se niega si sigue corriendo. El viejo no tiene unit systemd: se lanzaba a mano desde
-   `~/Desktop/virtual-brain`, así que tras un reinicio de la Pi no vuelve solo.
-2. `bot/users.json` debe tener a todos los usuarios reales (los mismos que `services/tasks/users.json`).
-3. `DAILY_SUMMARY_TIME` en `services/tasks/.env` a la hora de siempre (06:30).
-
-La primera vez que pasa a producción, el token de pruebas se guarda como `BOT_TELEGRAM_TOKEN_TEST` en
-`bot/.env`, que es lo que usa `test` para volver atrás. Para recuperar el bot viejo tras `test`:
-`cd ~/Desktop/virtual-brain && .venv/bin/python main.py` en la Pi.
-
-Tras una semana sin incidencias, el bot viejo se archiva: se borra `~/Desktop/virtual-brain` de la Pi y se
-archiva el repo `virtual-brain` en GitHub.
+| Script | Para qué |
+|---|---|
+| `keys.py` | inventario de todas las claves, sin enseñarlas; `copy` las lleva al gestor de contraseñas |
+| `restore.sh` | descifrar una copia de seguridad y restaurarla entera o por partes |
+| `sd-image.sh` | recoger en el PC la imagen de la SD, comprobarla y abrirla para grabar una tarjeta nueva |
+| `pi-wifi.sh` | pasar la wifi de la Pi a 2,4 GHz (`--undo` para volver atrás) |
+| `switch-bot.sh` | `status` dice qué bot usa la Pi; `prod` y `test` cambian entre el de producción y el de pruebas |

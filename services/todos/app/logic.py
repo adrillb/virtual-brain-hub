@@ -216,9 +216,31 @@ def save_todo(todo_id: int | None, *, title: str | None = None, note: str | None
         if len(items) > 50:
             raise ServiceError("invalid_arguments", "Máximo 50 elementos en la lista de control.", 422)
         items = [{**it, "title": clean_title(it.get("title", ""))} for it in items]
+        _check_links(before, items)
     saved = store.save_todo(todo_id, fields, clean_tags(tags) if tags is not None else None, source, items)
     todo = get_todo(saved)
     return todo
+
+
+def _check_links(parent: dict | None, items: list[dict]) -> None:
+    """Un elemento puede ser otro ToDo, con un solo nivel y cada ToDo en una sola lista."""
+    links = [it["linked_id"] for it in items if it.get("linked_id")]
+    had = {it["linked_id"] for it in (parent or {}).get("items", []) if it["linked_id"]}
+    if len(links) != len(set(links)):
+        raise ServiceError("invalid_arguments", "Ese ToDo ya está en esta lista de control.", 422)
+    for linked_id in set(links) - had:
+        child = store.todo(linked_id)
+        if child is None:
+            raise ServiceError("not_found", "El ToDo enlazado ya no existe: quítalo de la lista de control.", 404)
+        if parent and linked_id == parent["id"]:
+            raise ServiceError("invalid_arguments", "Un ToDo no puede estar en su propia lista de control.", 422)
+        if parent and parent["parent"]:
+            raise ServiceError("invalid_arguments", f"Este ToDo ya es parte de «{parent['parent']['title']}»: "
+                               "no puede contener otros ToDos.", 422)
+        if child["parent"]:
+            raise ServiceError("invalid_arguments", f"«{child['title']}» ya es parte de «{child['parent']['title']}».", 422)
+        if any(it["linked_id"] for it in child["items"]):
+            raise ServiceError("invalid_arguments", f"«{child['title']}» ya contiene otros ToDos: solo hay un nivel.", 422)
 
 
 def set_done(todo_id: int, done: bool) -> dict:

@@ -273,3 +273,17 @@ def test_search_index(client, fake_mt):
     index(ADMIN)
     assert not any(path == "/tasks" for _, path in fake_mt.calls[calls:])
     search.clear_cache()
+
+
+def test_summary_without_tasks_depends_on_todos(client, monkeypatch):
+    from app import daily
+
+    monkeypatch.setattr(daily.mt, "get_tasks_due_today", lambda tz: [])
+    monkeypatch.setattr(daily.mt, "get_health_day_tasks", lambda projects, tz: [])
+    text = lambda digest: (monkeypatch.setattr(daily, "todos_block", lambda *a: digest),  # noqa: E731
+                           client.get("/api/daily-summary", headers=headers(ADMIN)).json()["text"])[1]
+    assert text({}) == "Buenos días!😁\n🗓️🚫No hay tareas pendientes para hoy."
+    for key in ("today", "overdue"):
+        assert text({"text": "✅ ToDos", key: [1], "tomorrow": [1]}) == (
+            "Buenos días!😁\n📝 Esto es lo que tienes pendiente:\n\n✅ ToDos")
+    assert "Hoy no tienes nada pendiente. Esto es lo de mañana:" in text({"text": "✅ ToDos", "today": [], "tomorrow": [1]})

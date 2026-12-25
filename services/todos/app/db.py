@@ -40,13 +40,15 @@ CREATE TABLE IF NOT EXISTS todo_tags (
     tag_id INTEGER NOT NULL REFERENCES tags (id),
     PRIMARY KEY (todo_id, tag_id)
 );
--- Lista de control opcional de un ToDo.
+-- Lista de control opcional de un ToDo. linked_id: el elemento es otro ToDo; su título y si está hecho se leen
+-- siempre de él (los de aquí no cuentan), así que no pueden descuadrarse.
 CREATE TABLE IF NOT EXISTS todo_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     todo_id INTEGER NOT NULL REFERENCES todos (id),
     title TEXT NOT NULL,
     position INTEGER NOT NULL DEFAULT 0,
-    done_at TEXT
+    done_at TEXT,
+    linked_id INTEGER REFERENCES todos (id)
 );
 CREATE TABLE IF NOT EXISTS goals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -168,9 +170,13 @@ class Store:
                 cols = {r[1] for r in self._conn.execute("PRAGMA table_info(tags)")}
                 if "color" not in cols:
                     self._conn.execute("ALTER TABLE tags ADD COLUMN color TEXT")
+            if exists and version < 9:
+                # v9: un elemento de la lista de control puede ser otro ToDo.
+                if "linked_id" not in {r[1] for r in self._conn.execute("PRAGMA table_info(todo_items)")}:
+                    self._conn.execute("ALTER TABLE todo_items ADD COLUMN linked_id INTEGER REFERENCES todos (id)")
             # v3: todo_items; v4: reminders y meta (tablas nuevas, sin migrar datos); v5: horizon 'date';
-            # v6: avisos urgentes; v7: color de etiquetas; v8: personas (tablas nuevas).
-            self._conn.execute("PRAGMA user_version = 8")
+            # v6: avisos urgentes; v7: color de etiquetas; v8: personas (tablas nuevas); v9: enlaces.
+            self._conn.execute("PRAGMA user_version = 9")
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:
@@ -223,14 +229,26 @@ class Store:
         )
         for r in rows:
             r["tags"] = sorted(filter(None, r["tags"].split(chr(31))), key=str.lower)
-            r["items"] = []
+            r["items"], r["parent"] = [], None
         if rows:
             by_id = {r["id"]: r for r in rows}
+            marks = ",".join("?" * len(rows))
             items = self._rows(
-                f"SELECT id, todo_id, title, done_at FROM todo_items WHERE todo_id IN ({','.join('?' * len(rows))}) "
-                "ORDER BY position, id", list(by_id))
+                f"""SELECT i.id, i.todo_id, l.id AS linked_id, COALESCE(l.title, i.title) AS title,
+                           CASE WHEN l.id IS NULL THEN i.done_at ELSE l.done_at END AS done_at
+                    FROM todo_items i LEFT JOIN todos l ON l.id = i.linked_id AND l.deleted_at IS NULL
+                    WHERE i.todo_id IN ({marks}) ORDER BY i.position, i.id""", list(by_id))
+            linked = [it["linked_id"] for it in items if it["linked_id"]]
+            progress = {r["todo_id"]: {"done": r["done"], "total": r["total"]} for r in self._rows(
+                "SELECT todo_id, COUNT(done_at) AS done, COUNT(*) AS total FROM todo_items "
+                f"WHERE todo_id IN ({','.join('?' * len(linked))}) GROUP BY todo_id", linked)} if linked else {}
             for it in items:
-                by_id[it["todo_id"]]["items"].append({"id": it["id"], "title": it["title"], "done": it["done_at"] is not None})
+                by_id[it["todo_id"]]["items"].append({
+                    "id": it["id"], "title": it["title"], "done": it["done_at"] is not None,
+                    "linked_id": it["linked_id"], "progress": progress.get(it["linked_id"])})
+            for p in self._rows(f"""SELECT i.linked_id, t.id, t.title FROM todo_items i JOIN todos t ON t.id = i.todo_id
+                                    WHERE t.deleted_at IS NULL AND i.linked_id IN ({marks})""", list(by_id)):
+                by_id[p["linked_id"]]["parent"] = {"id": p["id"], "title": p["title"]}
         return rows
 
     def todo(self, todo_id: int) -> dict | None:
@@ -240,7 +258,8 @@ class Store:
     def save_todo(self, todo_id: int | None, fields: dict, tags: list[str] | None, source: str,
                   items: list[dict] | None = None) -> int:
         """Crea (todo_id None) o actualiza los campos dados. tags / items None = no tocarlos.
-        items es la lista de control completa, en orden: sustituye a la anterior."""
+        items es la lista de control completa, en orden: sustituye a la anterior. Un elemento que ya estaba y
+        viene sin la clave linked_id conserva su enlace (None = quitarlo)."""
         now = _now()
         with self._lock, self._conn:
             if todo_id is None:
@@ -262,12 +281,14 @@ class Store:
             if items is not None:
                 old = {r[0]: r[1] for r in self._conn.execute(
                     "SELECT id, done_at FROM todo_items WHERE todo_id = ?", (todo_id,))}
+                links = dict(self._conn.execute("SELECT id, linked_id FROM todo_items WHERE todo_id = ?", (todo_id,)))
                 self._conn.execute("DELETE FROM todo_items WHERE todo_id = ?", (todo_id,))
                 for pos, it in enumerate(items):
                     done_at = (old.get(it.get("id")) or now) if it.get("done") else None
                     self._conn.execute(
-                        "INSERT INTO todo_items (id, todo_id, title, position, done_at) VALUES (?, ?, ?, ?, ?)",
-                        (it.get("id") if it.get("id") in old else None, todo_id, it["title"], pos, done_at))
+                        "INSERT INTO todo_items (id, todo_id, title, position, done_at, linked_id) VALUES (?, ?, ?, ?, ?, ?)",
+                        (it.get("id") if it.get("id") in old else None, todo_id, it["title"], pos, done_at,
+                         it["linked_id"] if "linked_id" in it else links.get(it.get("id"))))
             return todo_id
 
     def set_todo_done(self, todo_id: int, done: bool) -> None:
@@ -277,6 +298,9 @@ class Store:
 
     def delete_todo(self, todo_id: int) -> None:
         with self._lock, self._conn:
+            # Donde era un elemento de otra lista, queda como un elemento normal, tal y como estaba.
+            self._conn.execute("UPDATE todo_items SET title = t.title, done_at = t.done_at, linked_id = NULL "
+                               "FROM todos t WHERE t.id = todo_items.linked_id AND t.id = ?", (todo_id,))
             self._conn.execute("UPDATE todos SET deleted_at = ? WHERE id = ?", (_now(), todo_id))
 
     def tags(self) -> list[dict]:

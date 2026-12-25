@@ -34,7 +34,8 @@ api = APIRouter(dependencies=[Depends(_user)])
 class ItemIn(BaseModel):
     id: int | None = None
     title: str = Field(max_length=400)
-    done: bool = False
+    done: bool = False                  # en un elemento enlazado no cuenta: se marca su ToDo (/todos/done)
+    linked_id: int | None = None        # el elemento es ese ToDo; sin enviar = no tocar el enlace
 
 
 class TodoIn(BaseModel):
@@ -90,7 +91,7 @@ async def get_todos(done_days: int = Query(default=7, ge=0, le=365)) -> dict:
 async def save_todo(body: TodoIn, user_id: str = Depends(require_user_id)) -> dict:
     """Crea (sin id) o actualiza los campos enviados. Cambiar horizon recalcula la fecha límite."""
     fields = body.model_dump(exclude={"id", "items"}, exclude_none=True)
-    items = [it.model_dump() for it in body.items] if body.items is not None else None
+    items = [it.model_dump(exclude_unset=True) for it in body.items] if body.items is not None else None
     todo = await run_in_threadpool(lambda: rm.save_todo(body.id, **fields, items=items, user_id=user_id))
     return {"todo": todo}
 

@@ -6,7 +6,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import {
-  IconBell, IconCalendarEvent, IconCheck, IconSearch, IconTag, IconX, IconChevronDown, IconChevronRight, IconDots, IconPencil, IconPlus, IconTarget, IconTrash,
+  IconBell, IconCalendarEvent, IconCheck, IconSearch, IconTag, IconX, IconChevronDown, IconChevronRight, IconDots, IconLink, IconPencil, IconPlus, IconTarget, IconTrash,
   IconTrophy,
 } from "@tabler/icons-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -36,12 +36,30 @@ interface Todo {
   group: Horizon | "overdue"; // dónde se muestra según lo que le queda hoy
   items: CheckItem[]; // lista de control opcional
   days_left: number | null;
+  parent: { id: number; title: string } | null; // el ToDo que lo tiene en su lista de control
 }
 
 interface CheckItem {
   id?: number;
   title: string;
   done: boolean;
+  linked_id?: number | null; // el elemento es otro ToDo: el título y si está hecho son los suyos
+  progress?: { done: number; total: number } | null; // de la lista de control de ese ToDo
+}
+
+// Un solo nivel y cada ToDo en una sola lista: se pueden enlazar los sueltos que no contengan otros.
+const canLink = (t: Todo) => !t.done_at && !t.parent && !t.items.some((i) => i.linked_id);
+
+function LinkedTitle({ item }: { item: CheckItem }) {
+  return (
+    <Group gap={4} wrap="nowrap" align="flex-start" component="span">
+      <IconLink size={13} style={{ flexShrink: 0, marginTop: 2 }} color="var(--mantine-color-accent-6)" aria-label="ToDo enlazado" />
+      <span style={{ overflowWrap: "anywhere", textDecoration: item.done ? "line-through" : undefined,
+        color: item.done ? "var(--mantine-color-dimmed)" : undefined }}>
+        {item.title}{item.progress && ` · ${item.progress.done}/${item.progress.total}`}
+      </span>
+    </Group>
+  );
 }
 
 interface TodosData {
@@ -350,11 +368,16 @@ function TodosView() {
       items: open.filter((t) => t.group === h.value) })),
   ];
   const tagNames = (data?.tags ?? []).map((t) => t.name);
+  // Marcar un elemento enlazado es marcar su ToDo.
+  const setLinked = (id: number, done: boolean) =>
+    done && data?.todos.some((t) => t.id === id && !t.done_at) ? complete(id)
+      : run(() => api.post("/api/todos/todos/done", { id, done }));
+  const openTodo = (id: number) => data?.todos.find((t) => t.id === id && !t.done_at);
   const untagged = (data?.todos ?? []).filter((t) => !t.done_at && t.tags.length === 0).length;
 
   return (
     <>
-      <QuickAdd tags={tagNames} defaultHorizon={settings.data?.settings.default_horizon ?? "today"}
+      <QuickAdd tags={tagNames} linkable={(data?.todos ?? []).filter(canLink)} defaultHorizon={settings.data?.settings.default_horizon ?? "today"}
         onAdd={(body) => run(() => api.post("/api/todos/todos", body))} />
       {actionError && <Text c="red" size="sm">{actionError}</Text>}
       <LoadState loading={loading} error={error} hasData={!!data} />
@@ -379,6 +402,11 @@ function TodosView() {
                 onDone={() => complete(t.id)}
                 onMove={(h) => run(() => api.post("/api/todos/todos", { id: t.id, horizon: h }))}
                 onItems={(items) => run(() => api.post("/api/todos/todos", { id: t.id, items }))}
+                onLinked={setLinked}
+                onOpenLinked={(id) => {
+                  const linked = openTodo(id);
+                  if (linked) setEditing(linked);
+                }}
                 reminder={nextReminder.get(t.id)}
                 onRemind={() => setReminding(t)}
                 onEdit={() => setEditing(t)}
@@ -396,7 +424,8 @@ function TodosView() {
 
       <ReminderModal opened={!!reminding} title="Programar aviso" onClose={() => setReminding(null)}
         onSaved={reminders.reload} fixedTodo={reminding ? { id: reminding.id, title: reminding.title } : undefined} />
-      <TodoEditor todo={editing} tags={tagNames} reminder={editing ? onceReminder(editing.id) : undefined}
+      <TodoEditor todo={editing} tags={tagNames} linkable={(data?.todos ?? []).filter(canLink)} onLinked={setLinked}
+        reminder={editing ? onceReminder(editing.id) : undefined}
         onClose={() => setEditing(null)} onItemsSaved={reload}
         onSave={async (body) => {
           const ok = await run(() => api.post("/api/todos/todos", body));
@@ -512,8 +541,9 @@ function readDraft(): Draft | null {
   }
 }
 
-function QuickAdd({ tags, defaultHorizon, onAdd }: {
+function QuickAdd({ tags, linkable, defaultHorizon, onAdd }: {
   tags: string[];
+  linkable: Todo[];
   defaultHorizon: Horizon;
   onAdd: (body: object) => Promise<boolean>;
 }) {
@@ -607,7 +637,7 @@ function QuickAdd({ tags, defaultHorizon, onAdd }: {
               <RemindFields value={remind} horizon={horizon} due={due} onChange={setRemind} />
               <TagsInput label="Etiquetas (opcional)" placeholder="Escribe y pulsa Enter" {...tagProposals(tags)} value={chosen}
                 onChange={setChosen} clearable acceptValueOnBlur enterKeyHint="enter" splitChars={[","]} />
-              <ChecklistEditor items={items} onChange={setItems} />
+              <ChecklistEditor items={items} onChange={setItems} linkable={linkable} />
               <NoteInput ref={noteRef} key={`note-${opened}`} label="Nota (opcional)" value={note} onChange={setNote} />
               {started && <Text size="xs" c="dimmed">Se guarda en este dispositivo mientras escribes: si cierras, podrás seguir luego.</Text>}
               <Group justify="flex-end">
@@ -649,7 +679,7 @@ function useFolded(id: number, done: boolean) {
   return [folded, toggle] as const;
 }
 
-function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete, onTag, onItems, reminder, onRemind, colors = {} }: {
+function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete, onTag, onItems, onLinked, onOpenLinked, reminder, onRemind, colors = {} }: {
   todo: Todo;
   completing?: boolean; // recién marcado: se anima y se pliega
   colors?: Record<string, string | null>;
@@ -657,6 +687,8 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
   onRemind?: () => void;
   onDone: (done: boolean) => void;
   onItems?: (items: CheckItem[]) => void;
+  onLinked?: (id: number, done: boolean) => void;
+  onOpenLinked?: (id: number) => void;
   onMove?: (h: Horizon) => void;
   onEdit?: () => void;
   onDelete: () => void;
@@ -692,7 +724,19 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
         )}
         {t.items.length > 0 && <Collapse expanded={!folded}>
           <Stack gap={2} mt={2} onClick={(e) => e.stopPropagation()}>
-            {items.map((it, i) => (
+            {items.map((it, i) => it.linked_id ? (
+              <Group key={it.id ?? i} gap="xs" wrap="nowrap" align="flex-start">
+                <Checkbox size="xs" color="accent" checked={it.done} disabled={!onLinked} aria-label={`Marcar «${it.title}»`}
+                  onChange={(e) => {
+                    const done = e.currentTarget.checked;
+                    setDraft(items.map((x, j) => (j === i ? { ...x, done } : x)));
+                    onLinked?.(it.linked_id!, done);
+                  }} />
+                <UnstyledButton fz="xs" lh="16px" disabled={it.done || !onOpenLinked} onClick={() => onOpenLinked?.(it.linked_id!)}>
+                  <LinkedTitle item={it} />
+                </UnstyledButton>
+              </Group>
+            ) : (
               <Checkbox key={it.id ?? i} size="xs" color="accent" checked={it.done} label={it.title} disabled={!onItems}
                 styles={{ label: { textDecoration: it.done ? "line-through" : undefined, color: it.done ? "var(--mantine-color-dimmed)" : undefined } }}
                 onChange={(e) => {
@@ -703,6 +747,12 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
             ))}
           </Stack>
         </Collapse>}
+        {t.parent && !t.done_at && (
+          <Group gap={4} mt={2} wrap="nowrap">
+            <IconLink size={12} style={{ flexShrink: 0 }} color="var(--mantine-color-dimmed)" />
+            <Text size="xs" c="dimmed" truncate>Parte de «{t.parent.title}»</Text>
+          </Group>
+        )}
         {(t.tags.length > 0 || reminder || (due && !t.done_at)) && (
           <Group gap={4} mt={2}>
             {due && !t.done_at && (
@@ -775,13 +825,22 @@ function ItemInput({ value, onDone }: { value: string; onDone: (title: string) =
 }
 
 // Lista de control editable: marcar, cambiar, quitar y añadir (Enter). Sirve para el alta y para editar.
-function ChecklistEditor({ items, onChange, status }: {
+// linkable: ToDos que se pueden añadir como un elemento más (vacío = no se ofrece).
+function ChecklistEditor({ items, onChange, status, linkable = [], onLinked }: {
   items: CheckItem[];
+  linkable?: Todo[];
+  onLinked?: (id: number, done: boolean) => void;
   onChange: (items: CheckItem[]) => void;
   status?: ReactNode;
 }) {
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
+  const [linking, setLinking] = useState(false);
+  const linkRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (linking) linkRef.current?.focus();
+  }, [linking]);
+  const options = linkable.filter((t) => !items.some((i) => i.linked_id === t.id)).map((t) => ({ value: String(t.id), label: t.title }));
   const rename = (i: number, title: string) => {
     setEditing(null);
     if (title !== items[i].title) onChange(items.map((x, j) => (j === i ? { ...x, title } : x)));
@@ -799,11 +858,18 @@ function ChecklistEditor({ items, onChange, status }: {
           <Group key={it.id ?? `n${i}`} gap={6} wrap="nowrap">
             {editing === i ? <ItemInput value={it.title} onDone={(title) => rename(i, title)} /> : (
               <>
-                <Checkbox size="xs" color="accent" checked={it.done} style={{ flex: 1 }} label={it.title}
-                  onChange={(e) => onChange(items.map((x, j) => (j === i ? { ...x, done: e.currentTarget.checked } : x)))} />
-                <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Cambiar «${it.title}»`} onClick={() => setEditing(i)}>
-                  <IconPencil size={14} />
-                </ActionIcon>
+                <Checkbox size="xs" color="accent" checked={it.done} style={{ flex: 1 }} label={it.linked_id ? <LinkedTitle item={it} /> : it.title}
+                  disabled={!!it.linked_id && !onLinked}
+                  onChange={(e) => {
+                    const done = e.currentTarget.checked;
+                    onChange(items.map((x, j) => (j === i ? { ...x, done } : x)));
+                    if (it.linked_id) onLinked?.(it.linked_id, done);
+                  }} />
+                {!it.linked_id && (
+                  <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Cambiar «${it.title}»`} onClick={() => setEditing(i)}>
+                    <IconPencil size={14} />
+                  </ActionIcon>
+                )}
               </>
             )}
             <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Quitar «${it.title}»`}
@@ -821,6 +887,21 @@ function ChecklistEditor({ items, onChange, status }: {
               add();
             }
           }} />
+        {options.length > 0 && (linking ? (
+          <Select size="sm" searchable ref={linkRef} dropdownOpened onDropdownClose={() => setLinking(false)}
+            data-mantine-stop-propagation="true" placeholder="Busca el ToDo" data={options} value={null}
+            aria-label="ToDo que enlazar" nothingFoundMessage="Ninguno que se pueda enlazar" onBlur={() => setLinking(false)}
+            onChange={(v) => {
+              const t = linkable.find((x) => String(x.id) === v);
+              if (!t) return;
+              onChange([...items, { title: t.title, done: false, linked_id: t.id,
+                progress: t.items.length ? { done: t.items.filter((x) => x.done).length, total: t.items.length } : null }]);
+              setLinking(false);
+            }} />
+        ) : (
+          <Button variant="subtle" color="gray" size="compact-xs" leftSection={<IconLink size={13} />} style={{ alignSelf: "flex-start" }}
+            onClick={() => setLinking(true)}>Enlazar otro ToDo</Button>
+        ))}
         {status}
       </Stack>
     </div>
@@ -850,9 +931,11 @@ function useLiveItems(todoId: number | null, onSaved: () => void) {
   return { save, error, settled: () => queue.current };
 }
 
-function TodoEditor({ todo, tags, reminder, onClose, onSave, onItemsSaved }: {
+function TodoEditor({ todo, tags, linkable, onLinked, reminder, onClose, onSave, onItemsSaved }: {
   todo: Todo | null;
   tags: string[];
+  linkable: Todo[];
+  onLinked: (id: number, done: boolean) => void;
   reminder?: Reminder; // su aviso pendiente (de una vez), para mostrarlo, cambiarlo o quitarlo
   onClose: () => void;
   onSave: (body: object) => Promise<boolean>;
@@ -901,7 +984,8 @@ function TodoEditor({ todo, tags, reminder, onClose, onSave, onItemsSaved }: {
           <RemindFields value={form.remind} horizon={form.horizon} due={due} onChange={(remind) => setForm({ ...form, remind, touched: true })} />
           <TagsInput label="Etiquetas" {...tagProposals(tags)} value={form.tags} onChange={(v) => setForm({ ...form, tags: v })}
             clearable acceptValueOnBlur enterKeyHint="enter" splitChars={[","]} />
-          <ChecklistEditor items={form.items}
+          <ChecklistEditor items={form.items} onLinked={onLinked}
+            linkable={todo.parent ? [] : linkable.filter((t) => t.id !== todo.id)}
             onChange={(items) => {
               setForm({ ...form, items });
               live.save(items);
