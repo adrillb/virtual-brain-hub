@@ -124,6 +124,7 @@ con eso.
 
 | Script | Para qué |
 |---|---|
+| `sync.sh` | poner el equipo al día con GitHub sin pisar nada; Claude Code lo lanza solo al empezar |
 | `keys.py` | inventario de todas las claves, sin enseñarlas; `copy` las lleva al gestor de contraseñas |
 | `restore.sh` | descifrar una copia de seguridad y restaurarla entera o por partes |
 | `sd-image.sh` | recoger en el PC la imagen de la SD, comprobarla y abrirla para grabar una tarjeta nueva |

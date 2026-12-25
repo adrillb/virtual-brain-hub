@@ -28,7 +28,10 @@ Todo endpoint nuevo que cambie datos se añade a `ALLOWED_POSTS` en `web/gateway
 
 ## Cómo trabajamos
 
-El usuario trabaja desde más de un equipo: empezar con `git pull` y `git status`; no tocar ni incluir en un commit
+El usuario trabaja desde más de un equipo y no quiere estar pendiente de cuál usó la última vez. Al abrir una
+conversación, `scripts/sync.sh` trae solo lo último de GitHub (`.claude/settings.json`) y dice qué ha pasado. Si no
+aparece su mensaje `[sync]`, o han pasado horas desde entonces, lanzarlo antes de cambiar nada. Al terminar, no dejar commits
+sin subir sin recordárselo: lo que no está en GitHub no llega al otro equipo. No tocar ni incluir en un commit
 ficheros sin seguimiento que no sean de este trabajo (decirlo).
 
 1. **Cambiar y probar.** Lo claro se hace directamente; las dudas de verdad se preguntan antes, con una recomendación.
