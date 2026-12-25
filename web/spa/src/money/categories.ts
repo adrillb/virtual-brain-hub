@@ -3,7 +3,7 @@ import {
   IconChartLine,
   IconCar,
   IconCoin,
-  IconDroplet,
+  IconGasStation,
   IconGavel,
   IconGift,
   IconHome,
@@ -33,7 +33,7 @@ export interface Category {
 // Gastos: 14 categorías, las mismas del CSV. El orden es el de las casillas alrededor del anillo:
 // fila de arriba (4), columna izquierda (3), columna derecha (3) y fila de abajo (4).
 export const EXPENSE_CATEGORIES: Category[] = [
-  { id: "toiletry", name: "Higiene", icon: IconDroplet, color: "#5b7ba6", aliases: ["Toiletry"] },
+  { id: "fuel", name: "Combustible", icon: IconGasStation, color: "#2a8fa3", aliases: ["Combustible"] },
   { id: "vehicles", name: "Vehículos", icon: IconCar, color: "#7d8aa3", aliases: ["Vehículos", "Car"] },
   { id: "clothes", name: "Ropa", icon: IconShirt, color: "#a86fd6", aliases: ["Clothes"] },
   { id: "sports", name: "Deporte", icon: IconRun, color: "#79c9b7", aliases: ["Sports"] },
@@ -42,7 +42,7 @@ export const EXPENSE_CATEGORIES: Category[] = [
   { id: "travel", name: "Viajes", icon: IconPlane, color: "#e0b52e", aliases: ["Travel", "Taxi"] },
   { id: "groceries", name: "Supermercado", icon: IconShoppingCart, color: "#f08ab4", aliases: ["Groceries"] },
   { id: "gifts", name: "Regalos", icon: IconGift, color: "#c9b3bf", aliases: ["Gifts"] },
-  { id: "health", name: "Salud", icon: IconStethoscope, color: "#e04f4f", aliases: ["Health"] },
+  { id: "health", name: "Salud", icon: IconStethoscope, color: "#e04f4f", aliases: ["Health", "Toiletry"] },
   { id: "transport", name: "Transporte", icon: IconTrain, color: "#e06c6c", aliases: ["Transport"] },
   { id: "house", name: "Casa", icon: IconHome, color: "#6fb1e0", aliases: ["House"] },
   { id: "horus", name: "Horus", icon: IconPaw, color: "#d4772c", aliases: ["Horus", "Pets"] },

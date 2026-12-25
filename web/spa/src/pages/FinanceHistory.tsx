@@ -182,7 +182,7 @@ export function EvolutionCharts({ data }: { data: History }) {
 export function HistoryLines({ range, typeData }: { range: Range; typeData: History | null }) {
   const [group, setGroup] = useState<"type" | "category">("type");
   const [types, setTypes] = useState<string[]>(TYPES.map((t) => t.key));
-  const [cats, setCats] = useState<string[]>(["groceries", "eating_out", "house", "entertainment", "vehicles"]);
+  const [cats, setCats] = useState<string[]>(["groceries", "eating_out", "house", "entertainment", "vehicles", "fuel"]);
 
   // La vista por tipo reutiliza los datos de la página; la vista por categoría pide los suyos.
   const params = new URLSearchParams({ from: range.from, to: range.to, group: "category", categories: cats.join(",") });

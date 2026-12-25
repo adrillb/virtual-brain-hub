@@ -147,7 +147,8 @@ y cómo crece el patrimonio. Se revisa más o menos una vez por semana.
 - **Bucket list:** la función existe pero empieza vacía.
 - **Dónde se edita:** presupuestos, fijos, objetivos, deudas y bucket list en la app `/dinero`.
   El dashboard de la web los muestra.
-- Higiene cuenta como cualquier categoría (en el Sheet se perdía).
+- **Combustible** (gasolina, GLP…) va aparte de Vehículos desde el 2026-12-25; Higiene se retiró y sus gastos
+  pasaron a Salud (migración v7, según la nota de cada gasto).
 
 #### Nóminas y renta (construido el 2026-12-23; sin la app `/dinero`)
 

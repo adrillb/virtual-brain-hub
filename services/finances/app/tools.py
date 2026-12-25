@@ -137,5 +137,7 @@ def prompt_context(user_id: str) -> str:
         "pero resta de lo que le sobra en el mes. "
         "Cuando el usuario cuente que ha gastado o cobrado algo, apúntalo con add_transaction y confirma "
         "importe, categoría y fecha en una frase. Horus es su perro. "
+        "Gasolina, GLP y demás repostajes van en Combustible; Vehículos es para el resto del coche (taller, seguro, ITV...). "
+        "La higiene y el cuidado personal van en Salud. "
         "Para consultas usa get_month_summary o list_transactions."
     )

@@ -10,12 +10,15 @@
 # taparía el list[...] de las anotaciones siguientes. Con esto se evalúan más tarde, como en 3.14.
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import uuid
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+
+from . import categories
 
 TYPES = ("expense", "income", "set_aside")
 
@@ -157,7 +160,38 @@ class Store:
             self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_txn ON debt_payments (txn_id)"
                                " WHERE txn_id IS NOT NULL AND deleted_at IS NULL")
             # v4: nóminas, sueldos y datos de la renta (tablas nuevas, sin migrar datos).
-            self._conn.execute("PRAGMA user_version = 6")
+            if exists and version < 7:
+                self._split_fuel()
+            self._conn.execute("PRAGMA user_version = 7")
+
+    def _split_fuel(self) -> None:
+        """v7: Combustible sale de Vehículos (según la nota) e Higiene pasa a Salud, con su presupuesto."""
+        now = _now()
+        self._conn.execute("UPDATE transactions SET category = 'health', updated_at = ? WHERE category = 'toiletry'", (now,))
+        rows = self._conn.execute("SELECT id, note FROM transactions WHERE category = 'vehicles'").fetchall()
+        self._conn.executemany("UPDATE transactions SET category = 'fuel', updated_at = ? WHERE id = ?",
+                               [(now, tid) for tid, note in rows if categories.is_fuel(note)])
+        # El presupuesto de Higiene se suma al de Salud, mes a mes: el total no cambia en ninguno.
+        plan = {key: dict(self._conn.execute("SELECT valid_from, cents FROM plan WHERE kind = 'budget' AND key = ?", (key,)))
+                for key in ("health", "toiletry")}
+        if plan["toiletry"]:
+            at = lambda values, month: values[max(m for m in values if m <= month)] if min(values, default="9") <= month else 0  # noqa: E731
+            for month in {*plan["health"], *plan["toiletry"]}:
+                self._conn.execute("INSERT OR REPLACE INTO plan (kind, key, valid_from, cents) VALUES ('budget', 'health', ?, ?)",
+                                   (month, at(plan["health"], month) + at(plan["toiletry"], month)))
+            self._conn.execute("DELETE FROM plan WHERE kind = 'budget' AND key = 'toiletry'")
+        # Combustible ocupa la casilla de Higiene o, si estaba oculta, la primera vacía.
+        row = self._conn.execute("SELECT value FROM meta WHERE key = 'settings'").fetchone()
+        saved = json.loads(row[0]) if row else {}
+        cats = saved.get("categories") or {}
+        cats.get("names", {}).pop("toiletry", None)
+        slots = cats.get("slots")
+        if slots:
+            free = "toiletry" if "toiletry" in slots else None
+            if free in slots:
+                slots[slots.index(free)] = "fuel"
+        if row:
+            self._conn.execute("UPDATE meta SET value = ? WHERE key = 'settings'", (json.dumps(saved),))
 
     def get_meta(self, key: str) -> str | None:
         rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))

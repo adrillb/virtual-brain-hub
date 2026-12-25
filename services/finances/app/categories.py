@@ -1,8 +1,11 @@
 """Categorías. Los IDs coinciden con los de la app (web/spa/src/money/categories.ts),
 que es donde viven los iconos y colores."""
 
+import re
+import unicodedata
+
 EXPENSE = [
-    ("toiletry", "Higiene", ["Toiletry"]),
+    ("fuel", "Combustible", ["Combustible", "Gasolina", "GLP", "Gasoil", "Diésel", "Carburante"]),
     ("vehicles", "Vehículos", ["Vehículos", "Car"]),
     ("clothes", "Ropa", ["Clothes"]),
     ("sports", "Deporte", ["Sports"]),
@@ -11,7 +14,7 @@ EXPENSE = [
     ("travel", "Viajes", ["Travel", "Taxi"]),
     ("groceries", "Supermercado", ["Groceries"]),
     ("gifts", "Regalos", ["Gifts"]),
-    ("health", "Salud", ["Health"]),
+    ("health", "Salud", ["Health", "Toiletry", "Higiene"]),
     ("transport", "Transporte", ["Transport"]),
     ("house", "Casa", ["House"]),
     ("horus", "Horus", ["Horus", "Pets"]),
@@ -42,6 +45,17 @@ TARGETS = {"savings": "to_savings", "investment": "to_investment"}
 
 
 DEFAULT_NAMES = dict(NAMES)
+
+# Categorías retiradas: un móvil que estaba sin conexión puede enviar aún movimientos con ellas.
+RETIRED = {"toiletry": "health"}
+
+_FUEL = re.compile(r"\b(gasolinas?|gasofa|glp|autogas|gasoil|gasoleo|diesel|combustible|carburante|repost\w*)\b|^\s*gas\s*$")
+
+
+def is_fuel(note: str) -> bool:
+    """¿La nota de un gasto de Vehículos habla de repostar? (sin mirar tildes ni mayúsculas)"""
+    plain = unicodedata.normalize("NFD", note.lower())
+    return bool(_FUEL.search("".join(c for c in plain if not unicodedata.combining(c))))
 
 
 def apply_names(overrides: dict[str, str]) -> None:

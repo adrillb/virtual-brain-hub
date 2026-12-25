@@ -495,3 +495,53 @@ def test_split_pending(monkeypatch):
     r = client.post("/api/settings", headers=h(), json={"split_reminder": {"weekday": 0, "time": "09:30"}})
     assert r.json()["settings"]["split_reminder"] == {"enabled": True, "weekday": 0, "time": "09:30"}
     assert client.post("/api/settings", headers=h(), json={"split_reminder": {"weekday": 7}}).status_code == 422
+
+
+def test_migration_splits_fuel_and_retires_toiletry(tmp_path):
+    import json
+    import sqlite3
+
+    from app.db import Store
+    path = tmp_path / "v6.db"
+    s = Store(path)
+    notes = {"Gasolina": "fuel", "Gasofa": "fuel", "Gas": "fuel", "Bombona de gas": "vehicles", "Parking gasolinera": "vehicles", "GLP autopista": "fuel", "Gasóleo": "fuel", "Taller": "vehicles", "": "vehicles"}
+    s.upsert([txn(category="vehicles", note=n) for n in notes] + [txn(category="toiletry", note="Gel"),
+                                                                  txn(category="house", note="Gasoil")])
+    for key, month, cents in (("health", "2026-01", 1000), ("health", "2026-05", 2000),
+                              ("toiletry", "2026-03", 500), ("toiletry", "2026-06", 0)):
+        s.set_plan("budget", key, cents, month)
+    slots = ["clothes", "toiletry", None] + ["groceries"] * 11
+    s.set_meta("settings", json.dumps({"categories": {"names": {"toiletry": "Aseo", "health": "Médico"}, "slots": slots}}))
+    s._conn.execute("PRAGMA user_version = 6"); s._conn.commit(); s._conn.close()
+
+    for _ in range(2):      # reabrir no vuelve a migrar
+        s = Store(path)
+        assert {t["note"]: t["category"] for t in s.list()} == {**notes, "Gel": "health", "Gasoil": "house"}
+        assert {(r["key"], r["valid_from"]): r["cents"] for r in s.plan_rows("budget")} == {
+            ("health", "2026-01"): 1000, ("health", "2026-03"): 1500, ("health", "2026-05"): 2500, ("health", "2026-06"): 2000}
+        saved = json.loads(s.get_meta("settings"))["categories"]
+        assert saved["names"] == {"health": "Médico"} and saved["slots"] == ["clothes", "fuel"] + slots[2:]
+        s._conn.close()
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 7
+
+
+def test_migration_puts_fuel_in_an_empty_slot_if_toiletry_was_hidden(tmp_path):
+    import json
+
+    from app.db import Store
+    path = tmp_path / "v6.db"
+    s = Store(path)
+    s.set_meta("settings", json.dumps({"categories": {"slots": ["clothes", None, None]}}))
+    s._conn.execute("PRAGMA user_version = 6"); s._conn.commit(); s._conn.close()
+    assert json.loads(Store(path).get_meta("settings"))["categories"]["slots"] == ["clothes", "fuel", None]
+
+
+def test_fuel_names_and_retired_category():
+    from app import categories, monefy
+    assert [categories.resolve(x, "expense") for x in ("gasolina", "GLP", "Higiene")] == ["fuel", "fuel", "health"]
+    # Un móvil que estaba sin conexión con la app anterior: el gasto no se pierde.
+    client.post("/api/transactions", json={"transactions": [txn(category="toiletry")]}, headers=h()).raise_for_status()
+    assert fin.store.list()[0]["category"] == "health"
+    csv = "date,account,category,amount,currency,converted amount,currency,description\n"
+    rows = "01/02/2026,Cash,Car,-20,GBP,-20,GBP,Gasolina\n01/02/2026,Cash,Car,-20,GBP,-20,GBP,Taller"
+    assert [t["category"] for t in monefy.parse(csv + rows)] == ["fuel", "vehicles"]

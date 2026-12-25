@@ -43,12 +43,15 @@ def parse(text: str) -> list[dict]:
         cat = categories.resolve(row[i_cat], kind)
         if not cat and kind == "expense" and (cat := categories.resolve(row[i_cat], "set_aside")):
             kind = "set_aside"                  # Savings / Investments en negativo: lo apartado (export propio)
+        note = row[i_note].strip() if i_note is not None and i_note < len(row) else ""
+        if cat == "vehicles" and categories.is_fuel(note):
+            cat = "fuel"                        # Monefy no separa el combustible: así no se duplica al reimportar
         items.append({
             "date": f"{m[3]}-{int(m[2]):02d}-{int(m[1]):02d}",
             "type": kind,
             "category": cat or categories.fallback(kind),
             "cents": round(abs(amount) * 100),
-            "note": row[i_note].strip() if i_note is not None and i_note < len(row) else "",
+            "note": note,
         })
     return items
 

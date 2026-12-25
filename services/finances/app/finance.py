@@ -38,7 +38,8 @@ def validate(t: dict) -> dict:
     """Comprueba y normaliza un movimiento que llega de la app o del bot."""
     if t.get("type") not in TYPES:
         raise ServiceError("invalid_arguments", "type debe ser expense, income o set_aside", 422)
-    if categories.KINDS.get(t.get("category", "")) != t["type"]:
+    category = categories.RETIRED.get(t.get("category", ""), t.get("category", ""))
+    if categories.KINDS.get(category) != t["type"]:
         raise ServiceError("invalid_arguments", f"Categoría no válida para {t['type']}: {t.get('category')}", 422)
     try:
         date.fromisoformat(t.get("date", ""))
@@ -53,7 +54,7 @@ def validate(t: dict) -> dict:
         uuid.UUID(tid)
     except ValueError:
         raise ServiceError("invalid_arguments", "id debe ser un UUID", 422)
-    out = {"id": tid, "date": t["date"], "type": t["type"], "category": t["category"], "cents": cents, "note": note}
+    out = {"id": tid, "date": t["date"], "type": t["type"], "category": category, "cents": cents, "note": note}
     if "debt_id" in t:      # sin la clave, el enlace con la deuda no se toca
         out["debt_id"] = check_uuid(t["debt_id"]) if t["debt_id"] else None
     if t.get("split_pending") is not None:      # solo los gastos se reparten
