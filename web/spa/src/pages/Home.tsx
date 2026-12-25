@@ -2,13 +2,14 @@
 
 import { Badge, Card, Checkbox, Group, Progress, Stack, Text, Title, UnstyledButton } from "@mantine/core";
 import {
-  IconAlertTriangle, IconBell, IconChecklist, IconListCheck, IconMessageChatbot, IconServer, IconSettings, IconWallet,
+  IconAlertTriangle, IconBell, IconListCheck, IconMessageChatbot, IconServer, IconSettings, IconWallet,
 } from "@tabler/icons-react";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { type LayoutKey, type SectionKey, sectionColor, sectionVar, useAppearance } from "../appearance";
 import { api, type BotActivity, type SystemStatus, type TasksDashboard } from "../api";
 import { formatMoney0, formatNumber } from "../format";
+import MeisterIcon from "../MeisterIcon";
 import MoneyRingIcon from "../MoneyRingIcon";
 import { useApi } from "../useApi";
 import { Leaving, useCompleting } from "../completing";
@@ -113,7 +114,7 @@ export default function HomePage() {
       </Tile>
     ),
     tareas: (
-      <Tile to="/tareas" label="Meister" section="tareas" icon={<IconChecklist size={34} stroke={1.6} />}
+      <Tile to="/tareas" label="Meister" section="tareas" icon={<MeisterIcon size={34} />}
         alert={!!t && t.overdue > 0} loading={tasks.loading && !t}>
         {t && (
           <>
@@ -302,7 +303,7 @@ function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTod
                 ) : it.kind === "reminder" ? (
                   <IconBell size={18} color="var(--mantine-color-accent-6)" />
                 ) : (
-                  <IconChecklist size={18} color={sectionVar("tareas")} />
+                  <MeisterIcon size={18} />
                 )}
               </div>
               <UnstyledButton style={{ flex: 1, minWidth: 0 }}

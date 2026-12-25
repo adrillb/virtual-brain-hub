@@ -1,6 +1,7 @@
 import { ActionIcon, AppShell, Center, Drawer, Group, Loader, NavLink, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { IconBrain, IconChartDonut, IconHome, IconSettings, IconLayoutSidebar, IconLayoutSidebarLeftCollapse, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
+import MeisterIcon from "./MeisterIcon";
 import MoneyRingIcon from "./MoneyRingIcon";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
@@ -127,6 +128,7 @@ export default function App() {
               <NavLink key={path} label={label} active={path === current.path} variant="light"
                 color={section ? sectionColor(section) : "gray"}
                 leftSection={section === "gastos" ? <MoneyRingIcon size={26} />
+                  : section === "tareas" ? <MeisterIcon size={26} />
                   : <Icon size={26} stroke={1.7} color={section ? sectionVar(section) : undefined} />}
                 onClick={() => {
                   navigate(path);
@@ -170,7 +172,8 @@ export default function App() {
           </Group>
           <UnstyledButton onClick={() => navigate("/inicio")} aria-label={`${current.label}: ir al inicio`} style={{ minWidth: 0 }}>
             <Group gap={6} wrap="nowrap">
-              <current.icon size={20} style={{ flex: "none" }} color={current.section ? sectionVar(current.section) : undefined} />
+              {current.section === "tareas" ? <MeisterIcon size={20} />
+                : <current.icon size={20} style={{ flex: "none" }} color={current.section ? sectionVar(current.section) : undefined} />}
               <Text fw={700} fz="lg" truncate>{current.label}</Text>
             </Group>
           </UnstyledButton>

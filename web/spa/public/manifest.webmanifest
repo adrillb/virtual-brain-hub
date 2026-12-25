@@ -76,7 +76,7 @@
       "url": "/tareas",
       "icons": [
         {
-          "src": "/shortcuts/shortcut-tareas.png",
+          "src": "/shortcuts/shortcut-meister.png",
           "sizes": "192x192",
           "type": "image/png"
         }
