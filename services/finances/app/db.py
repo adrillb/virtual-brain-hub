@@ -151,6 +151,8 @@ class Store:
             for table, column, spec in (("transactions", "debt_id", "TEXT"),
                                         # v6: gasto a repartir, con la cifra final por poner.
                                         ("transactions", "split_pending", "INTEGER NOT NULL DEFAULT 0"),
+                                        # v8: ahorro que suma en un elemento de la bucket list.
+                                        ("transactions", "goal_id", "TEXT"),
                                         ("debt_payments", "txn_id", "TEXT"),
                                         ("debt_payments", "adopted", "INTEGER NOT NULL DEFAULT 0"),
                                         # v5: la empresa da tarjeta de empleado y descuenta de la nómina lo gastado.
@@ -162,7 +164,7 @@ class Store:
             # v4: nóminas, sueldos y datos de la renta (tablas nuevas, sin migrar datos).
             if exists and version < 7:
                 self._split_fuel()
-            self._conn.execute("PRAGMA user_version = 7")
+            self._conn.execute("PRAGMA user_version = 8")
 
     def _split_fuel(self) -> None:
         """v7: Combustible sale de Vehículos (según la nota) e Higiene pasa a Salud, con su presupuesto."""
@@ -220,7 +222,7 @@ class Store:
 
     def list(self, date_from: str | None = None, date_to: str | None = None,
              category: str | None = None, limit: int | None = None) -> list[dict]:
-        sql = f"SELECT {', '.join(FIELDS)}, debt_id, split_pending FROM transactions WHERE deleted_at IS NULL"
+        sql = f"SELECT {', '.join(FIELDS)}, debt_id, goal_id, split_pending FROM transactions WHERE deleted_at IS NULL"
         params: list = []
         if date_from:
             sql += " AND date >= ?"
@@ -244,7 +246,7 @@ class Store:
         """Crea o actualiza por ID. Un movimiento ya borrado sigue borrado.
 
         Si trae la clave debt_id, lo enlaza a esa deuda (None = desenlazar); si no la trae, no toca el
-        enlace (con split_pending, la marca de "por repartir", igual). En los dos casos, el pago enlazado se actualiza con el importe, la fecha y la nota."""
+        enlace (con goal_id, el de la bucket list, y split_pending, la marca de "por repartir", igual). En los dos casos, el pago enlazado se actualiza con el importe, la fecha y la nota."""
         now = _now()
         with self._lock, self._conn:
             for t in items:
@@ -262,6 +264,13 @@ class Store:
                 if "debt_id" in t:
                     self._conn.execute("UPDATE transactions SET debt_id = ? WHERE id = ? AND deleted_at IS NULL",
                                        (t["debt_id"], t["id"]))
+                if "goal_id" in t:
+                    self._conn.execute("UPDATE transactions SET goal_id = ? WHERE id = ? AND deleted_at IS NULL",
+                                       (t["goal_id"], t["id"]))
+                # Solo suma el Ahorro. Si el elemento se borró mientras el móvil no tenía conexión, queda sin enlazar.
+                self._conn.execute("UPDATE transactions SET goal_id = NULL WHERE id = ? AND goal_id IS NOT NULL"
+                                   " AND (category != 'to_savings' OR goal_id NOT IN"
+                                   " (SELECT id FROM goals WHERE deleted_at IS NULL))", (t["id"],))
                 if "split_pending" in t:
                     self._conn.execute("UPDATE transactions SET split_pending = ? WHERE id = ? AND deleted_at IS NULL",
                                        (int(t["split_pending"]), t["id"]))
@@ -424,8 +433,11 @@ class Store:
     # --- Bucket list ------------------------------------------------------------------------
 
     def goals(self) -> list[dict]:
-        return self._rows("SELECT id, name, price_cents, saved_cents, done FROM goals"
-                          " WHERE deleted_at IS NULL ORDER BY done, created_at")
+        """saved_cents es lo puesto a mano; linked_cents, lo que suman los ahorros enlazados (se calcula siempre)."""
+        return self._rows("SELECT g.id, g.name, g.price_cents, g.saved_cents, g.done,"
+                          " COALESCE(SUM(t.cents), 0) AS linked_cents, COUNT(t.id) AS linked_count FROM goals g"
+                          " LEFT JOIN transactions t ON t.goal_id = g.id AND t.deleted_at IS NULL"
+                          " WHERE g.deleted_at IS NULL GROUP BY g.id ORDER BY g.done, g.created_at")
 
     def upsert_goal(self, g: dict) -> None:
         self._exec(
@@ -436,7 +448,11 @@ class Store:
         )
 
     def delete_goal(self, goal_id: str) -> int:
-        return self._exec("UPDATE goals SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", (_now(), goal_id))
+        """Borra el elemento; sus ahorros se quedan, ya sin enlazar."""
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE transactions SET goal_id = NULL WHERE goal_id = ?", (goal_id,))
+            return self._conn.execute("UPDATE goals SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+                                      (_now(), goal_id)).rowcount
 
     # --- Nóminas, sueldos y renta ------------------------------------------------------------
 

@@ -1,4 +1,4 @@
-import { IconChevronDown, IconScale, IconUsers } from "@tabler/icons-react";
+import { IconChevronDown, IconListCheck, IconScale, IconUsers } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { categoryById } from "./categories";
 import Money from "./MoneyText";
@@ -14,7 +14,8 @@ const asDate = (iso: string) => {
 };
 const DebtMark = () => <IconScale size={14} stroke={1.6} className="money-debt-mark" aria-label="Enlazado a una deuda" />;
 const SplitMark = () => <IconUsers size={14} stroke={1.8} className="money-debt-mark is-split" aria-label="Por repartir" />;
-const Marks = ({ t }: { t: Txn }) => <>{t.debt_id && <DebtMark />}{t.split_pending && <SplitMark />}</>;
+const GoalMark = () => <IconListCheck size={14} stroke={1.8} className="money-debt-mark" aria-label="Enlazado a la bucket list" />;
+const Marks = ({ t }: { t: Txn }) => <>{t.debt_id && <DebtMark />}{t.goal_id && <GoalMark />}{t.split_pending && <SplitMark />}</>;
 const signed = (t: Txn) => (t.type === "income" ? t.cents : -t.cents);
 
 interface Group {

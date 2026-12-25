@@ -40,7 +40,7 @@ usuario) y `prompt_context(user_id)`.
 |---|---|---|
 | `hello` | 8190 | plantilla |
 | `tasks` | 8101 | MeisterTask: 27 tools, permisos por proyecto/sección (`users.json`) y resumen diario (`/api/daily-summary`), con los bloques de ToDos y Finanzas |
-| `finances` | 8102 | Gastos, ingresos y apartados (SQLite), presupuestos y fijos con historial, deudas enlazadas a gastos, gastos por repartir, bucket list, nóminas y estimación de la renta. Avisos de presupuesto. Importa y exporta el CSV de Monefy. 3 tools. Solo para `FINANCES_USER_IDS` |
+| `finances` | 8102 | Gastos, ingresos y apartados (SQLite), presupuestos y fijos con historial, deudas enlazadas a gastos, gastos por repartir, bucket list con ahorros enlazados, nóminas y estimación de la renta. Avisos de presupuesto. Importa y exporta el CSV de Monefy. 3 tools. Solo para `FINANCES_USER_IDS` |
 | `todos` | 8103 | ToDos con plazo, etiquetas y lista de control; Objetivos con hitos; avisos por Telegram (también urgentes, que se repiten) y cumpleaños y santos. 12 tools. Solo para `TODOS_USER_IDS` |
 | `backups` | 8104 | Copia diaria cifrada con `age` en la Pi y en un canal privado de Telegram, y la imagen completa de la SD a petición |
 | `bot` | 8100 | Telegram (texto y voz) + OpenAI. Descubre tools y contexto de los servicios de `SERVICES` en cada mensaje. `/notify` (avisos con botones), `/api/interactions`, `/api/activity` y `/api/openai-usage` |

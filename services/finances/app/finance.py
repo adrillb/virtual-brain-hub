@@ -57,6 +57,8 @@ def validate(t: dict) -> dict:
     out = {"id": tid, "date": t["date"], "type": t["type"], "category": category, "cents": cents, "note": note}
     if "debt_id" in t:      # sin la clave, el enlace con la deuda no se toca
         out["debt_id"] = check_uuid(t["debt_id"]) if t["debt_id"] else None
+    if "goal_id" in t:      # lo mismo con la bucket list
+        out["goal_id"] = check_uuid(t["goal_id"]) if t["goal_id"] else None
     if t.get("split_pending") is not None:      # solo los gastos se reparten
         out["split_pending"] = bool(t["split_pending"]) and t["type"] == "expense"
     return out

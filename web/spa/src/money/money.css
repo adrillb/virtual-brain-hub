@@ -910,6 +910,10 @@
   white-space: nowrap;
 }
 
+.money-add-debt.is-goal span {
+  max-width: 112px;
+}
+
 .money-add-debt select {
   position: absolute;
   inset: 0;

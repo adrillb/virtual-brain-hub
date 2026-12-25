@@ -1,10 +1,11 @@
 import { askDelete } from "../dialogs";
-import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconPencil, IconScale, IconTrash, IconUsers, IconWallet } from "@tabler/icons-react";
+import { IconArrowLeft, IconBackspaceFilled, IconCalendarEvent, IconListCheck, IconPencil, IconScale, IconTrash, IconUsers, IconWallet } from "@tabler/icons-react";
 import { useMemo, useRef, useState } from "react";
 import {
   type Category, categoryById, EXPENSE_CATEGORIES, INCOME_CATEGORIES, SET_ASIDE_CATEGORIES, visibleExpense,
 } from "./categories";
 import type { DebtOption } from "./debts";
+import type { GoalOption } from "./goals";
 import Money from "./MoneyText";
 import { splitEuros, todayIso, type Txn } from "./store";
 import { suggest, type Suggestion } from "./suggest";
@@ -46,13 +47,14 @@ const longDate = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numer
 const SPLIT = "split";
 
 // Pantalla de añadir (o de editar, con `editing`): fecha, importe con calculadora, nota y categoría.
-export default function AddSheet({ type, preset: presetProp, editing, closing, txns, debts, onSave, onDelete, onClose }: {
+export default function AddSheet({ type, preset: presetProp, editing, closing, txns, debts, goals, onSave, onDelete, onClose }: {
   type: Txn["type"];
   preset?: Category;
   editing?: Txn;
   closing?: boolean;
   txns: Txn[]; // para sugerir notas ya usadas
   debts: DebtOption[];
+  goals: GoalOption[];
   onSave: (t: Omit<Txn, "id">) => void;
   onDelete?: () => void;
   onClose: () => void;
@@ -68,6 +70,10 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
   const [debtId, setDebtId] = useState(editing?.split_pending ? SPLIT : editing?.debt_id ?? "");
   const split = debtId === SPLIT;
   const debt = debts.find((d) => d.id === debtId);
+  const [goalId, setGoalId] = useState(editing?.goal_id ?? "");
+  const goal = goals.find((g) => g.id === goalId);
+  // Solo suma en la bucket list el ahorro: con un elemento elegido, no hace falta preguntar si es inversión.
+  const target = preset ?? (goal && type === "set_aside" ? categoryById("to_savings") : undefined);
   const [noteFocused, setNoteFocused] = useState(false);
   const noteRef = useRef<HTMLInputElement>(null);
   // Al editar, solo cuando se cambia la nota: abrirla para corregir otra cosa no debe tapar la calculadora.
@@ -120,7 +126,8 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
   const save = (category: Category) => {
     if (cents <= 0) return;
     onSave({ date, type, category: category.id, cents, note: note.trim(),
-      ...(type === "expense" ? { debt_id: split ? null : debtId || null, split_pending: split } : {}) });
+      ...(type === "expense" ? { debt_id: split ? null : debtId || null, split_pending: split } : {}),
+      ...(type === "set_aside" ? { goal_id: (category.id === "to_savings" && goalId) || null } : {}) });
   };
 
   const [y, m, d] = date.split("-").map(Number);
@@ -206,6 +213,16 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
                 </select>
               </label>
             )}
+            {type === "set_aside" && preset?.id !== "to_investment" && (
+              <label className={`money-add-debt is-goal ${goal ? "is-on" : ""}`}>
+                <IconListCheck size={26} stroke={1.3} />
+                <span>{goal ? goal.name : "Bucket List Link"}</span>
+                <select value={goalId} onChange={(e) => setGoalId(e.currentTarget.value)} aria-label="Elemento de la bucket list al que suma">
+                  <option value="">Sin enlazar</option>
+                  {goals.map((g) => <option key={g.id} value={g.id}>{g.name}{g.done ? " (hecho)" : ""}</option>)}
+                </select>
+              </label>
+            )}
             {suggestions.length > 0 && (
               // Sin perder el foco al pulsar: si no, la lista se cerraría antes de llegar el toque.
               <div className="money-suggest" onMouseDown={(e) => e.preventDefault()}>
@@ -241,8 +258,8 @@ export default function AddSheet({ type, preset: presetProp, editing, closing, t
             </div>
           ) : (
             <button className="money-calc-confirm" disabled={cents <= 0}
-              onClick={() => (preset ? save(preset) : setPicking(true))}>
-              {preset ? `Añadir a ${preset.name}` : type === "set_aside" ? "¿Ahorro o inversión?" : "Elegir categoría"}
+              onClick={() => (target ? save(target) : setPicking(true))}>
+              {target ? `Añadir a ${target.name}` : type === "set_aside" ? "¿Ahorro o inversión?" : "Elegir categoría"}
             </button>
           )}
         </div>

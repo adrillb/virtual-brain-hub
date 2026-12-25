@@ -14,6 +14,7 @@ export interface Txn {
   cents: number; // siempre positivo
   note: string;
   debt_id?: string | null; // deuda que paga este gasto (la Pi mantiene su pago al día)
+  goal_id?: string | null; // elemento de la bucket list al que suma este ahorro
   split_pending?: boolean; // a repartir y con la cifra final por poner
 }
 
@@ -119,8 +120,8 @@ export function useTxns(onError?: (msg: string) => void) {
         const data = await api.get<{ transactions: Txn[] }>("/api/finances/transactions");
         write(
           CACHE_KEY,
-          data.transactions.map(({ id, date, type, category, cents, note, debt_id, split_pending }) => ({ id, date, type, category, cents, note,
-            ...(debt_id ? { debt_id } : {}), ...(split_pending ? { split_pending } : {}) })),
+          data.transactions.map(({ id, date, type, category, cents, note, debt_id, goal_id, split_pending }) => ({ id, date, type, category, cents, note,
+            ...(debt_id ? { debt_id } : {}), ...(goal_id ? { goal_id } : {}), ...(split_pending ? { split_pending } : {}) })),
         );
         refreshView();
         setSync("ok");

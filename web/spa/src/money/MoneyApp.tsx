@@ -13,6 +13,7 @@ import {
 } from "./categories";
 import { useDebts } from "./debts";
 import Donut from "./Donut";
+import { useGoals } from "./goals";
 import "./money.css";
 import Money from "./MoneyText";
 import Search, { SplitList } from "./Search";
@@ -73,6 +74,7 @@ export default function MoneyApp() {
   const { appearance } = useAppearance();
   const { txns, add, update, remove, pending, sync, syncNow, importMonefy } = useTxns((msg) => flash(msg));
   const { debts, reload: reloadDebts } = useDebts();
+  const { goals, reload: reloadGoals } = useGoals();
   const [period, setPeriodState] = useState<Period>(initialPeriod);
   const [picking, setPicking] = useState(false);
   const setPeriod = (p: Period) => {
@@ -80,10 +82,12 @@ export default function MoneyApp() {
     setPeriodState(p);
   };
   const pkey = periodKey(period);
-  // Lo que queda de cada deuda cambia al llegar a la Pi un gasto enlazado, y al tocar las deudas.
+  // Lo que queda de cada deuda cambia al llegar a la Pi un gasto enlazado, y al tocar las deudas. La bucket list, al editarla.
   useEffect(() => {
-    if (sync === "ok") reloadDebts();
-  }, [sync, reloadDebts]);
+    if (sync !== "ok") return;
+    reloadDebts();
+    reloadGoals();
+  }, [sync, reloadDebts, reloadGoals]);
   const [direction, setDirection] = useState<"next" | "prev" | null>(null);
   // Pantalla de añadir; con `editing`, la misma pantalla edita (o borra) un movimiento existente.
   const [adding, setAdding] = useState<{ type: Txn["type"]; preset?: Category; editing?: Txn } | null>(null);
@@ -396,6 +400,7 @@ export default function MoneyApp() {
           editing={sheet.editing}
           txns={txns}
           debts={debts}
+          goals={goals}
           onClose={() => setAdding(null)}
           onDelete={sheet.editing ? () => {
             remove(sheet.editing!.id);
@@ -425,7 +430,7 @@ export default function MoneyApp() {
 
       {settings && <Settings initialTab={settings} flash={flash} onClose={() => {
         setSettings(null);
-        syncNow(); // borrar un pago o una deuda desenlaza sus gastos
+        syncNow(); // borrar un pago, una deuda o algo de la bucket list desenlaza sus movimientos
       }} />}
 
       {toast && <div className="money-toast">{toast}</div>}
