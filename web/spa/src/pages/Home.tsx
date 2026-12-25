@@ -113,7 +113,7 @@ export default function HomePage() {
       </Tile>
     ),
     tareas: (
-      <Tile to="/tareas" label="Tareas" section="tareas" icon={<IconChecklist size={34} stroke={1.6} />}
+      <Tile to="/tareas" label="Meister" section="tareas" icon={<IconChecklist size={34} stroke={1.6} />}
         alert={!!t && t.overdue > 0} loading={tasks.loading && !t}>
         {t && (
           <>

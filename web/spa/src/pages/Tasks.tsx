@@ -14,7 +14,7 @@ export default function TasksPage() {
   return (
     <Stack>
       <Group justify="space-between">
-        <Title order={3}>Tareas</Title>
+        <Title order={3}>Meister</Title>
         <Button
           variant="subtle"
           size="xs"

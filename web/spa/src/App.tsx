@@ -29,7 +29,7 @@ const PAGES: { path: string; label: string; icon: typeof IconHome; section: Sect
   { path: "/todos", label: "ToDos", icon: IconListCheck, section: "todos", menu: true },
   { path: "/dinero", label: "Gastos", icon: IconChartDonut, section: "gastos", menu: true },
   { path: "/finanzas", label: "Finanzas", icon: IconWallet, section: "finanzas", menu: true },
-  { path: "/tareas", label: "Tareas", icon: IconChecklist, section: "tareas", menu: true },
+  { path: "/tareas", label: "Meister", icon: IconChecklist, section: "tareas", menu: true },
   { path: "/bot", label: "Bot", icon: IconMessageChatbot, section: "bot", menu: true },
   { path: "/sistema", label: "Sistema", icon: IconServer, section: "sistema", menu: true },
   { path: "/ajustes", label: "Ajustes", icon: IconSettings, section: null, menu: false },

@@ -36,7 +36,7 @@ export interface Appearance {
 
 export const PRESET_LABELS: Record<Preset, string> = { pantone: "Índigo y cian", classic: "Clásico" };
 export const SECTION_LABELS: Record<SectionKey, string> = {
-  inicio: "Inicio", todos: "ToDos", finanzas: "Finanzas", gastos: "Gastos", tareas: "Tareas", bot: "Bot", sistema: "Sistema",
+  inicio: "Inicio", todos: "ToDos", finanzas: "Finanzas", gastos: "Gastos", tareas: "Meister", bot: "Bot", sistema: "Sistema",
 };
 export const MONEY_LABELS: Record<MoneyKey, string> = {
   primary: "Cabecera y botones", income: "Ingresos", expense: "Gastos", set_aside: "Apartar", bg: "Fondo", ink: "Texto",

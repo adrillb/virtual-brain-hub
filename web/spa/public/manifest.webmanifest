@@ -70,8 +70,8 @@
       ]
     },
     {
-      "name": "Tareas",
-      "short_name": "Tareas",
+      "name": "Meister",
+      "short_name": "Meister",
       "description": "Tareas de MeisterTask",
       "url": "/tareas",
       "icons": [

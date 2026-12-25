@@ -52,7 +52,7 @@ producción. Su `users.json` solo dice quién puede hablarle y quién es admin; 
 ## Web (centro de control)
 
 `web/gateway` es web-svc (FastAPI) y `web/spa` la SPA (React + Vite + Mantine): Inicio, ToDos
-(con Objetivos y Avisos), Finanzas, Tareas, Bot, Sistema y Ajustes, más la app de gastos (`/dinero`), que también
+(con Objetivos y Avisos), Finanzas, Meister, Bot, Sistema y Ajustes, más la app de gastos (`/dinero`), que también
 funciona sin conexión. En el móvil se instala como una app.
 
 El proxy deja leer cualquier `/api/...`, pero solo escribir en las rutas de `ALLOWED_POSTS`
