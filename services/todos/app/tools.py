@@ -225,7 +225,7 @@ def visible(user_id: str, tool: Tool) -> bool:
 
 def _reminder_out(r: dict) -> dict:
     return {"id": r["id"], "text": r["text"] or None, "when": rm.when_text(r["next_at"]),
-            "urgent": r["urgent"], "esperando_confirmacion": r["waiting"],
+            "urgent": r["urgent"], "esperando_confirmacion": r["waiting"], "aplazado": r["snoozed"],
             "next_at": r["next_at"], "repeat": r["repeat_label"],
             "todo": r["todo"]["title"] if r["todo"] else None, "todo_id": r["todo_id"]}
 
@@ -262,11 +262,12 @@ def add_reminder(user_id: str, at: str, text: str = "", repeat: str = "none", to
 
 @registry.tool(
     name="list_reminders",
-    description="Lista los avisos programados pendientes (con su id, cuándo y si se repiten).",
+    description="Lista los avisos pendientes (con su id, cuándo y si se repiten), los urgentes sin confirmar y los "
+                "enviados en las últimas 12 horas, por si quiere aplazarlos.",
     parameters={"type": "object", "properties": {}},
 )
 def list_reminders(user_id: str) -> list[dict]:
-    return [_reminder_out(r) for r in rm.list_reminders(include_finished=False)]
+    return [_reminder_out(r) for r in rm.list_reminders() if r["active"] or rm.recently_sent(r)]
 
 
 @registry.tool(
@@ -303,6 +304,30 @@ def update_reminder(user_id: str, reminder_id: int, text: str | None = None, at:
 )
 def ack_reminder(user_id: str, reminder_id: int) -> dict:
     return _reminder_out(rm.ack_reminder(reminder_id))
+
+
+@registry.tool(
+    name="snooze_reminder",
+    description="Aplaza un aviso ya enviado o urgente que sigue insistiendo ('aplázalo una hora', 'recuérdamelo luego', "
+                "'pásalo a mañana'): deja de insistir y vuelve a avisar a esa hora. Busca el id con list_reminders. "
+                "Indica solo una opción: minutes, at o tomorrow_at. No cambia la repetición ni la fecha del ToDo.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "reminder_id": {"type": "integer"},
+            "minutes": {"type": "integer", "minimum": 1, "description": "Dentro de cuántos minutos."},
+            "at": {"type": "string", "description": "Día y hora local: 'YYYY-MM-DD HH:MM'."},
+            "tomorrow_at": {"type": "string", "description": "Mañana a esta hora: 'HH:MM'."},
+        },
+        "required": ["reminder_id"],
+    },
+    access="write",
+)
+def snooze_reminder(user_id: str, reminder_id: int, minutes: int | None = None, at: str | None = None,
+                    tomorrow_at: str | None = None) -> dict:
+    r = rm.snooze_reminder(reminder_id, minutes=minutes, at=at, tomorrow_at=tomorrow_at)
+    # button_text y button_pending son para el bot: qué escribir en el mensaje, y que el aviso sigue pendiente.
+    return {**_reminder_out(r), "button_text": f"💤 Aplazado: {rm.when_text(r['next_at'])}", "button_pending": True}
 
 
 def _person_out(p: dict) -> dict:

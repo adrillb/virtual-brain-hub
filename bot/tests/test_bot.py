@@ -301,3 +301,59 @@ def test_completing_an_urgent_reminder_leaves_one_message(core):
     r = client.post("/notify/tidy", json={"user_id": ADMIN, "group": "reminder:2"}, headers={"X-Internal-Token": "test-token"})
     assert r.json() == {"deleted": 1} and deleted[-1] == 104                    # ...y se pueden ordenar luego: el último
     assert client.post("/notify/tidy", json={"user_id": ADMIN, "group": "x"}).status_code == 401
+
+
+def test_snooze_menu_and_pending_message(core):
+    """El menú cambia los botones sin ejecutar nada; al aplazar, el mensaje queda pendiente de borrarse."""
+    hub = make_hub({"todos": "http://todos"})
+    calls = []
+
+    async def call_tool(name, args, user_id):
+        calls.append((name, args))
+        return json.dumps({"button_text": "💤 Aplazado: hoy a las 11:00", "button_pending": True}
+                          if "snooze" in name else {"ok": True})
+
+    hub.call_tool = call_tool
+    core.hub = hub
+    deleted, ids = [], iter(range(100, 200))
+
+    async def send(chat_id, text, buttons=None):
+        core.sent.append((chat_id, text, buttons))
+        return [next(ids)]
+
+    async def delete(chat_id, message_id):
+        deleted.append(message_id)
+
+    core.send, core.delete = send, delete
+    client = TestClient(build_app(core), raise_server_exceptions=False)
+    h = {"X-Internal-Token": "test-token"}
+    snooze = lambda label, m: {"text": label, "tool": "todos__snooze_reminder", "args": {"reminder_id": 1, "minutes": m}}  # noqa: E731
+    body = {"user_id": ADMIN, "text": "🚨 Llamar", "group": "reminder:1", "buttons": [
+        {"text": "✅ Hecho", "tool": "todos__update_todo", "args": {"todo_id": 7, "done": True}},
+        {"text": "💤 Aplazar", "options": [snooze("30 min", 30), snooze("1 hora", 60)]}]}
+    for _ in range(3):
+        assert client.post("/notify", json=body, headers=h).status_code == 200         # 100 a 102
+    assert client.post("/notify", json={**body, "buttons": [{"text": "x"}]}, headers=h).status_code == 422
+
+    main = core.sent[1][2]
+    menu = main[1][1]
+    assert menu.startswith("m:") and len(menu.encode()) <= 64
+    options = core.menu_keys(ADMIN, menu)
+    assert [t for t, _ in options] == ["30 min", "1 hora", "← Volver"]
+    assert core.menu_keys(ADMIN, options[-1][1]) == main and calls == []                # volver
+    assert core.menu_keys(GUEST, menu) is None and core.menu_keys(ADMIN, "m:nada") is None
+
+    assert run(core.run_action(ADMIN, options[1][1], 101)) == (True, "💤 Aplazado: hoy a las 11:00")
+    assert calls == [("todos__snooze_reminder", {"reminder_id": 1, "minutes": 60})]
+    assert core.keys_left(options, options[1][1]) == [] and deleted == [100, 102]
+    # Vuelve a llegar y se completa: solo queda el que se completó.
+    client.post("/notify", json=body, headers=h)                                        # 103
+    assert run(core.run_action(ADMIN, core.sent[-1][2][0][1], 103))[0]
+    assert deleted == [100, 102, 101]
+
+
+def test_keyboard_layout():
+    from app.main import _keyboard
+    rows = lambda *d: [len(r) for r in _keyboard([(x, x) for x in d]).inline_keyboard]  # noqa: E731
+    assert rows("a:1", "a:2") == [2] and rows("a:1", "a:2", "a:3") == [1, 1, 1]
+    assert rows("a:1", "a:2", "m:3") == [2, 1] and rows("a:1", "a:2", "a:3", "a:4", "m:5") == [2, 2, 1]

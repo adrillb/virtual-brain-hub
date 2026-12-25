@@ -3,7 +3,7 @@
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import agent
 from .services import ServiceHub
@@ -20,16 +20,19 @@ NO_ACCESS = "No tienes acceso a este bot."
 Sender = Callable[..., Awaitable[list[int] | None]]
 
 ACTION_PREFIX = "a:"
+MENU_PREFIX = "m:"      # botones que solo cambian los botones del mensaje
 
 
 @dataclass
 class Button:
-    """Botón de un aviso: al pulsarlo, el bot ejecuta `tool` (servicio__tool) como el usuario."""
+    """Botón de un aviso: al pulsarlo, el bot ejecuta `tool` (servicio__tool) como el usuario.
+    Con `options` no ejecuta nada: enseña esos botones en el mismo mensaje, con uno para volver."""
 
     text: str
-    tool: str
-    args: dict
+    tool: str = ""
+    args: dict = field(default_factory=dict)
     done_text: str | None = None
+    options: list["Button"] = field(default_factory=list)
 
 
 def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:
@@ -95,8 +98,7 @@ class BotCore:
         chunks = split_message(text)
         keyboard = None
         if buttons:
-            keyboard = [(b.text, ACTION_PREFIX + self.store.save_action(
-                user_id=user_id, tool=b.tool, args=b.args, label=b.text, done_text=b.done_text)) for b in buttons]
+            keyboard = self._save_keyboard(user_id, buttons)
         ids: list[int] = []
         for i, chunk in enumerate(chunks):
             if keyboard and i == len(chunks) - 1:
@@ -105,6 +107,36 @@ class BotCore:
                 ids += await self.send(user_id, chunk) or []
         if group and ids:
             self.store.save_sent(user_id, group, ids)
+
+    def _save_keyboard(self, user_id: str, buttons: list[Button]) -> list[tuple[str, str]]:
+        def action(b: Button) -> tuple[str, str]:
+            return b.text, ACTION_PREFIX + self.store.save_action(
+                user_id=user_id, tool=b.tool, args=b.args, label=b.text, done_text=b.done_text)
+
+        def menu(label: str, keys: list) -> str:
+            return MENU_PREFIX + self.store.save_action(user_id=user_id, tool="", args={"keys": keys}, label=label,
+                                                        done_text=None)
+
+        keys = [(b.text, menu(b.text, [])) if b.options else action(b) for b in buttons]
+        for b, (_, data) in zip(buttons, keys):
+            if b.options:
+                # El menú necesita el teclado completo para volver, así que se rellena al final.
+                options = [*map(action, b.options), ("← Volver", menu("← Volver", keys))]
+                self.store.set_action_args(data.removeprefix(MENU_PREFIX), {"keys": options})
+        return keys
+
+    def menu_keys(self, user_id: str, data: str) -> list[tuple[str, str]] | None:
+        """Botones que debe enseñar el mensaje al pulsar uno de menú; None si no es suyo o ya no existe."""
+        action = self.store.get_action(data.removeprefix(MENU_PREFIX))
+        if action is None or action["user_id"] != user_id or not self.is_allowed(user_id):
+            return None
+        return [(text, d) for text, d in action["args"].get("keys", [])] or None
+
+    def keys_left(self, keys: list[tuple[str, str]], pressed: str) -> list[tuple[str, str]]:
+        """Botones que se quedan tras pulsar uno. Los de un menú son alternativas: se van todos."""
+        if any(d.startswith(MENU_PREFIX) for _, d in keys):
+            return []
+        return [(t, d) for t, d in keys if self.same_tool(d, pressed)]
 
     async def tidy(self, user_id: str, group: str) -> int:
         """Aviso completado fuera del botón (web o por mensaje): deja solo el último. Devuelve los borrados."""
@@ -169,6 +201,11 @@ class BotCore:
             self._restore(user_id, group, rows)
             return False, f"No se pudo: {error}"[:190]
         self.store.mark_action_used(action["token"])
+        # El servicio puede precisar el texto (hasta cuándo se aplaza) y decir que el aviso sigue pendiente.
+        extra = result if isinstance(result, dict) else {}
         if rows:
             await self._delete_others(user_id, rows, message_id)
-        return True, action["done_text"] or "Hecho ✅"
+            if extra.get("button_pending"):      # sigue en el grupo: se borrará cuando se complete
+                batch = next((b for m, b, _ in rows if m == message_id), None)
+                self._restore(user_id, group, [r for r in rows if r[1] == batch])
+        return True, extra.get("button_text") or action["done_text"] or "Hecho ✅"

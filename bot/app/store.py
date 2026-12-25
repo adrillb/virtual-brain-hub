@@ -90,6 +90,10 @@ class InteractionStore:
         action["args"] = json.loads(action["args"])
         return action
 
+    def set_action_args(self, token: str, args: dict) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE actions SET args = ? WHERE token = ?", (json.dumps(args, ensure_ascii=False), token))
+
     def mark_action_used(self, token: str) -> None:
         with self._lock, self._conn:
             self._conn.execute("UPDATE actions SET used_at = ? WHERE token = ?",

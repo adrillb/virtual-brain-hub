@@ -256,7 +256,7 @@ function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTod
       if (!r.next_at?.startsWith(today) && !r.waiting) continue;
       out.push({ key: `r${r.id}`, time: r.next_at?.slice(11, 16) ?? null, kind: "reminder",
         title: r.text || r.todo?.title || "Aviso", urgent: r.urgent,
-        detail: r.waiting ? "esperando que lo confirmes" : r.repeat !== "none" ? r.repeat_label : undefined });
+        detail: r.waiting ? "esperando que lo confirmes" : r.snoozed ? "aplazado" : r.repeat !== "none" ? r.repeat_label : undefined });
     }
     for (const t of todos) {
       if (t.group !== "today" && !t.overdue) continue;

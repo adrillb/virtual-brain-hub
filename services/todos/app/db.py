@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS reminders (
     urgent INTEGER NOT NULL DEFAULT 0,         -- 1 = se repite cada pocos minutos hasta confirmarlo
     nag_at TEXT,                               -- próxima insistencia (local); NULL = no está esperando
     nag_count INTEGER NOT NULL DEFAULT 0,      -- insistencias enviadas desde el último envío
+    snooze_at TEXT,                            -- aplazado hasta (local); NULL = no está aplazado
     source TEXT NOT NULL DEFAULT 'web',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -174,9 +175,14 @@ class Store:
                 # v9: un elemento de la lista de control puede ser otro ToDo.
                 if "linked_id" not in {r[1] for r in self._conn.execute("PRAGMA table_info(todo_items)")}:
                     self._conn.execute("ALTER TABLE todo_items ADD COLUMN linked_id INTEGER REFERENCES todos (id)")
+            if exists and version < 10:
+                # v10: avisos aplazados.
+                if "snooze_at" not in {r[1] for r in self._conn.execute("PRAGMA table_info(reminders)")}:
+                    self._conn.execute("ALTER TABLE reminders ADD COLUMN snooze_at TEXT")
             # v3: todo_items; v4: reminders y meta (tablas nuevas, sin migrar datos); v5: horizon 'date';
-            # v6: avisos urgentes; v7: color de etiquetas; v8: personas (tablas nuevas); v9: enlaces.
-            self._conn.execute("PRAGMA user_version = 9")
+            # v6: avisos urgentes; v7: color de etiquetas; v8: personas (tablas nuevas); v9: enlaces;
+            # v10: avisos aplazados.
+            self._conn.execute("PRAGMA user_version = 10")
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:
@@ -403,12 +409,12 @@ class Store:
     # --- Avisos ----------------------------------------------------------------------------
 
     _REMINDER_COLS = ("id, user_id, text, todo_id, first_at, repeat, next_at, last_sent_at, source, created_at, "
-                      "urgent, nag_at, nag_count")
+                      "urgent, nag_at, nag_count, snooze_at")
 
     def reminders(self, include_finished: bool = True) -> list[dict]:
-        where = "deleted_at IS NULL" + ("" if include_finished else " AND next_at IS NOT NULL")
+        where = "deleted_at IS NULL" + ("" if include_finished else " AND (next_at IS NOT NULL OR snooze_at IS NOT NULL)")
         return self._rows(f"SELECT {self._REMINDER_COLS} FROM reminders WHERE {where} "
-                          "ORDER BY next_at IS NULL, next_at, last_sent_at DESC")
+                          "ORDER BY COALESCE(snooze_at, next_at) IS NULL, COALESCE(snooze_at, next_at), last_sent_at DESC")
 
     def reminder(self, reminder_id: int) -> dict | None:
         rows = self._rows(f"SELECT {self._REMINDER_COLS} FROM reminders WHERE id = ? AND deleted_at IS NULL",
@@ -422,6 +428,10 @@ class Store:
     def nagging_reminders(self, now_local: str) -> list[dict]:
         return self._rows(f"SELECT {self._REMINDER_COLS} FROM reminders WHERE deleted_at IS NULL "
                           "AND nag_at IS NOT NULL AND nag_at <= ? ORDER BY nag_at", (now_local,))
+
+    def snoozed_reminders(self, now_local: str) -> list[dict]:
+        return self._rows(f"SELECT {self._REMINDER_COLS} FROM reminders WHERE deleted_at IS NULL "
+                          "AND snooze_at IS NOT NULL AND snooze_at <= ? ORDER BY snooze_at", (now_local,))
 
     def set_nag(self, reminder_id: int, nag_at: str | None, nag_count: int) -> None:
         with self._lock, self._conn:
@@ -446,8 +456,10 @@ class Store:
     def mark_reminder_sent(self, reminder_id: int, next_at: str | None, sent: bool) -> None:
         with self._lock, self._conn:
             self._conn.execute(
-                "UPDATE reminders SET next_at = ?, last_sent_at = COALESCE(?, last_sent_at) WHERE id = ?",
-                (next_at, _now() if sent else None, reminder_id))
+                # Un envío nuevo sustituye al que estuviera aplazado.
+                "UPDATE reminders SET next_at = ?, last_sent_at = COALESCE(?, last_sent_at),"
+                " snooze_at = CASE WHEN ? THEN NULL ELSE snooze_at END WHERE id = ?",
+                (next_at, _now() if sent else None, sent, reminder_id))
 
     def delete_reminder(self, reminder_id: int) -> None:
         with self._lock, self._conn:

@@ -17,7 +17,7 @@ from telegram.error import BadRequest
 from telegram.ext import Application, CallbackQueryHandler, ContextTypes, MessageHandler, filters
 
 from . import config
-from .core import ACTION_PREFIX, NO_ACCESS, BotCore, split_message
+from .core import ACTION_PREFIX, MENU_PREFIX, NO_ACCESS, BotCore, split_message
 from .http_api import build_app
 from .services import ServiceHub
 from .store import InteractionStore
@@ -105,7 +105,7 @@ def build_handlers(core: BotCore, llm: AsyncOpenAI):
             # Quita el botón y deja constancia en el propio aviso. Los que hacen lo mismo con otra cosa se quedan
             # (varios cumpleaños en un mensaje); las alternativas (✅ Hecho / 👀 Visto) se van con el pulsado.
             rows = query.message.reply_markup.inline_keyboard if query.message.reply_markup else []
-            left = [(b.text, b.callback_data) for row in rows for b in row if core.same_tool(b.callback_data, query.data)]
+            left = core.keys_left([(b.text, b.callback_data) for row in rows for b in row], query.data)
             markup = _keyboard(left) if left else None
             try:
                 await query.edit_message_text(f"{query.message.text_html}\n\n<i>{html.escape(text)}</i>",
@@ -113,6 +113,18 @@ def build_handlers(core: BotCore, llm: AsyncOpenAI):
             except BadRequest as exc:
                 logger.warning("[Botón] no se pudo editar el mensaje: %s", exc)
                 await query.edit_message_reply_markup(markup)
+
+    async def on_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        keys = core.menu_keys(str(query.from_user.id), query.data or "")
+        if keys is None:
+            await query.answer("Este botón ya no es válido.", show_alert=True)
+            return
+        await query.answer()
+        try:
+            await query.edit_message_reply_markup(_keyboard(keys))
+        except BadRequest as exc:      # doble pulsación: ya se estaban viendo
+            logger.info("[Botón] menú sin cambios: %s", exc)
 
     async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         chat = update.effective_chat
@@ -124,6 +136,7 @@ def build_handlers(core: BotCore, llm: AsyncOpenAI):
         MessageHandler(filters.TEXT & ~filters.COMMAND, on_text),
         MessageHandler(filters.VOICE | filters.AUDIO, on_voice),
         CallbackQueryHandler(on_button, pattern=f"^{ACTION_PREFIX}"),
+        CallbackQueryHandler(on_menu, pattern=f"^{MENU_PREFIX}"),
     ]
 
 
@@ -143,9 +156,11 @@ class BackupChannel:
 
 
 def _keyboard(buttons: list[tuple[str, str]]) -> InlineKeyboardMarkup:
-    """Uno o dos botones van en la misma fila; más, uno por fila para que se lea el texto."""
+    """Uno o dos botones van en la misma fila; más, uno por fila para que se lea el texto.
+    Con menú (aplazar) los textos son cortos: de dos en dos."""
     keys = [InlineKeyboardButton(t, callback_data=d) for t, d in buttons]
-    return InlineKeyboardMarkup([keys] if len(keys) <= 2 else [[k] for k in keys])
+    per_row = 2 if len(keys) <= 2 or any(d.startswith(MENU_PREFIX) for _, d in buttons) else 1
+    return InlineKeyboardMarkup([keys[i:i + per_row] for i in range(0, len(keys), per_row)])
 
 
 async def main() -> None:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import calendar
 import logging
 import threading
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import requests
@@ -102,7 +102,12 @@ def describe(r: dict) -> dict:
     out["repeat_label"] = REPEATS[r["repeat"]]
     out["urgent"] = bool(r.get("urgent"))
     out["waiting"] = r.get("nag_at") is not None   # urgente enviado y sin confirmar: sigue insistiendo
-    out["active"] = r["next_at"] is not None or out["waiting"]
+    # next_at es siempre el próximo envío real; series_at, el de la repetición sin contar el aplazado.
+    snooze = out.pop("snooze_at", None)
+    out["snoozed"] = snooze is not None
+    out["series_at"] = r["next_at"]
+    out["next_at"] = min(filter(None, (snooze, r["next_at"])), default=None)
+    out["active"] = out["next_at"] is not None or out["waiting"]
     if r.get("todo_id"):
         todo = lg.store.todo(r["todo_id"])
         out["todo"] = {"id": todo["id"], "title": todo["title"], "done": todo["done_at"] is not None} if todo else None
@@ -178,6 +183,8 @@ def save_reminder(reminder_id: int | None, *, user_id: str, text: str | None = N
         if nxt is None:
             raise ServiceError("invalid_arguments", "Esa hora ya ha pasado: elige una fecha futura.", 422)
         fields["next_at"] = nxt.strftime(FMT)
+        if current is None or fields["next_at"] != current["next_at"]:
+            fields["snooze_at"] = None            # con otra hora, el aplazado ya no cuenta
         fields.update(nag_at=None, nag_count=0)   # reprogramado: deja de insistir en el envío anterior
     if add_todo and current is None and not fields.get("todo_id"):
         if fields["repeat"] != "none":
@@ -240,6 +247,8 @@ def save_todo(todo_id: int | None, *, remind_time: str | None = None, remind_dat
             save_reminder(pending[0]["id"], user_id=pending[0]["user_id"], urgent=remind_urgent)
         if before and todo["due_date"] and before["due_date"] != todo["due_date"]:
             for r in pending:
+                if r["next_at"] is None:        # aplazado: manda la hora que se eligió
+                    continue
                 moved = f"{todo['due_date']} {r['next_at'][11:16]}"
                 if r["next_at"][:10] == before["due_date"] and parse_at(moved) > now_local():
                     save_reminder(r["id"], user_id=r["user_id"], at=moved)
@@ -250,8 +259,39 @@ def ack_reminder(reminder_id: int) -> dict:
     """Confirma un aviso urgente: deja de repetirse (hasta su próximo envío, si se repite)."""
     r = get_reminder(reminder_id)
     lg.store.set_nag(reminder_id, None, 0)
+    lg.store.save_reminder(reminder_id, {"snooze_at": None})
     tidy_messages([r])
     return get_reminder(reminder_id)
+
+
+def snooze_reminder(reminder_id: int, *, minutes: int | None = None, at: str | None = None,
+                    tomorrow_at: str | None = None) -> dict:
+    """Aplaza un aviso: deja de insistir y vuelve a enviarse, entero, a la hora elegida. Si se repite, la serie sigue igual."""
+    r = get_reminder(reminder_id)
+    if r["todo_id"] and (r["todo"] is None or r["todo"]["done"]):
+        raise ServiceError("invalid_arguments", "Ese ToDo ya está hecho o borrado.", 422)
+    now = now_local()
+    if sum(v is not None for v in (minutes, at, tomorrow_at)) != 1:
+        raise ServiceError("invalid_arguments", "Indica hasta cuándo: minutes, at o tomorrow_at.", 422)
+    if minutes is not None:
+        if not 1 <= int(minutes) <= 366 * 24 * 60:
+            raise ServiceError("invalid_arguments", "Los minutos deben estar entre 1 y un año.", 422)
+        until = now + timedelta(minutes=int(minutes))
+    elif at is not None:
+        until = parse_at(at)
+    else:
+        until = parse_at(f"{now.date() + timedelta(days=1)} {_clean_time(tomorrow_at)}")
+    if until <= now:
+        raise ServiceError("invalid_arguments", "Esa hora ya ha pasado: elige una fecha futura.", 422)
+    fields = {"snooze_at": until.strftime(FMT), "nag_at": None, "nag_count": 0}
+    if r["repeat"] == "none":
+        fields["next_at"] = None      # de una vez y aún sin enviar: aplazarlo es moverlo
+    lg.store.save_reminder(reminder_id, fields)
+    return get_reminder(reminder_id)
+
+
+def recently_sent(r: dict, hours: int = 12) -> bool:
+    return bool(r["last_sent_at"]) and datetime.now(UTC) - datetime.fromisoformat(r["last_sent_at"]) < timedelta(hours=hours)
 
 
 def set_todo_done(todo_id: int, done: bool) -> dict:
@@ -262,13 +302,19 @@ def set_todo_done(todo_id: int, done: bool) -> dict:
     return todo
 
 
+def _grouped(r: dict) -> bool:
+    """Avisos que pueden dejar varios mensajes de lo mismo: los urgentes y los aplazados de una sola vez.
+    Uno normal que se repite no: el de ayer y el de hoy son cosas distintas."""
+    return bool(r.get("urgent")) or r["repeat"] == "none"
+
+
 def message_group(reminder_id: int) -> str:
     return f"reminder:{reminder_id}"
 
 
 def tidy_messages(reminders: list[dict]) -> None:
     """Pide al bot que borre las repeticiones. En segundo plano: completar no espera a Telegram ni falla por él."""
-    pending = [r for r in reminders if r.get("urgent")]
+    pending = [r for r in reminders if _grouped(r)]
     if pending and config.BOT_URL:
         threading.Thread(target=_post_tidy, args=(pending,), daemon=True).start()
 
@@ -306,6 +352,17 @@ def ack_button(reminder_id: int, text: str = "✅ Hecho") -> dict:
             "done_text": "✅ Aviso confirmado"}
 
 
+SNOOZE_OPTIONS = [("30 min", {"minutes": 30}), ("1 hora", {"minutes": 60}), ("3 horas", {"minutes": 180}),
+                  ("Mañana a las 9:00", {"tomorrow_at": "09:00"})]
+
+
+def snooze_button(reminder_id: int) -> dict:
+    """Botón que abre las opciones para aplazar, en el mismo mensaje."""
+    return {"text": "💤 Aplazar", "options": [
+        {"text": label, "tool": "todos__snooze_reminder", "args": {"reminder_id": reminder_id, **args},
+         "done_text": "💤 Aviso aplazado"} for label, args in SNOOZE_OPTIONS]}
+
+
 def reminder_message(r: dict, nag: int = 0) -> dict | None:
     """Texto y botones del aviso (nag = número de insistencia de un urgente; 0 = el envío normal).
     None si su ToDo ya está hecho o borrado (no tiene sentido avisar)."""
@@ -327,13 +384,14 @@ def reminder_message(r: dict, nag: int = 0) -> dict | None:
         lines.append(f"{icon} {r['text']}")
         if r.get("urgent"):
             buttons.append(ack_button(r["id"]))
+    buttons.append(snooze_button(r["id"]))
     if r["repeat"] != "none" and not nag:
         lines.append(f"🔁 {REPEATS[r['repeat']]}")
     if r.get("urgent"):
         lines.append(f"Urgente: te lo repito cada {st.get()['nag_minutes']} min hasta que lo confirmes"
                      + (f" (aviso nº {nag + 1})." if nag else "."))
     message = {"user_id": r["user_id"], "text": "\n".join(lines), "buttons": buttons}
-    if r.get("urgent"):
+    if _grouped(r):
         message["group"] = message_group(r["id"])
     return message
 
@@ -386,6 +444,24 @@ def tick(now: datetime | None = None, send=_post_notify) -> dict:
             report["failed"].append(r["id"])
             continue
         lg.store.mark_reminder_sent(r["id"], nxt_s, sent=True)
+        report["sent"].append(r["id"])
+        if r.get("urgent"):
+            lg.store.set_nag(r["id"], (now + timedelta(minutes=nag_minutes)).strftime(FMT), 0)
+
+    # Aplazados: se envían como la primera vez. Sin LATE_LIMIT: si la Pi estuvo apagada, llegan al volver.
+    for r in lg.store.snoozed_reminders(now_s):
+        message = reminder_message(r)
+        if message is None:                      # ToDo hecho o borrado mientras tanto
+            lg.store.save_reminder(r["id"], {"snooze_at": None})
+            report["skipped"].append(r["id"])
+            continue
+        try:
+            send(message)
+        except Exception:
+            logger.exception("[Avisos] no se pudo enviar el aviso aplazado %s", r["id"])
+            report["failed"].append(r["id"])
+            continue
+        lg.store.mark_reminder_sent(r["id"], r["next_at"], sent=True)
         report["sent"].append(r["id"])
         if r.get("urgent"):
             lg.store.set_nag(r["id"], (now + timedelta(minutes=nag_minutes)).strftime(FMT), 0)

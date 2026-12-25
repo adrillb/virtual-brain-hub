@@ -342,6 +342,10 @@ SQLite, nunca con `cp`. Una copia ronda los 100 KB (BD ~70 KB + logs ~25 KB, com
   Pi: así no aparecen ToDos incompletos en la lista. Cerrar lo conserva; Descartar lo borra.
 - **Avisos urgentes:** los mensajes de un aviso comparten `group`; al completarlo o marcarlo como visto, el bot borra
   las repeticiones y deja el pulsado (o el último, si se completa desde la web). Telegram solo deja borrar 48 h.
+- **Aplazar** (2026-12-25): todos los avisos llevan «💤 Aplazar», que cambia los botones del mensaje por 30 min, 1 hora,
+  3 horas o mañana a las 9:00; por mensaje vale cualquier hora (`snooze_reminder`). Se guarda en `reminders.snooze_at`: deja de insistir y
+  vuelve entero a esa hora (un urgente, insistiendo otra vez), aunque la Pi haya estado apagada. No mueve la serie de los
+  que se repiten; si el siguiente llega antes, lo sustituye. El mensaje aplazado se borra al completar el aviso.
 - **Gastos por repartir** (`split_pending`): se marcan donde se elige la deuda y cuentan con el importe que tengan. La
   app enseña cuántos quedan y hay un mensaje semanal (domingo a las 20:00, en Ajustes › Finanzas).
 

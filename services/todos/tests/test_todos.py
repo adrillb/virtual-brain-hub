@@ -34,7 +34,7 @@ def test_only_owner():
     assert client.get("/api/todos").status_code == 401
     assert client.get("/api/todos", headers=h(OTHER)).status_code == 403
     assert client.get("/tools", headers=h(OTHER)).json()["tools"] == []
-    assert len(client.get("/tools", headers=h()).json()["tools"]) == 12   # 5 de ToDos/Objetivos + 4 de avisos + 3 de cumpleaños
+    assert len(client.get("/tools", headers=h()).json()["tools"]) == 13   # 5 de ToDos/Objetivos + 4 de avisos + 3 de cumpleaños
 
 
 def test_groups_follow_the_date():
@@ -298,8 +298,9 @@ def test_migration_v8_to_v9(tmp_path):
     s = Store(path)
     tid = s.save_todo(None, {"title": "a", "horizon": "long_term", "due_date": None}, None, "web", [{"title": "i", "done": True}])
     s._conn.execute("ALTER TABLE todo_items DROP COLUMN linked_id")
+    s._conn.execute("ALTER TABLE reminders DROP COLUMN snooze_at")
     s._conn.execute("PRAGMA user_version = 8")
     s._conn.commit()
     s._conn.close()
     assert Store(path).todo(tid)["items"][0]["done"] is True
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 9
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 10

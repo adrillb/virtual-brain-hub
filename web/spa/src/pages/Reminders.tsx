@@ -22,7 +22,9 @@ export interface Reminder {
   todo_id: number | null;
   todo: { id: number; title: string; done: boolean } | null;
   first_at: string; // 'YYYY-MM-DDTHH:MM' local
-  next_at: string | null; // null = ya no quedan envíos
+  next_at: string | null; // próximo envío, contando el aplazado; null = ya no quedan
+  series_at: string | null; // el de la repetición, sin contar el aplazado
+  snoozed: boolean;
   last_sent_at: string | null;
   repeat: Repeat;
   repeat_label: string;
@@ -321,7 +323,7 @@ export function RemindersView() {
       <ReminderModal opened={!!editing} title={editing?.active === false ? "Reactivar aviso" : "Editar aviso"}
         submitLabel={editing?.active === false ? "Reactivar" : "Guardar"}
         todos={todos} onClose={() => setEditing(null)} onSaved={reload}
-        initial={editing ? { id: editing.id, text: editing.text, at: editing.next_at ?? reactivateAt(editing.first_at),
+        initial={editing ? { id: editing.id, text: editing.text, at: (editing.repeat === "none" ? editing.next_at : editing.series_at) ?? reactivateAt(editing.first_at),
           repeat: editing.repeat, todo_id: editing.todo_id, urgent: editing.urgent } : undefined} />
     </>
   );
@@ -342,7 +344,7 @@ function ReminderRow({ r, onEdit, onDelete, onAck }: {
         </Text>
         <Group gap={6} mt={2}>
           <Text size="xs" c="dimmed">
-            {r.active ? whenText(r.next_at) : r.last_sent_at ? `Enviado ${sentText(r.last_sent_at)}` : "No se envió"}
+            {r.snoozed ? `Aplazado: ${whenText(r.next_at)}` : r.active && r.next_at ? whenText(r.next_at) : r.waiting ? "Enviado" : r.last_sent_at ? `Enviado ${sentText(r.last_sent_at)}` : "No se envió"}
           </Text>
           {r.repeat !== "none" && (
             <Group gap={2}><IconRepeat size={12} color="var(--mantine-color-dimmed)" /><Text size="xs" c="dimmed">{r.repeat_label}</Text></Group>

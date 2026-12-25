@@ -59,7 +59,7 @@ def test_tick_sends_once_repeats_and_skips():
     by_text = {m["text"].splitlines()[0]: m for m in sent}
     assert by_text["⏰ Pagar IBI"]["buttons"][0]["args"] == {"todo_id": todo["id"], "done": True}
     assert "recibo" in by_text["⏰ Pagar IBI"]["text"]
-    assert by_text["⏰ Pastilla"]["buttons"] == [] and "🔁 Cada día" in by_text["⏰ Pastilla"]["text"]
+    assert [b["text"] for b in by_text["⏰ Pastilla"]["buttons"]] == ["💤 Aplazar"] and "🔁 Cada día" in by_text["⏰ Pastilla"]["text"]
 
     # No se repite en la misma vuelta; el puntual queda terminado y el diario pasa a mañana.
     assert rm.tick(when + timedelta(minutes=1), send=sent.append)["sent"] == []
@@ -254,7 +254,8 @@ def test_urgent_reminder_nags_until_acked():
     rm.tick(t0, send=sent.append)
     first = sent[-1]
     assert first["text"].startswith("🚨") and "cada 10 min" in first["text"]
-    assert first["buttons"] == [{"text": "✅ Hecho", "tool": "todos__ack_reminder", "args": {"reminder_id": r["id"]},
+    assert [o["args"] for o in first["buttons"][1]["options"]][0] == {"reminder_id": r["id"], "minutes": 30}
+    assert first["buttons"][:1] == [{"text": "✅ Hecho", "tool": "todos__ack_reminder", "args": {"reminder_id": r["id"]},
                                  "done_text": "✅ Aviso confirmado"}]
     assert rm.get_reminder(r["id"])["waiting"] and rm.get_reminder(r["id"])["active"]
     assert rm.tick(t0 + timedelta(minutes=9), send=sent.append)["nagged"] == []          # aún no
@@ -275,7 +276,7 @@ def test_urgent_todo_reminder_stops_when_done_and_has_limit(monkeypatch):
     sent = []
     t0 = D(f"{_day(1)} 09:00")
     rm.tick(t0, send=sent.append)
-    assert [b["text"] for b in sent[-1]["buttons"]] == ["✅ Hecho", "👀 Visto"]
+    assert [b["text"] for b in sent[-1]["buttons"]] == ["✅ Hecho", "👀 Visto", "💤 Aplazar"]
     post("todos/done", {"id": t["id"]})                                      # hecho desde la web
     assert rm.tick(t0 + timedelta(minutes=10), send=sent.append)["nagged"] == []
     assert not rm.get_reminder(r["id"])["waiting"]
@@ -299,10 +300,103 @@ def test_done_or_seen_tidies_urgent_messages(monkeypatch):
     todo = lg.save_todo(None, title="Pagar", horizon="long_term")
     at = (rm.now_local() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
     urgent = rm.save_reminder(None, user_id="42", at=at, todo_id=todo["id"], urgent=True)
-    normal = rm.save_reminder(None, user_id="42", at=at, todo_id=todo["id"])
+    normal = rm.save_reminder(None, user_id="42", at=at, todo_id=todo["id"], repeat="daily")
     assert rm.reminder_message(lg.store.reminder(urgent["id"]))["group"] == f"reminder:{urgent['id']}"
     assert "group" not in rm.reminder_message(lg.store.reminder(normal["id"]))
     rm.ack_reminder(urgent["id"])
     rm.set_todo_done(todo["id"], True)
     rm.set_todo_done(todo["id"], False)      # reabrirlo no borra nada
     assert asked == [[urgent["id"]], [urgent["id"]]]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Reloj que se mueve a mano: lo que se aplaza se cuenta desde esa hora."""
+    class Clock:
+        now = rm.now_local()
+    monkeypatch.setattr(rm, "now_local", lambda: Clock.now)
+    return Clock
+
+
+def test_snooze_urgent_stops_nagging_and_comes_back(clock):
+    todo = lg.save_todo(None, title="Llamar", horizon="long_term")
+    at = _future(1, "10:00")
+    r = rm.save_reminder(None, user_id="42", at=at, todo_id=todo["id"], urgent=True)
+    sent = []
+    t0 = clock.now = D(at)
+    rm.tick(t0, send=sent.append)
+    clock.now = t0 + timedelta(minutes=5)
+    out = call("snooze_reminder", {"reminder_id": r["id"], "minutes": 60}).json()["result"]
+    assert out["button_pending"] and out["button_text"].startswith("💤 Aplazado: ") and out["button_text"].endswith("11:05")
+    r = rm.get_reminder(r["id"])
+    assert r["snoozed"] and r["active"] and not r["waiting"] and r["next_at"].endswith("T11:05")
+    for m in (10, 30, 64):
+        report = rm.tick(t0 + timedelta(minutes=m), send=sent.append)
+        assert not report["sent"] and not report["nagged"]
+    assert rm.tick(t0 + timedelta(minutes=65), send=sent.append)["sent"] == [r["id"]]
+    assert "aviso nº" not in sent[-1]["text"] and sent[-1]["buttons"][-1]["text"] == "💤 Aplazar"
+    assert rm.tick(t0 + timedelta(minutes=75), send=sent.append)["nagged"] == [r["id"]]      # vuelve a insistir
+    assert len(sent) == 3
+    # Hecho mientras está aplazado: no vuelve, y ya no se puede aplazar.
+    rm.snooze_reminder(r["id"], minutes=30)
+    rm.set_todo_done(todo["id"], True)
+    assert rm.tick(t0 + timedelta(minutes=120), send=sent.append)["sent"] == [] and len(sent) == 3
+    assert not rm.get_reminder(r["id"])["active"]
+    assert post("todos/done", {"id": todo["id"]}).status_code == 200
+    with pytest.raises(rm.ServiceError):
+        rm.snooze_reminder(r["id"], minutes=30)
+
+
+def test_snooze_normal_survives_failures_and_long_downtime(clock):
+    at = _future(1, "10:00")
+    r = rm.save_reminder(None, user_id="42", at=at, text="Regar")
+    sent = []
+    t0 = clock.now = D(at)
+    rm.tick(t0, send=sent.append)
+    assert not rm.get_reminder(r["id"])["active"]
+    assert rm.snooze_reminder(r["id"], tomorrow_at="09:00")["next_at"] == f"{t0.date() + timedelta(days=1)}T09:00"
+
+    def broken(_):
+        raise RuntimeError("sin red")
+    late = t0 + timedelta(days=3)                       # la Pi apagada más de 12 h: llega igual
+    assert rm.tick(late, send=broken)["failed"] == [r["id"]]
+    assert rm.tick(late, send=sent.append)["sent"] == [r["id"]]
+    assert rm.tick(late, send=sent.append)["sent"] == [] and not rm.get_reminder(r["id"])["active"]
+
+
+def test_snooze_keeps_the_series(clock):
+    at = _future(1, "10:00")
+    r = rm.save_reminder(None, user_id="42", at=at, text="Pastilla", repeat="daily")
+    sent = []
+    t0 = clock.now = D(at)
+    rm.tick(t0, send=sent.append)
+    s = rm.snooze_reminder(r["id"], minutes=30)
+    assert s["next_at"].endswith("T10:30") and s["series_at"] == f"{t0.date() + timedelta(days=1)}T10:00"
+    # Cambiar solo el texto (la web reenvía la hora de la serie) no pierde el aplazado.
+    assert rm.save_reminder(r["id"], user_id="42", text="Pastillas", at=s["series_at"])["snoozed"]
+    rm.tick(t0 + timedelta(minutes=30), send=sent.append)
+    s = rm.get_reminder(r["id"])
+    assert len(sent) == 2 and not s["snoozed"] and s["next_at"] == s["series_at"]
+    # Si el siguiente de la serie llega antes, sustituye al aplazado: no llegan los dos.
+    rm.snooze_reminder(r["id"], minutes=60 * 24 + 60)
+    assert rm.tick(t0 + timedelta(days=1), send=sent.append)["sent"] == [r["id"]]
+    assert rm.tick(t0 + timedelta(days=1, hours=2), send=sent.append)["sent"] == [] and len(sent) == 3
+
+
+def test_snooze_validation_and_todo_edits(clock):
+    todo = lg.save_todo(None, title="Pagar", horizon="date", due_date=_day(1))
+    at = f"{_day(1)} 10:00"
+    r = rm.save_reminder(None, user_id="42", at=at, todo_id=todo["id"])
+    clock.now = D(at)
+    rm.tick(clock.now, send=lambda m: None)
+    for bad in ({}, {"minutes": 0}, {"minutes": 5, "tomorrow_at": "09:00"}, {"at": "2020-01-01 10:00"}, {"tomorrow_at": "25:00"}):
+        with pytest.raises(rm.ServiceError):
+            rm.snooze_reminder(r["id"], **bad)
+    with pytest.raises(rm.ServiceError):
+        rm.snooze_reminder(9999, minutes=5)
+    rm.snooze_reminder(r["id"], at=f"{_day(2)} 12:00")
+    rm.save_todo(todo["id"], horizon="date", due_date=_day(4))           # mover el ToDo no toca lo aplazado
+    assert rm.get_reminder(r["id"])["next_at"] == f"{_day(2)}T12:00"
+    rm.save_todo(todo["id"], remind_time="08:00", remind_date=_day(3))   # otra hora de aviso sí lo sustituye
+    moved = rm.get_reminder(r["id"])
+    assert moved["next_at"] == f"{_day(3)}T08:00" and not moved["snoozed"]

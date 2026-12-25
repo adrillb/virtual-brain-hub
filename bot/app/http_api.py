@@ -13,17 +13,29 @@ from .core import BotCore, Button
 from .openai_usage import OpenAIUsage
 
 
-class ButtonIn(BaseModel):
+class OptionIn(BaseModel):
     text: str = Field(min_length=1, max_length=40)
     tool: str = Field(min_length=3, max_length=100)   # servicio__tool
     args: dict = Field(default_factory=dict)
     done_text: str | None = Field(default=None, max_length=150)
 
+    def button(self) -> Button:
+        return Button(**self.model_dump())
+
+
+class MenuIn(BaseModel):
+    """Botón que abre otros en el mismo mensaje."""
+    text: str = Field(min_length=1, max_length=40)
+    options: list[OptionIn] = Field(min_length=1, max_length=8)
+
+    def button(self) -> Button:
+        return Button(text=self.text, options=[o.button() for o in self.options])
+
 
 class Notification(BaseModel):
     user_id: str = Field(min_length=1)
     text: str = Field(min_length=1)
-    buttons: list[ButtonIn] = Field(default_factory=list, max_length=8)
+    buttons: list[OptionIn | MenuIn] = Field(default_factory=list, max_length=8)
     group: str | None = Field(default=None, min_length=1, max_length=80)   # repeticiones de un mismo aviso
 
 
@@ -52,7 +64,7 @@ def build_app(core: BotCore, lifespan=None, openai_usage: OpenAIUsage | None = N
         if not core.is_allowed(body.user_id):
             raise ServiceError("unknown_user", f"El usuario {body.user_id} no está registrado en el bot", 404)
         try:
-            await core.notify(body.user_id, body.text, [Button(**b.model_dump()) for b in body.buttons] or None,
+            await core.notify(body.user_id, body.text, [b.button() for b in body.buttons] or None,
                               body.group)
         except Exception as exc:
             raise ServiceError("telegram_error", f"Telegram rechazó el mensaje: {exc}", 502)
