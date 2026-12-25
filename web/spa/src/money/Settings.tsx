@@ -42,9 +42,7 @@ interface Goal {
   id: string;
   name: string;
   price_cents: number;
-  saved_cents: number; // puesto a mano
-  linked_cents: number; // de los ahorros enlazados
-  linked_count: number;
+  linked_cents: number; // lo que suman sus ahorros enlazados
   done: number;
 }
 
@@ -339,11 +337,10 @@ function Goals({ goals, setGoals, run }: { goals: Goal[]; setGoals: (g: Goal[]) 
 
   return (
     <>
-      <p className="money-hint">Cosas que quieres hacer o comprar, con lo que llevas ahorrado para cada una. Al apuntar un ahorro puedes enlazarlo a una, y se suma aquí solo.</p>
+      <p className="money-hint">Cosas que quieres hacer o comprar, con lo que llevas ahorrado para cada una: la suma de los ahorros que le enlaces al apuntarlos.</p>
       {goals.length === 0 && <p className="money-empty-text">La bucket list está vacía.</p>}
       {goals.map((g) => {
-        const saved = g.saved_cents + g.linked_cents;
-        const progress = g.price_cents ? Math.min(saved / g.price_cents, 1) : 0;
+        const progress = g.price_cents ? Math.min(g.linked_cents / g.price_cents, 1) : 0;
         return (
           <section key={g.id} className={`money-card ${g.done ? "is-done" : ""}`}>
             <div className="money-row">
@@ -353,24 +350,14 @@ function Goals({ goals, setGoals, run }: { goals: Goal[]; setGoals: (g: Goal[]) 
               </button>
               <span className="money-row-name">
                 {g.name}
-                {g.price_cents > 0 && saved > 0 && <small>Llevas <Money value={saved} /> · {Math.round(progress * 100)}%</small>}
+                {g.linked_cents > 0 && <small>Llevas <Money value={g.linked_cents} />{g.price_cents > 0 && ` · ${Math.round(progress * 100)}%`}</small>}
               </span>
               <EuroInput cents={g.price_cents} placeholder="Precio" onSave={(v) => save({ ...g, price_cents: v }, "Guardado")} />
               <button className="money-row-del" aria-label={`Borrar ${g.name}`}
-                onClick={async () => await askDelete(`¿Borrar «${g.name}»?`, g.linked_count ? "Sus ahorros se quedan, sin enlazar." : undefined) &&
+                onClick={async () => await askDelete(`¿Borrar «${g.name}»?`, g.linked_cents ? "Sus ahorros se quedan, sin enlazar." : undefined) &&
                   run(() => api.post<{ goals: Goal[] }>("/api/finances/goals/delete", { id: g.id }), apply, "Borrado")}>
                 <IconTrash size={18} />
               </button>
-            </div>
-            {g.linked_count > 0 && (
-              <div className="money-row money-row-small">
-                <span className="money-row-name"><small>{g.linked_count === 1 ? "1 ahorro enlazado" : `${g.linked_count} ahorros enlazados`}</small></span>
-                <Money value={g.linked_cents} />
-              </div>
-            )}
-            <div className="money-row money-row-small">
-              <span className="money-row-name"><small>{g.linked_count > 0 ? "Añadido a mano" : "Ahorrado"}</small></span>
-              <EuroInput cents={g.saved_cents} onSave={(v) => save({ ...g, saved_cents: v }, "Guardado")} />
             </div>
             {g.price_cents > 0 && <div className="money-progress"><span style={{ width: `${progress * 100}%` }} /></div>}
           </section>

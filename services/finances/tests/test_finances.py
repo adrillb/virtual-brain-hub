@@ -177,7 +177,7 @@ def test_debts_and_payments():
 def test_goals_start_empty_and_save():
     assert client.get("/api/goals", headers=h()).json() == {"goals": []}
     g = client.post("/api/goals", json={"name": "Parapente", "price_cents": 120000}, headers=h()).json()["goals"]
-    assert g[0]["name"] == "Parapente" and g[0]["saved_cents"] == 0
+    assert g[0]["name"] == "Parapente" and g[0]["linked_cents"] == 0
 
 
 def test_dashboard():
@@ -522,7 +522,7 @@ def test_migration_splits_fuel_and_retires_toiletry(tmp_path):
         saved = json.loads(s.get_meta("settings"))["categories"]
         assert saved["names"] == {"health": "Médico"} and saved["slots"] == ["clothes", "fuel"] + slots[2:]
         s._conn.close()
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 8
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 9
 
 
 def test_migration_puts_fuel_in_an_empty_slot_if_toiletry_was_hidden(tmp_path):
@@ -550,12 +550,12 @@ def test_fuel_names_and_retired_category():
 def test_savings_linked_to_bucket_list():
     def goal(name="Kayak"):
         gid = str(uuid.uuid4())
-        client.post("/api/goals", json={"id": gid, "name": name, "price_cents": 20000, "saved_cents": 1000}, headers=h())
+        client.post("/api/goals", json={"id": gid, "name": name, "price_cents": 20000}, headers=h())
         return gid
 
     def state(gid):
         g = next(g for g in client.get("/api/goals", headers=h()).json()["goals"] if g["id"] == gid)
-        return g["saved_cents"], g["linked_cents"], g["linked_count"]
+        return g["linked_cents"]
 
     def link(t):
         return next(r["goal_id"] for r in client.get("/api/transactions", headers=h()).json()["transactions"] if r["id"] == t["id"])
@@ -564,21 +564,21 @@ def test_savings_linked_to_bucket_list():
     t = txn(type="set_aside", category="to_savings", cents=5000, goal_id=a)
     _save(t)
     _save(t)                                                            # reenvío: no suma dos veces
-    assert state(a) == (1000, 5000, 1) and state(b) == (1000, 0, 0)
+    assert state(a) == 5000 and state(b) == 0
     _save({**{k: v for k, v in t.items() if k != "goal_id"}, "cents": 7000})    # cliente sin actualizar
-    assert state(a) == (1000, 7000, 1)
+    assert state(a) == 7000
     client.post("/api/goals", json={"id": a, "name": "Kayak", "price_cents": 30000, "saved_cents": 2000}, headers=h())
-    assert state(a) == (2000, 7000, 1)                                  # lo puesto a mano va aparte
+    assert state(a) == 7000                                             # una app sin actualizar aún lo manda: se ignora
     _save({**t, "goal_id": b})
-    assert state(a)[1] == 0 and state(b)[1] == 5000
+    assert state(a) == 0 and state(b) == 5000
     _save({**t, "goal_id": None})
-    assert state(b)[1] == 0
+    assert state(b) == 0
     _save(t)
     _save({**t, "category": "to_investment"})                           # la inversión no suma
-    assert state(a)[1] == 0 and link(t) is None
+    assert state(a) == 0 and link(t) is None
     _save(t)
     client.post("/api/transactions/delete", json={"ids": [t["id"]]}, headers=h())
-    assert state(a)[1] == 0
+    assert state(a) == 0
     t = txn(type="set_aside", category="to_savings", goal_id=a)
     _save(t)
     client.post("/api/goals/delete", json={"id": a}, headers=h())
@@ -588,3 +588,22 @@ def test_savings_linked_to_bucket_list():
     e = txn(goal_id=b)
     _save(e)
     assert link(e) is None
+
+
+def test_migration_to_v9_drops_manual_savings(tmp_path):
+    import sqlite3
+
+    from app import db
+    path = tmp_path / "v8.db"
+    s = db.Store(path)
+    s._conn.executescript("""ALTER TABLE goals ADD COLUMN saved_cents INTEGER NOT NULL DEFAULT 0 CHECK (saved_cents >= 0);
+        INSERT INTO goals (id, name, price_cents, done, created_at) VALUES ('g', 'Kayak', 20000, 0, 'x');
+        INSERT INTO transactions (id, date, type, category, cents, created_at, updated_at, goal_id)
+            VALUES ('t', '2026-12-01', 'set_aside', 'to_savings', 500, 'x', 'x', 'g');
+        PRAGMA user_version = 8;""")
+    s._conn.close()
+    for _ in range(2):
+        s = db.Store(path)
+        assert s.goals() == [{"id": "g", "name": "Kayak", "price_cents": 20000, "done": 0, "linked_cents": 500}]
+        s._conn.close()
+    assert "saved_cents" not in [r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(goals)")]

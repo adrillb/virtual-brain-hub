@@ -126,7 +126,6 @@ class GoalBody(BaseModel):
     id: str | None = None
     name: str
     price_cents: int = 0
-    saved_cents: int = 0
     done: bool = False
 
 

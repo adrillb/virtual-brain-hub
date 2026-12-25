@@ -74,7 +74,6 @@ CREATE TABLE IF NOT EXISTS goals (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
-    saved_cents INTEGER NOT NULL DEFAULT 0 CHECK (saved_cents >= 0),
     done INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     deleted_at TEXT
@@ -164,7 +163,10 @@ class Store:
             # v4: nóminas, sueldos y datos de la renta (tablas nuevas, sin migrar datos).
             if exists and version < 7:
                 self._split_fuel()
-            self._conn.execute("PRAGMA user_version = 8")
+            # v9: lo ahorrado para un elemento de la bucket list sale solo de sus ahorros enlazados, no a mano.
+            if "saved_cents" in [r[1] for r in self._conn.execute("PRAGMA table_info(goals)")]:
+                self._conn.execute("ALTER TABLE goals DROP COLUMN saved_cents")
+            self._conn.execute("PRAGMA user_version = 9")
 
     def _split_fuel(self) -> None:
         """v7: Combustible sale de Vehículos (según la nota) e Higiene pasa a Salud, con su presupuesto."""
@@ -433,18 +435,18 @@ class Store:
     # --- Bucket list ------------------------------------------------------------------------
 
     def goals(self) -> list[dict]:
-        """saved_cents es lo puesto a mano; linked_cents, lo que suman los ahorros enlazados (se calcula siempre)."""
-        return self._rows("SELECT g.id, g.name, g.price_cents, g.saved_cents, g.done,"
-                          " COALESCE(SUM(t.cents), 0) AS linked_cents, COUNT(t.id) AS linked_count FROM goals g"
+        """linked_cents: lo que suman sus ahorros enlazados (se calcula siempre)."""
+        return self._rows("SELECT g.id, g.name, g.price_cents, g.done,"
+                          " COALESCE(SUM(t.cents), 0) AS linked_cents FROM goals g"
                           " LEFT JOIN transactions t ON t.goal_id = g.id AND t.deleted_at IS NULL"
                           " WHERE g.deleted_at IS NULL GROUP BY g.id ORDER BY g.done, g.created_at")
 
     def upsert_goal(self, g: dict) -> None:
         self._exec(
-            "INSERT INTO goals (id, name, price_cents, saved_cents, done, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+            "INSERT INTO goals (id, name, price_cents, done, created_at) VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT (id) DO UPDATE SET name = excluded.name, price_cents = excluded.price_cents,"
-            " saved_cents = excluded.saved_cents, done = excluded.done WHERE goals.deleted_at IS NULL",
-            (g["id"], g["name"], g["price_cents"], g.get("saved_cents", 0), int(bool(g.get("done"))), _now()),
+            " done = excluded.done WHERE goals.deleted_at IS NULL",
+            (g["id"], g["name"], g["price_cents"], int(bool(g.get("done"))), _now()),
         )
 
     def delete_goal(self, goal_id: str) -> int:

@@ -115,7 +115,6 @@ def save_goal(g: dict) -> list[dict]:
         raise ServiceError("invalid_arguments", "Falta el nombre", 422)
     store.upsert_goal({"id": fin.check_uuid(g.get("id")), "name": name,
                        "price_cents": fin.check_cents(g.get("price_cents", 0), allow_zero=True),
-                       "saved_cents": fin.check_cents(g.get("saved_cents", 0), allow_zero=True),
                        "done": bool(g.get("done"))})
     return store.goals()
 
