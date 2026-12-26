@@ -726,13 +726,14 @@ function useFolded(id: number, done: boolean) {
   return [folded, toggle] as const;
 }
 
+const dayText = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
+
 // Cuándo se creó, se cambió y se completó. Solo se ve al abrir el ToDo, para no cargar la lista.
 // El cambio se calla si fue el mismo día en que se creó o se completó: no diría nada nuevo.
 function datesText(t: Todo): string {
-  const day = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
-  const created = day(t.created_at);
-  const updated = t.updated_at ? day(t.updated_at) : created;
-  const done = t.done_at ? day(t.done_at) : null;
+  const created = dayText(t.created_at);
+  const updated = t.updated_at ? dayText(t.updated_at) : created;
+  const done = t.done_at ? dayText(t.done_at) : null;
   return [`Creado: ${created}`, updated !== created && updated !== done && `Modificado: ${updated}`, done && `Completado: ${done}`]
     .filter(Boolean).join(" · ");
 }
@@ -811,8 +812,9 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
             <Text size="xs" c="dimmed" truncate>Parte de «{t.parent.title}»</Text>
           </Group>
         )}
-        {(t.tags.length > 0 || reminder || (due && !t.done_at)) && (
+        {(t.tags.length > 0 || reminder || due || t.done_at) && (
           <Group gap={4} mt={2}>
+            {t.done_at && <Text size="xs" c="dimmed">Completado: {dayText(t.done_at)}</Text>}
             {due && !t.done_at && (
               <Text size="xs" c={t.overdue ? "red" : "dimmed"} fw={t.overdue ? 600 : undefined}>{due}</Text>
             )}
