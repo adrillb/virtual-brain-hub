@@ -402,6 +402,7 @@ Sistema muestra el recuento (30 días y total) y los últimos. Se desactiva en A
 
 ### Cambios del 23/12/2026
 - **Inicio**: Ajustes, siempre la última tarjeta. La que queda sola en su fila ocupa todo el ancho y es más baja (CSS, se recoloca sola).
+- **ToDos**: la lista de control se ordena arrastrando; filtro por varias etiquetas (alguna o todas); cuándo se creó, se modificó y se completó, al abrirlo.
 - **ToDos**: la lista de control se guarda al momento al editar; filtro "Sin etiqueta"; aviso opcional con cualquier plazo (`remind_time`, `remind_date`, `remind_off`).
 - **Sistema**: gráfica de la conexión. `web/gateway/app/network.py` hace 5 pings por minuto a internet y al router, guarda 90 días en `network.db` (fuera de git y de las copias) y separa los cortes de la wifi de los de la operadora.
 - **Gastos**: un gasto se enlaza a una deuda (`transactions.debt_id`, `debt_payments.txn_id`); el servicio mantiene el pago igual que el gasto. Al enlazar se aprovecha un pago a mano del mismo importe a 3 días como mucho. Sugerencias de nota con el historial, en local.

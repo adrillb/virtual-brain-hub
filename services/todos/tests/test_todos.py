@@ -304,3 +304,44 @@ def test_migration_v8_to_v9(tmp_path):
     s._conn.close()
     assert Store(path).todo(tid)["items"][0]["done"] is True
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 10
+
+
+def test_done_filtered_by_several_tags():
+    for title, tags in (("A", ["casa"]), ("B", ["Casa", "compras"]), ("C", ["compras"]), ("D", ["coche"]), ("E", [])):
+        post("todos/done", {"id": post("todos", {"title": title, "horizon": "today", "tags": tags}).json()["todo"]["id"]})
+
+    def done(query):
+        r = client.get(f"/api/todos/done?limit=50&{query}", headers=h()).json()
+        assert r["total"] == len(r["todos"])
+        return "".join(sorted(t["title"] for t in r["todos"]))
+    assert done("") == "ABCDE"
+    assert done("tag=casa") == "AB"
+    assert done("tag=CASA&tag=compras") == "ABC"
+    assert done("tag=casa&tag=compras&match=all") == "B"
+    assert done("untagged=true") == "E"
+    assert client.get("/api/todos/done?limit=1&tag=casa&tag=compras", headers=h()).json()["total"] == 3
+
+
+def test_dates_of_each_todo():
+    c = lg.store._conn
+    old = "2026-01-01T10:00:00+00:00"
+    t = post("todos", {"title": "Maleta", "horizon": "long_term", "tags": ["viaje"],
+                       "items": [{"title": "Uno"}, {"title": "Dos"}]}).json()["todo"]
+    assert t["created_at"] == t["updated_at"] and t["done_at"] is None
+
+    def modified(body):
+        c.execute("UPDATE todos SET created_at = ?, updated_at = ? WHERE id = ?", (old, old, t["id"])); c.commit()
+        saved = post(body.pop("path", "todos"), {"id": t["id"], **body}).json()["todo"]
+        assert saved["created_at"] == old
+        return saved["updated_at"] != old
+    one, two = t["items"]
+    assert not modified({"title": "Maleta", "note": "", "tags": ["Viaje"], "items": [one, two]})     # guardar sin cambios
+    assert modified({"note": "La azul"})
+    assert modified({"tags": []})
+    assert modified({"items": [two, one]})                                                           # reordenar
+    assert [i["title"] for i in lg.get_todo(t["id"])["items"]] == ["Dos", "Uno"]
+    assert [i["id"] for i in lg.get_todo(t["id"])["items"]] == [two["id"], one["id"]]
+    assert modified({"items": [two, {**one, "done": True}]})
+    assert not modified({"path": "todos/done"})                                                      # completar tiene su fecha
+    assert lg.get_todo(t["id"])["done_at"]
+    assert modified({"path": "todos/done", "done": False})

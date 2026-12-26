@@ -138,13 +138,17 @@ def list_todos(include_done_days: int = 0) -> list[dict]:
     return [with_status(t, d) for t in store.todos(include_done_since=since)]
 
 
-def done_page(before: str = "", limit: int = 50) -> dict:
-    """Hechos del más reciente al más antiguo, de limit en limit. next_before = cursor de la siguiente página."""
+def done_page(before: str = "", limit: int = 50, tags: list[str] | None = None, match_all: bool = False,
+              untagged: bool = False) -> dict:
+    """Hechos del más reciente al más antiguo, de limit en limit. next_before = cursor de la siguiente página.
+    total = cuántos hay en todas las páginas con ese filtro de etiquetas."""
+    by_tag = {"tags": tags, "match_all": match_all, "untagged": untagged}
     d = today()
-    rows = [with_status(t, d) for t in store.todos(done_before=before, limit=limit + 1)]
+    rows = [with_status(t, d) for t in store.todos(done_before=before, limit=limit + 1, **by_tag)]
     more = len(rows) > limit
     rows = rows[:limit]
-    return {"todos": rows, "next_before": rows[-1]["done_at"] if more and rows else None}
+    return {"todos": rows, "next_before": rows[-1]["done_at"] if more and rows else None,
+            "total": store.done_total(**by_tag)}
 
 
 def search_index() -> dict:

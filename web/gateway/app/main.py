@@ -226,7 +226,7 @@ async def proxy(service: str, path: str, request: Request) -> Response:
     http: httpx.AsyncClient = request.app.state.http
     try:
         upstream = await http.request(
-            request.method, f"{base}/api/{path}", params=request.query_params,
+            request.method, f"{base}/api/{path}", params=request.query_params.multi_items(),  # multi: ?tag=a&tag=b son dos
             content=await request.body() if request.method == "POST" else None,
             headers={**_internal_headers(), "Content-Type": "application/json"},
         )

@@ -6,7 +6,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import {
-  IconBell, IconCalendarEvent, IconCheck, IconSearch, IconTag, IconX, IconChevronDown, IconChevronRight, IconDots, IconLink, IconPencil, IconPlus, IconTarget, IconTrash,
+  IconBell, IconCalendarEvent, IconCheck, IconSearch, IconTag, IconX, IconChevronDown, IconChevronRight, IconDots, IconGripVertical, IconLink, IconPencil, IconPlus, IconTarget, IconTrash,
   IconTrophy,
 } from "@tabler/icons-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -19,6 +19,7 @@ import { LoadState } from "../components";
 import { askDelete } from "../dialogs";
 import { useApi } from "../useApi";
 import { useSwipe } from "../useSwipe";
+import { useSortable } from "../useSortable";
 import TodoSearch from "./TodoSearch";
 import { type Reminder, ReminderModal, RemindersView, UrgentCheckbox, UrgentPill, useReminders, whenText } from "./Reminders";
 
@@ -30,6 +31,8 @@ interface Todo {
   note: string;
   horizon: Horizon;
   due_date: string | null;
+  created_at: string;
+  updated_at?: string; // el último cambio (completarlo no cuenta)
   done_at: string | null;
   tags: string[];
   overdue: boolean;
@@ -260,23 +263,43 @@ export default function TodosPage() {
 // ToDos
 // ---------------------------------------------------------------------------------------
 
-const NO_TAG = "\u0000sin"; // no puede coincidir con una etiqueta real
-const matchesTag = (t: Todo, tag: string | null) =>
-  !tag || (tag === NO_TAG ? t.tags.length === 0 : t.tags.some((g) => g.toLowerCase() === tag.toLowerCase()));
+// Filtro por etiquetas: ninguna, una o varias. Con varias, los que tienen alguna o los que las tienen todas.
+interface TagFilterValue {
+  tags: string[];
+  all: boolean;
+}
+const NO_FILTER: TagFilterValue = { tags: [], all: false };
+const NO_TAG = "\u0000sin"; // «Sin etiqueta», que no se combina con otras; no puede coincidir con una etiqueta real
+const sameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const isUntagged = (f: TagFilterValue) => f.tags[0] === NO_TAG;
+const matchesTags = (t: Todo, f: TagFilterValue) => {
+  if (!f.tags.length) return true;
+  if (isUntagged(f)) return t.tags.length === 0;
+  const has = (tag: string) => t.tags.some((g) => sameTag(g, tag));
+  return f.all ? f.tags.every(has) : f.tags.some(has);
+};
+const toggleTag = (f: TagFilterValue, tag: string): TagFilterValue => {
+  if (f.tags.some((x) => sameTag(x, tag))) return { ...f, tags: f.tags.filter((x) => !sameTag(x, tag)) };
+  return { ...f, tags: tag === NO_TAG ? [NO_TAG] : [...f.tags.filter((x) => x !== NO_TAG), tag] };
+};
+const filterLabel = (f: TagFilterValue) => f.tags.map((t) => `#${t}`).join(f.all ? " y " : " o ");
+const filterQuery = (f: TagFilterValue) => isUntagged(f) ? "&untagged=true"
+  : f.tags.map((t) => `&tag=${encodeURIComponent(t)}`).join("") + (f.all ? "&match=all" : "");
 
-// Filtro por etiqueta: un botón que las despliega. Con una elegida se ve cuál, y la X la quita.
+// Un botón que despliega las etiquetas, para marcar las que se quieran. Se ve cuáles hay, y la X las quita.
 function TagFilter({ tags, untagged, value, onChange }: {
   tags: TagInfo[];
   untagged: number;
-  value: string | null;
-  onChange: (tag: string | null) => void;
+  value: TagFilterValue;
+  onChange: (value: TagFilterValue) => void;
 }) {
-  const current = tags.find((t) => t.name.toLowerCase() === value?.toLowerCase());
-  const color = value === NO_TAG ? "gray" : current?.color ?? "accent";
+  const active = value.tags.length > 0;
+  const single = value.tags.length === 1 ? tags.find((t) => sameTag(t.name, value.tags[0])) : undefined;
+  const color = isUntagged(value) ? "gray" : single?.color ?? "accent";
   const item = (key: string, label: string, open: number, dot: string) => {
-    const on = key === NO_TAG ? value === NO_TAG : key === current?.name;
+    const on = value.tags.some((x) => sameTag(x, key));
     return (
-      <Menu.Item key={key} onClick={() => onChange(on ? null : key)}
+      <Menu.Item key={key} onClick={() => onChange(toggleTag(value, key))} aria-label={on ? `${label}, marcada` : label}
         leftSection={<IconTag size={16} color={`var(--mantine-color-${dot}-6)`} />}
         rightSection={on ? <IconCheck size={16} /> : open ? <Text size="xs" c="dimmed">{open}</Text> : undefined}>
         {label}
@@ -284,22 +307,27 @@ function TagFilter({ tags, untagged, value, onChange }: {
     );
   };
   return (
-    <Group gap={4}>
-      <Menu position="bottom-start" withinPortal>
+    <Group gap={4} wrap="nowrap">
+      <Menu position="bottom-start" withinPortal closeOnItemClick={false}>
         <Menu.Target>
-          <Button size="xs" variant={value ? "light" : "default"} color={value ? color : undefined}
+          <Button size="xs" variant={active ? "light" : "default"} color={active ? color : undefined} style={{ minWidth: 0 }}
             leftSection={<IconTag size={14} />} rightSection={<IconChevronDown size={14} />}>
-            {value === NO_TAG ? "Sin etiqueta" : value ? `#${current?.name ?? value}` : "Etiquetas"}
+            {isUntagged(value) ? "Sin etiqueta" : active ? filterLabel(value) : "Etiquetas"}
           </Button>
         </Menu.Target>
         <Menu.Dropdown mah="50vh" miw={200} style={{ overflowY: "auto" }}>
+          {value.tags.length > 1 && (
+            <SegmentedControl size="xs" fullWidth mb={4} value={value.all ? "all" : "any"} aria-label="Con varias etiquetas"
+              onChange={(v) => onChange({ ...value, all: v === "all" })}
+              data={[{ value: "any", label: "Alguna" }, { value: "all", label: "Todas" }]} />
+          )}
           {tags.map((t) => item(t.name, `#${t.name}`, t.open, t.color ?? "gray"))}
           <Menu.Divider />
           {item(NO_TAG, "Sin etiqueta", untagged, "gray")}
         </Menu.Dropdown>
       </Menu>
-      {value && (
-        <ActionIcon variant="subtle" color="gray" onClick={() => onChange(null)} aria-label="Quitar el filtro de etiqueta">
+      {active && (
+        <ActionIcon variant="subtle" color="gray" onClick={() => onChange(NO_FILTER)} aria-label="Quitar el filtro de etiquetas">
           <IconX size={16} />
         </ActionIcon>
       )}
@@ -311,7 +339,8 @@ function TodosView() {
   const { data, error, loading, reload } = useApi<TodosData>("/api/todos/todos?done_days=0");
   const settings = useApi<{ settings: { default_horizon: Horizon } }>("/api/todos/settings");
   const [doneVersion, setDoneVersion] = useState(0);
-  const [tag, setTag] = useState<string | null>(null); // NO_TAG = los que no tienen etiqueta
+  const [filter, setFilter] = useState(NO_FILTER);
+  const onTag = (tag: string) => setFilter((f) => toggleTag(f, tag));
   const [editing, setEditing] = useState<Todo | null>(null);
   const [reminding, setReminding] = useState<Todo | null>(null);
   const reminders = useReminders();
@@ -350,14 +379,26 @@ function TodosView() {
     },
     onError: setActionError,
   });
-  // Total de hechos, o los de la etiqueta por la que se filtra.
-  const doneTotal = tag === NO_TAG ? data?.untagged_done : tag
-    ? data?.tags.filter((t) => t.name.toLowerCase() === tag.toLowerCase()).reduce((n, t) => n + t.total - t.open, 0)
-    : data?.done_total;
+  // Total de hechos, o los de las etiquetas por las que se filtra (con varias, los cuenta el servidor).
+  const several = filter.tags.length > 1 ? filterQuery(filter) : "";
+  const [counted, setCounted] = useState<{ query: string; total: number } | null>(null);
+  useEffect(() => {
+    if (!several) return;
+    let current = true;
+    api.get<{ total: number }>(`/api/todos/todos/done?limit=1${several}`)
+      .then((r) => current && setCounted({ query: several, total: r.total })).catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [several, doneVersion]);
+  const doneTotal = several ? (counted?.query === several ? counted.total : undefined)
+    : isUntagged(filter) ? data?.untagged_done : filter.tags.length
+      ? data?.tags.filter((t) => sameTag(t.name, filter.tags[0])).reduce((n, t) => n + t.total - t.open, 0)
+      : data?.done_total;
 
   const todos = useMemo(
-    () => (data?.todos ?? []).filter((t) => matchesTag(t, tag)),
-    [data, tag],
+    () => (data?.todos ?? []).filter((t) => matchesTags(t, filter)),
+    [data, filter],
   );
   const open = todos.filter((t) => !t.done_at);
   const colors = useMemo(
@@ -382,10 +423,10 @@ function TodosView() {
       {actionError && <Text c="red" size="sm">{actionError}</Text>}
       <LoadState loading={loading} error={error} hasData={!!data} />
 
-      {tagNames.length > 0 && <TagFilter tags={data!.tags} untagged={untagged} value={tag} onChange={setTag} />}
+      {tagNames.length > 0 && <TagFilter tags={data!.tags} untagged={untagged} value={filter} onChange={setFilter} />}
 
       {data && open.length === 0 && (
-        <Text c="dimmed" ta="center" py="lg">{tag === NO_TAG ? "Todo lo pendiente tiene etiqueta." : tag ? `Nada pendiente con #${tag}.` : "Nada pendiente. 🎉"}</Text>
+        <Text c="dimmed" ta="center" py="lg">{isUntagged(filter) ? "Todo lo pendiente tiene etiqueta." : filter.tags.length ? `Nada pendiente con ${filterLabel(filter)}.` : "Nada pendiente. 🎉"}</Text>
       )}
 
       {sections.filter((s) => s.items.length).map((s) => (
@@ -398,7 +439,7 @@ function TodosView() {
           <Stack gap={2}>
             {s.items.map((t) => (
               <Leaving key={t.id} leaving={leaving.has(t.id)}>
-              <TodoRow todo={t} completing={leaving.has(t.id)} onTag={setTag} colors={colors}
+              <TodoRow todo={t} completing={leaving.has(t.id)} onTag={onTag} colors={colors}
                 onDone={() => complete(t.id)}
                 onMove={(h) => run(() => api.post("/api/todos/todos", { id: t.id, horizon: h }))}
                 onItems={(items) => run(() => api.post("/api/todos/todos", { id: t.id, items }))}
@@ -418,7 +459,7 @@ function TodosView() {
         </Leaving>
       ))}
 
-      <DoneList total={doneTotal === undefined ? undefined : doneTotal + todos.filter((t) => !t.done_at && leaving.has(t.id)).length} tag={tag} colors={colors} version={doneVersion} onTag={setTag}
+      <DoneList total={doneTotal === undefined ? undefined : doneTotal + todos.filter((t) => !t.done_at && leaving.has(t.id)).length} filter={filter} colors={colors} version={doneVersion} onTag={onTag}
         onDone={(id, v) => run(() => api.post("/api/todos/todos/done", { id, done: v }))}
         onDelete={(id) => run(() => api.post("/api/todos/todos/delete", { id }))} />
 
@@ -439,9 +480,9 @@ function TodosView() {
 // Hechos: todos, sin límite de días. Plegados; al abrirlos se cargan de 50 en 50 y se agrupan por mes.
 const MONTH_FMT = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" });
 
-function DoneList({ total, tag, colors, version, onTag, onDone, onDelete }: {
+function DoneList({ total, filter, colors, version, onTag, onDone, onDelete }: {
   total: number | undefined;
-  tag: string | null;
+  filter: TagFilterValue;
   colors: Record<string, string | null>;
   version: number;
   onTag: (tag: string) => void;
@@ -454,25 +495,31 @@ function DoneList({ total, tag, colors, version, onTag, onDone, onDelete }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const query = filterQuery(filter);
+  const asked = useRef(0); // si se cambia el filtro deprisa, solo vale la última respuesta
+
   const load = async (before: string, replace: boolean) => {
+    const n = ++asked.current;
     setBusy(true);
     try {
       const r = await api.get<{ todos: Todo[]; next_before: string | null }>(
-        `/api/todos/todos/done?limit=50&before=${encodeURIComponent(before)}`);
+        `/api/todos/todos/done?limit=50&before=${encodeURIComponent(before)}${query}`);
+      if (n !== asked.current) return;
       setPages((p) => (replace ? [r.todos] : [...p, r.todos]));
       setNext(r.next_before);
       setError(null);
     } catch (e) {
+      if (n !== asked.current) return;
       setError(e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
   };
-  // Al abrir y tras cada cambio (marcar, desmarcar, borrar) se vuelve a cargar la primera página.
+  // Al abrir, al filtrar y tras cada cambio (marcar, desmarcar, borrar) se vuelve a cargar la primera página.
   useEffect(() => {
     if (opened) load("", true);
-  }, [opened, version]);
+  }, [opened, version, query]);
 
-  const all = pages.flat().filter((t) => matchesTag(t, tag));
+  const all = pages.flat().filter((t) => matchesTags(t, filter));
   const months: [string, Todo[]][] = [];
   for (const t of all) {
     const d = new Date(t.done_at!);
@@ -493,7 +540,7 @@ function DoneList({ total, tag, colors, version, onTag, onDone, onDelete }: {
         <Stack gap="sm" mt={4}>
           {error && <Text c="red" size="sm">{error}</Text>}
           {opened && !busy && all.length === 0 && !error && (
-            <Text size="sm" c="dimmed">{tag === NO_TAG ? "Ningún hecho sin etiqueta." : tag ? `Ningún hecho con #${tag}.` : "Aún no hay ToDos hechos."}</Text>
+            <Text size="sm" c="dimmed">{isUntagged(filter) ? "Ningún hecho sin etiqueta." : filter.tags.length ? `Ningún hecho con ${filterLabel(filter)}.` : "Aún no hay ToDos hechos."}</Text>
           )}
           {months.map(([label, items]) => (
             <div key={label}>
@@ -679,6 +726,17 @@ function useFolded(id: number, done: boolean) {
   return [folded, toggle] as const;
 }
 
+// Cuándo se creó, se cambió y se completó. Solo se ve al abrir el ToDo, para no cargar la lista.
+// El cambio se calla si fue el mismo día en que se creó o se completó: no diría nada nuevo.
+function datesText(t: Todo): string {
+  const day = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
+  const created = day(t.created_at);
+  const updated = t.updated_at ? day(t.updated_at) : created;
+  const done = t.done_at ? day(t.done_at) : null;
+  return [`Creado: ${created}`, updated !== created && updated !== done && `Modificado: ${updated}`, done && `Completado: ${done}`]
+    .filter(Boolean).join(" · ");
+}
+
 function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete, onTag, onItems, onLinked, onOpenLinked, reminder, onRemind, colors = {} }: {
   todo: Todo;
   completing?: boolean; // recién marcado: se anima y se pliega
@@ -824,7 +882,7 @@ function ItemInput({ value, onDone }: { value: string; onDone: (title: string) =
   );
 }
 
-// Lista de control editable: marcar, cambiar, quitar y añadir (Enter). Sirve para el alta y para editar.
+// Lista de control editable: marcar, cambiar, ordenar (arrastrando el asa), quitar y añadir (Enter). Sirve para el alta y para editar.
 // linkable: ToDos que se pueden añadir como un elemento más (vacío = no se ofrece).
 function ChecklistEditor({ items, onChange, status, linkable = [], onLinked }: {
   items: CheckItem[];
@@ -837,6 +895,7 @@ function ChecklistEditor({ items, onChange, status, linkable = [], onLinked }: {
   const [editing, setEditing] = useState<number | null>(null);
   const [linking, setLinking] = useState(false);
   const linkRef = useRef<HTMLInputElement>(null);
+  const sortable = useSortable(items, onChange);
   useEffect(() => {
     if (linking) linkRef.current?.focus();
   }, [linking]);
@@ -855,7 +914,13 @@ function ChecklistEditor({ items, onChange, status, linkable = [], onLinked }: {
       <Text size="sm" fw={500} mb={4}>Lista de control (opcional)</Text>
       <Stack gap={4}>
         {items.map((it, i) => (
-          <Group key={it.id ?? `n${i}`} gap={6} wrap="nowrap">
+          <Group key={it.id ?? `n${i}`} gap={6} wrap="nowrap" {...sortable.row(i)}>
+            {items.length > 1 && (
+              <ActionIcon size="md" variant="subtle" color="gray" disabled={editing !== null} {...sortable.handle(i)}
+                aria-label={`Mover «${it.title}» (flechas arriba y abajo)`}>
+                <IconGripVertical size={16} />
+              </ActionIcon>
+            )}
             {editing === i ? <ItemInput value={it.title} onDone={(title) => rename(i, title)} /> : (
               <>
                 <Checkbox size="xs" color="accent" checked={it.done} style={{ flex: 1 }} label={it.linked_id ? <LinkedTitle item={it} /> : it.title}
@@ -1009,6 +1074,7 @@ function TodoEditor({ todo, tags, linkable, onLinked, reminder, onClose, onSave,
               })));
             }}>Guardar</Button>
           </Group>
+          <Text size="xs" c="dimmed" ta="center">{datesText(todo)}</Text>
         </Stack>
       )}
     </Modal>

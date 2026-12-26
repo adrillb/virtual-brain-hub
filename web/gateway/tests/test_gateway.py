@@ -111,6 +111,12 @@ def test_proxy_adds_internal_headers(client):
     assert sent.headers["X-User-Id"] == "42"
 
 
+def test_proxy_keeps_repeated_params(client):
+    login(client)
+    r = client.get("/api/tasks/lista?tag=casa&tag=compras&match=all")
+    assert r.json()["query"] == "tag=casa&tag=compras&match=all"
+
+
 def test_proxy_is_read_only(client):
     login(client)
     headers = {"X-Requested-With": "vbh"}

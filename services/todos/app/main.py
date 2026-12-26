@@ -108,9 +108,12 @@ async def todo_delete(body: IdIn) -> dict:
 
 
 @api.get("/todos/done")
-async def get_done(before: str = Query(default="", max_length=40), limit: int = Query(default=50, ge=1, le=200)) -> dict:
-    """ToDos hechos, del más reciente al más antiguo; before = next_before de la página anterior."""
-    return await run_in_threadpool(lg.done_page, before, limit)
+async def get_done(before: str = Query(default="", max_length=40), limit: int = Query(default=50, ge=1, le=200),
+                   tag: list[str] = Query(default=[], max_length=50), match: str = Query("any", pattern="^(any|all)$"),
+                   untagged: bool = Query(False)) -> dict:
+    """ToDos hechos, del más reciente al más antiguo; before = next_before de la página anterior.
+    tag (repetible): solo los de alguna de esas etiquetas o, con match=all, los que las tienen todas."""
+    return await run_in_threadpool(lg.done_page, before, limit, tag, match == "all", untagged)
 
 
 @api.get("/search-index")

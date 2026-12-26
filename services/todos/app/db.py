@@ -192,19 +192,32 @@ class Store:
 
     # --- ToDos ---------------------------------------------------------------------------
 
-    def done_total(self, untagged: bool = False) -> int:
-        """Cuántos ToDos hechos hay en total (sin los borrados), o solo los que no tienen etiquetas."""
-        extra = " AND id NOT IN (SELECT todo_id FROM todo_tags)" if untagged else ""
-        return self._rows("SELECT COUNT(*) AS n FROM todos WHERE done_at IS NOT NULL AND deleted_at IS NULL"
-                          + extra)[0]["n"]
+    @staticmethod
+    def _tag_filter(tags: list[str], match_all: bool, untagged: bool) -> tuple[list[str], list]:
+        """Condiciones SQL (sobre la tabla t) para los que tienen alguna de esas etiquetas, o todas."""
+        if untagged:
+            return ["t.id NOT IN (SELECT todo_id FROM todo_tags)"], []
+        if not tags:
+            return [], []
+        groups = [[g] for g in tags] if match_all else [tags]
+        return [f"t.id IN (SELECT tt.todo_id FROM todo_tags tt JOIN tags g ON g.id = tt.tag_id "
+                f"WHERE g.name IN ({','.join('?' * len(group))}))" for group in groups], list(tags)
+
+    def done_total(self, untagged: bool = False, tags: list[str] | None = None, match_all: bool = False) -> int:
+        """Cuántos ToDos hechos hay (sin los borrados): todos, los que no tienen etiquetas o los de unas etiquetas."""
+        extra, params = self._tag_filter(tags or [], match_all, untagged)
+        where = " AND ".join(["t.done_at IS NOT NULL", "t.deleted_at IS NULL", *extra])
+        return self._rows(f"SELECT COUNT(*) AS n FROM todos t WHERE {where}", params)[0]["n"]
 
     def todos(self, include_done_since: str | None = None, ids: list[int] | None = None,
-              done_before: str | None = None, limit: int | None = None, everything: bool = False) -> list[dict]:
+              done_before: str | None = None, limit: int | None = None, everything: bool = False,
+              tags: list[str] | None = None, match_all: bool = False, untagged: bool = False) -> list[dict]:
         """Pendientes y, si se pide, los hechos desde una fecha (ISO). Con sus etiquetas.
         done_before: solo hechos, del más reciente al más antiguo, anteriores a esa fecha (paginación).
-        everything: pendientes y hechos, todos (para el buscador)."""
-        where = ["t.deleted_at IS NULL"]
-        params: list = []
+        everything: pendientes y hechos, todos (para el buscador).
+        tags / untagged: solo los de alguna de esas etiquetas (match_all = de todas) o los que no tienen."""
+        extra, params = self._tag_filter(tags or [], match_all, untagged)
+        where = ["t.deleted_at IS NULL", *extra]
         order = "t.due_date IS NULL, t.due_date, t.id"
         if everything:
             pass
@@ -223,7 +236,7 @@ class Store:
         else:
             where.append("t.done_at IS NULL")
         rows = self._rows(
-            f"""SELECT t.id, t.title, t.note, t.horizon, t.due_date, t.created_at, t.done_at,
+            f"""SELECT t.id, t.title, t.note, t.horizon, t.due_date, t.created_at, t.updated_at, t.done_at,
                        COALESCE(GROUP_CONCAT(g.name, char(31)), '') AS tags
                 FROM todos t
                 LEFT JOIN todo_tags tt ON tt.todo_id = t.id
@@ -265,9 +278,11 @@ class Store:
                   items: list[dict] | None = None) -> int:
         """Crea (todo_id None) o actualiza los campos dados. tags / items None = no tocarlos.
         items es la lista de control completa, en orden: sustituye a la anterior. Un elemento que ya estaba y
-        viene sin la clave linked_id conserva su enlace (None = quitarlo)."""
+        viene sin la clave linked_id conserva su enlace (None = quitarlo).
+        updated_at solo cambia si cambia algo de verdad, también en las etiquetas o en la lista de control."""
         now = _now()
         with self._lock, self._conn:
+            before = self._content(todo_id) if todo_id is not None else None
             if todo_id is None:
                 cur = self._conn.execute(
                     "INSERT INTO todos (title, note, horizon, due_date, source, created_at, updated_at) "
@@ -276,8 +291,7 @@ class Store:
                 todo_id = cur.lastrowid
             elif fields:
                 sets = ", ".join(f"{k} = :{k}" for k in fields)
-                self._conn.execute(f"UPDATE todos SET {sets}, updated_at = :now WHERE id = :id",
-                                   {**fields, "now": now, "id": todo_id})
+                self._conn.execute(f"UPDATE todos SET {sets} WHERE id = :id", {**fields, "id": todo_id})
             if tags is not None:
                 self._conn.execute("DELETE FROM todo_tags WHERE todo_id = ?", (todo_id,))
                 for name in tags:
@@ -295,12 +309,28 @@ class Store:
                         "INSERT INTO todo_items (id, todo_id, title, position, done_at, linked_id) VALUES (?, ?, ?, ?, ?, ?)",
                         (it.get("id") if it.get("id") in old else None, todo_id, it["title"], pos, done_at,
                          it["linked_id"] if "linked_id" in it else links.get(it.get("id"))))
+            if before is not None and self._content(todo_id) != before:
+                self._conn.execute("UPDATE todos SET updated_at = ? WHERE id = ?", (now, todo_id))
             return todo_id
+
+    def _content(self, todo_id: int) -> tuple:
+        """Lo que se puede editar de un ToDo, para saber si ha cambiado (con el cerrojo ya cogido).
+        De un elemento enlazado solo cuenta el enlace: su título y si está hecho son del otro ToDo."""
+        return (
+            self._conn.execute("SELECT title, note, horizon, due_date FROM todos WHERE id = ?", (todo_id,)).fetchall(),
+            self._conn.execute("SELECT tag_id FROM todo_tags WHERE todo_id = ? ORDER BY tag_id", (todo_id,)).fetchall(),
+            self._conn.execute("SELECT linked_id, CASE WHEN linked_id IS NULL THEN title END, "
+                               "linked_id IS NULL AND done_at IS NOT NULL "
+                               "FROM todo_items WHERE todo_id = ? ORDER BY position, id", (todo_id,)).fetchall())
 
     def set_todo_done(self, todo_id: int, done: bool) -> None:
         with self._lock, self._conn:
-            self._conn.execute("UPDATE todos SET done_at = ?, updated_at = ? WHERE id = ?",
-                               (_now() if done else None, _now(), todo_id))
+            # Completarlo tiene su propia fecha y no cuenta como modificarlo; volver a abrirlo, sí.
+            if done:
+                self._conn.execute("UPDATE todos SET done_at = COALESCE(done_at, ?) WHERE id = ?", (_now(), todo_id))
+            else:
+                self._conn.execute("UPDATE todos SET done_at = NULL, updated_at = ? WHERE id = ? AND done_at IS NOT NULL",
+                                   (_now(), todo_id))
 
     def delete_todo(self, todo_id: int) -> None:
         with self._lock, self._conn:
