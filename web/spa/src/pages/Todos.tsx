@@ -263,41 +263,35 @@ export default function TodosPage() {
 // ToDos
 // ---------------------------------------------------------------------------------------
 
-// Filtro por etiquetas: ninguna, una o varias. Con varias, los que tienen alguna o los que las tienen todas.
-interface TagFilterValue {
-  tags: string[];
-  all: boolean;
-}
-const NO_FILTER: TagFilterValue = { tags: [], all: false };
+// Filtro por etiquetas: ninguna, una o varias. Con varias, solo los ToDos que las tienen todas.
+type TagFilterValue = string[];
+const NO_FILTER: TagFilterValue = [];
 const NO_TAG = "\u0000sin"; // «Sin etiqueta», que no se combina con otras; no puede coincidir con una etiqueta real
 const sameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-const isUntagged = (f: TagFilterValue) => f.tags[0] === NO_TAG;
-const matchesTags = (t: Todo, f: TagFilterValue) => {
-  if (!f.tags.length) return true;
-  if (isUntagged(f)) return t.tags.length === 0;
-  const has = (tag: string) => t.tags.some((g) => sameTag(g, tag));
-  return f.all ? f.tags.every(has) : f.tags.some(has);
-};
+const isUntagged = (f: TagFilterValue) => f[0] === NO_TAG;
+const matchesTags = (t: Todo, f: TagFilterValue) =>
+  isUntagged(f) ? t.tags.length === 0 : f.every((tag) => t.tags.some((g) => sameTag(g, tag)));
 const toggleTag = (f: TagFilterValue, tag: string): TagFilterValue => {
-  if (f.tags.some((x) => sameTag(x, tag))) return { ...f, tags: f.tags.filter((x) => !sameTag(x, tag)) };
-  return { ...f, tags: tag === NO_TAG ? [NO_TAG] : [...f.tags.filter((x) => x !== NO_TAG), tag] };
+  if (f.some((x) => sameTag(x, tag))) return f.filter((x) => !sameTag(x, tag));
+  return tag === NO_TAG ? [NO_TAG] : [...f.filter((x) => x !== NO_TAG), tag];
 };
-const filterLabel = (f: TagFilterValue) => f.tags.map((t) => `#${t}`).join(f.all ? " y " : " o ");
+const filterLabel = (f: TagFilterValue) => f.map((t) => `#${t}`).join(" y ");
 const filterQuery = (f: TagFilterValue) => isUntagged(f) ? "&untagged=true"
-  : f.tags.map((t) => `&tag=${encodeURIComponent(t)}`).join("") + (f.all ? "&match=all" : "");
+  : f.length ? `${f.map((t) => `&tag=${encodeURIComponent(t)}`).join("")}&match=all` : "";
 
 // Un botón que despliega las etiquetas, para marcar las que se quieran. Se ve cuáles hay, y la X las quita.
-function TagFilter({ tags, untagged, value, onChange }: {
+function TagFilter({ tags, open, untagged, value, onChange }: {
   tags: TagInfo[];
+  open: Todo[]; // los pendientes que se ven: con algo marcado, el número dice cuántos quedarían al añadir esa etiqueta
   untagged: number;
   value: TagFilterValue;
   onChange: (value: TagFilterValue) => void;
 }) {
-  const active = value.tags.length > 0;
-  const single = value.tags.length === 1 ? tags.find((t) => sameTag(t.name, value.tags[0])) : undefined;
+  const active = value.length > 0;
+  const single = value.length === 1 ? tags.find((t) => sameTag(t.name, value[0])) : undefined;
   const color = isUntagged(value) ? "gray" : single?.color ?? "accent";
   const item = (key: string, label: string, open: number, dot: string) => {
-    const on = value.tags.some((x) => sameTag(x, key));
+    const on = value.some((x) => sameTag(x, key));
     return (
       <Menu.Item key={key} onClick={() => onChange(toggleTag(value, key))} aria-label={on ? `${label}, marcada` : label}
         leftSection={<IconTag size={16} color={`var(--mantine-color-${dot}-6)`} />}
@@ -316,12 +310,7 @@ function TagFilter({ tags, untagged, value, onChange }: {
           </Button>
         </Menu.Target>
         <Menu.Dropdown mah="50vh" miw={200} style={{ overflowY: "auto" }}>
-          {value.tags.length > 1 && (
-            <SegmentedControl size="xs" fullWidth mb={4} value={value.all ? "all" : "any"} aria-label="Con varias etiquetas"
-              onChange={(v) => onChange({ ...value, all: v === "all" })}
-              data={[{ value: "any", label: "Alguna" }, { value: "all", label: "Todas" }]} />
-          )}
-          {tags.map((t) => item(t.name, `#${t.name}`, t.open, t.color ?? "gray"))}
+          {tags.map((t) => item(t.name, `#${t.name}`, active && !isUntagged(value) ? open.filter((x) => matchesTags(x, [t.name])).length : t.open, t.color ?? "gray"))}
           <Menu.Divider />
           {item(NO_TAG, "Sin etiqueta", untagged, "gray")}
         </Menu.Dropdown>
@@ -380,7 +369,7 @@ function TodosView() {
     onError: setActionError,
   });
   // Total de hechos, o los de las etiquetas por las que se filtra (con varias, los cuenta el servidor).
-  const several = filter.tags.length > 1 ? filterQuery(filter) : "";
+  const several = filter.length > 1 ? filterQuery(filter) : "";
   const [counted, setCounted] = useState<{ query: string; total: number } | null>(null);
   useEffect(() => {
     if (!several) return;
@@ -392,8 +381,8 @@ function TodosView() {
     };
   }, [several, doneVersion]);
   const doneTotal = several ? (counted?.query === several ? counted.total : undefined)
-    : isUntagged(filter) ? data?.untagged_done : filter.tags.length
-      ? data?.tags.filter((t) => sameTag(t.name, filter.tags[0])).reduce((n, t) => n + t.total - t.open, 0)
+    : isUntagged(filter) ? data?.untagged_done : filter.length
+      ? data?.tags.filter((t) => sameTag(t.name, filter[0])).reduce((n, t) => n + t.total - t.open, 0)
       : data?.done_total;
 
   const todos = useMemo(
@@ -423,10 +412,10 @@ function TodosView() {
       {actionError && <Text c="red" size="sm">{actionError}</Text>}
       <LoadState loading={loading} error={error} hasData={!!data} />
 
-      {tagNames.length > 0 && <TagFilter tags={data!.tags} untagged={untagged} value={filter} onChange={setFilter} />}
+      {tagNames.length > 0 && <TagFilter tags={data!.tags} open={open} untagged={untagged} value={filter} onChange={setFilter} />}
 
       {data && open.length === 0 && (
-        <Text c="dimmed" ta="center" py="lg">{isUntagged(filter) ? "Todo lo pendiente tiene etiqueta." : filter.tags.length ? `Nada pendiente con ${filterLabel(filter)}.` : "Nada pendiente. 🎉"}</Text>
+        <Text c="dimmed" ta="center" py="lg">{isUntagged(filter) ? "Todo lo pendiente tiene etiqueta." : filter.length ? `Nada pendiente con ${filterLabel(filter)}.` : "Nada pendiente. 🎉"}</Text>
       )}
 
       {sections.filter((s) => s.items.length).map((s) => (
@@ -540,7 +529,7 @@ function DoneList({ total, filter, colors, version, onTag, onDone, onDelete }: {
         <Stack gap="sm" mt={4}>
           {error && <Text c="red" size="sm">{error}</Text>}
           {opened && !busy && all.length === 0 && !error && (
-            <Text size="sm" c="dimmed">{isUntagged(filter) ? "Ningún hecho sin etiqueta." : filter.tags.length ? `Ningún hecho con ${filterLabel(filter)}.` : "Aún no hay ToDos hechos."}</Text>
+            <Text size="sm" c="dimmed">{isUntagged(filter) ? "Ningún hecho sin etiqueta." : filter.length ? `Ningún hecho con ${filterLabel(filter)}.` : "Aún no hay ToDos hechos."}</Text>
           )}
           {months.map(([label, items]) => (
             <div key={label}>
