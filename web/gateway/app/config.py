@@ -37,6 +37,11 @@ NETWORK_HOST = os.environ.get("WEB_NETWORK_HOST", "1.1.1.1")
 BOOTS_FILE = Path(os.environ.get("WEB_BOOTS_FILE", GATEWAY_DIR / "boots.json"))
 TIMEZONE = os.environ.get("TIMEZONE", "Europe/Madrid")
 
+# Demostración con datos inventados (services/demo): dónde está, cuánto dura la sesión y cuánto se espera a que arranque.
+DEMO_URL = os.environ.get("WEB_DEMO_URL", "http://127.0.0.1:8105").rstrip("/")
+DEMO_HOURS = int(os.environ.get("WEB_DEMO_HOURS", "12"))
+DEMO_START_S = float(os.environ.get("WEB_DEMO_START_S", "60"))
+
 # Intentos de login fallidos permitidos por IP antes de bloquearla un rato.
 LOGIN_MAX_FAILURES = int(os.environ.get("WEB_LOGIN_MAX_FAILURES", "5"))
 LOGIN_LOCK_S = int(os.environ.get("WEB_LOGIN_LOCK_S", "900"))

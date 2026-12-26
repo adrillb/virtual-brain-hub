@@ -363,6 +363,18 @@ Sistema muestra el recuento (30 días y total) y los últimos. Se desactiva en A
 - El PC la recoge (`scripts/sd-image.sh`, tarea de Windows cada 30 min), comprueba la huella y la deja en OneDrive; la
   anterior pasa al PC. La Pi no tiene acceso a la cuenta de Microsoft: rclone pide permiso sobre todo OneDrive.
 
+### Demostración (acordada y construida el 2026-12-26)
+- **Para qué:** enseñar la web en los propios dispositivos, con todas las funciones y ningún dato real. Sin enlace público.
+- **Cómo:** `services/demo` carga el código real de los servicios con bases temporales, así que cada mejora aparece sola. Se
+  descartó simular la API en el navegador (habría que rehacerla con cada cambio).
+- **Entrada y salida:** desde Ajustes > Web; al entrar se cierra la sesión de verdad y al salir se pide la contraseña. Etiqueta
+  tenue siempre visible. Se puede tocar todo y se reinicia en cada entrada. Si dos dispositivos la usan a la vez, comparten
+  los datos, y al entrar uno se reinicia para los dos.
+- **Aislamiento:** cookie con firma propia, comprobada antes que ninguna ruta; proceso sin claves, sin salida a internet y sin
+  acceso a los `.env` ni a las bases (unit systemd). El dispositivo borra sus copias locales al entrar y al salir, y no deja
+  entrar con gastos sin enviar.
+- **Bot:** solo su pantalla, con actividad y consumo inventados.
+
 ## 7. Restricciones por Pi 4 con 1-2 GB
 
 - Cada proceso FastAPI/uvicorn consume unos 40-70 MB; con pandas, `finances-svc` puede pasar de 150 MB.

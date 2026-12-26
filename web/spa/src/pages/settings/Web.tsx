@@ -1,9 +1,12 @@
 // Ajustes > Web: modo claro/oscuro y qué secciones se ven en el menú y en Inicio, y en qué orden.
 // Se guarda con la apariencia (en la Pi) y vale para todos los dispositivos.
 
-import { ActionIcon, Card, Checkbox, Group, SegmentedControl, Stack, Switch, Table, Text } from "@mantine/core";
-import { IconArrowDown, IconArrowUp } from "@tabler/icons-react";
+import { ActionIcon, Button, Card, Checkbox, Group, SegmentedControl, Stack, Switch, Table, Text } from "@mantine/core";
+import { IconArrowDown, IconArrowUp, IconEye } from "@tabler/icons-react";
+import { useState } from "react";
+import { isDemo } from "../../api";
 import { type Layout, type LayoutKey, SECTION_LABELS, sectionVar, useAppearance } from "../../appearance";
+import { enterDemo } from "../../demo";
 
 export default function WebSettings() {
   const { appearance, update, saveError } = useAppearance();
@@ -79,6 +82,36 @@ export default function WebSettings() {
         <Switch mt="md" checked={layout.day} onChange={(e) => set({ day: e.currentTarget.checked })}
           label="Mostrar «Tu día» en Inicio" />
       </Card>
+
+      {!isDemo && <DemoCard />}
     </Stack>
+  );
+}
+
+function DemoCard() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const enter = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await enterDemo();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Card withBorder radius="lg">
+      <Text fw={700}>Demostración</Text>
+      <Text size="sm" c="dimmed" mb="sm">
+        La web entera con datos inventados, para enseñarla. Se puede tocar todo: nada se guarda ni se envía. Tu sesión se
+        cierra en este dispositivo, así que para volver tendrás que poner la contraseña.
+      </Text>
+      <Button w="fit-content" variant="default" leftSection={<IconEye size={16} />} disabled={busy} onClick={enter}>
+        {busy ? "Preparando…" : "Ver demostración"}
+      </Button>
+      {error && <Text size="sm" c="red" mt="xs">{error}</Text>}
+    </Card>
   );
 }

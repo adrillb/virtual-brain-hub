@@ -3,6 +3,7 @@
 - La contraseña se guarda como hash scrypt en WEB_PASSWORD_HASH (ver app.hashpw).
 - La cookie es "<caducidad>.<firma>"; la firma usa WEB_SESSION_SECRET y el propio hash, así que
   cambiar la contraseña cierra todas las sesiones abiertas.
+- La de la demostración es otra cookie, firmada aparte: ninguna de las dos vale en lugar de la otra.
 - Tras LOGIN_MAX_FAILURES fallos, la IP queda bloqueada LOGIN_LOCK_S segundos.
 """
 
@@ -16,6 +17,7 @@ import time
 from . import config
 
 COOKIE_NAME = "vbh_session"
+DEMO_COOKIE_NAME = "vbh_demo"
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 
 
@@ -43,25 +45,40 @@ def verify_password(password: str, stored: str | None = None) -> bool:
     return hmac.compare_digest(candidate, _b64decode(digest))
 
 
-def _signature(expires: int) -> str:
+def _signature(expires: int, kind: str = "v1") -> str:
     key = f"{config.SESSION_SECRET}|{config.PASSWORD_HASH}".encode()
-    return hmac.new(key, f"v1.{expires}".encode(), hashlib.sha256).hexdigest()
+    return hmac.new(key, f"{kind}.{expires}".encode(), hashlib.sha256).hexdigest()
 
 
 def new_session() -> tuple[str, int]:
     """Devuelve (valor de la cookie, duración en segundos)."""
-    max_age = config.SESSION_DAYS * 86400
+    return _new("v1", config.SESSION_DAYS * 86400)
+
+
+def new_demo() -> tuple[str, int]:
+    return _new("demo", config.DEMO_HOURS * 3600)
+
+
+def _new(kind: str, max_age: int) -> tuple[str, int]:
     expires = int(time.time()) + max_age
-    return f"{expires}.{_signature(expires)}", max_age
+    return f"{expires}.{_signature(expires, kind)}", max_age
 
 
 def valid_session(cookie: str | None) -> bool:
+    return _valid("v1", cookie)
+
+
+def valid_demo(cookie: str | None) -> bool:
+    return _valid("demo", cookie)
+
+
+def _valid(kind: str, cookie: str | None) -> bool:
     if not cookie or not config.SESSION_SECRET:
         return False
     expires, _, signature = cookie.partition(".")
     if not expires.isdigit() or int(expires) < time.time():
         return False
-    return hmac.compare_digest(signature, _signature(int(expires)))
+    return hmac.compare_digest(signature, _signature(int(expires), kind))
 
 
 class LoginLimiter:

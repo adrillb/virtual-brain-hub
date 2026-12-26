@@ -6,12 +6,24 @@ export class ApiError extends Error {
   }
 }
 
+// Demostración con datos inventados. El modo se fija al abrir la página; si otra pestaña entra o sale de ella, esta se
+// recarga antes de enviar o guardar nada: un gasto de verdad no puede acabar en la demostración, ni al revés.
+export const DEMO_FLAG = "vbh-demo";
+export const isDemo = localStorage.getItem(DEMO_FLAG) === "1";
+const modeChanged = () => (localStorage.getItem(DEMO_FLAG) === "1") !== isDemo;
+const restart = () => {
+  location.replace("/inicio");
+  return new Promise<never>(() => {});
+};
+window.addEventListener("storage", () => modeChanged() && restart());
+
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler;
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (modeChanged()) return restart();
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -23,6 +35,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => null);
+  if (modeChanged()) return restart();
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
     const err = data?.error ?? {};

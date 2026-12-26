@@ -38,6 +38,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import main  # noqa: E402
 
 CALLS: list[httpx.Request] = []
+RealClient = httpx.AsyncClient
 
 
 def fake_upstream(request: httpx.Request) -> httpx.Response:
@@ -389,3 +390,89 @@ def test_reboot_waits_for_the_clock(tmp_path, monkeypatch):
         await asyncio.wait_for(task, 2)
     asyncio.run(go())
     assert len(sent) == 1
+
+
+# --- Demostración ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def demo_client(client, monkeypatch):
+    """Sesión de demostración abierta. La demostración simulada se reinicia: cambia de `boot` tras el reset."""
+    boots = iter(["a", "a", "b"])
+
+    async def upstream(request: httpx.Request) -> httpx.Response:
+        CALLS.append(request)
+        if request.url.path == "/demo/reset":
+            return httpx.Response(200, json={"ready": False, "boot": "a"})
+        if request.url.path == "/demo/status":
+            return httpx.Response(200, json={"boot": next(boots)})
+        return httpx.Response(200, json={"host": request.url.host, "path": request.url.path})
+    monkeypatch.setattr("app.demo.POLL_S", 0)
+    monkeypatch.setattr(config, "DEMO_URL", "http://demo.test")
+    login(client)
+    client.app.state.http = RealClient(transport=httpx.MockTransport(upstream))
+    CALLS.clear()
+    assert client.post("/auth/demo", headers={"X-Requested-With": "vbh"}).status_code == 200
+    return client
+
+
+def test_demo_needs_a_real_session(client):
+    headers = {"X-Requested-With": "vbh"}
+    assert client.post("/auth/demo", headers=headers).status_code == 401
+    login(client)
+    assert client.post("/auth/demo").status_code == 403         # sin la cabecera anti-CSRF
+    assert not CALLS
+
+
+def test_demo_replaces_the_session(demo_client):
+    assert [c.url.path for c in CALLS] == ["/demo/reset", "/demo/status", "/demo/status", "/demo/status"]
+    assert auth.COOKIE_NAME not in demo_client.cookies and auth.DEMO_COOKIE_NAME in demo_client.cookies
+    assert demo_client.get("/auth/me").json() == {"authenticated": True, "demo": True}
+
+
+def test_demo_never_reaches_real_data(demo_client):
+    CALLS.clear()
+    headers = {"X-Requested-With": "vbh"}
+    before = config.APPEARANCE_FILE.read_text() if config.APPEARANCE_FILE.exists() else None
+    for path in ("system", "network", "watchdog", "appearance", "finances/dashboard", "bot/activity", "otro/x"):
+        assert demo_client.get(f"/api/{path}").json()["host"] == "demo.test", path
+    for path in ("appearance", "watchdog", "watchdog/test", "finances/transactions", "backups/run"):
+        assert demo_client.post(f"/api/{path}", headers=headers, json={}).json()["host"] == "demo.test", path
+    assert {c.url.host for c in CALLS} == {"demo.test"}
+    for sent in CALLS:                                          # ni el token, ni el usuario, ni la cookie
+        assert not {"x-internal-token", "x-user-id", "cookie"} & set(sent.headers)
+    assert (config.APPEARANCE_FILE.read_text() if config.APPEARANCE_FILE.exists() else None) == before
+    assert demo_client.post("/api/finances/transactions", json={}).status_code == 403
+
+
+def test_demo_cookie_is_not_a_session(client):
+    value, max_age = auth.new_demo()
+    assert max_age == 12 * 3600
+    assert auth.valid_demo(value) and not auth.valid_session(value)
+    assert not auth.valid_demo(auth.new_session()[0])
+    client.cookies.set(auth.COOKIE_NAME, value)                 # puesta a mano en el sitio de la de verdad
+    assert client.get("/api/system").status_code == 401
+
+
+def test_demo_wins_over_a_real_session(demo_client):
+    demo_client.cookies.set(auth.COOKIE_NAME, auth.new_session()[0])
+    assert demo_client.get("/api/system").json()["host"] == "demo.test"
+    assert demo_client.post("/auth/demo", headers={"X-Requested-With": "vbh"}).status_code == 401
+
+
+def test_leaving_the_demo_asks_for_the_password(demo_client):
+    demo_client.post("/auth/logout")
+    assert demo_client.get("/auth/me").json() == {"authenticated": False}
+    assert demo_client.get("/api/system").status_code == 401
+    login(demo_client)
+    assert demo_client.get("/auth/me").json() == {"authenticated": True}
+
+
+def test_demo_unavailable_keeps_the_session(client, monkeypatch):
+    def down(request):
+        raise httpx.ConnectError("no")
+    login(client)
+    client.app.state.http = RealClient(transport=httpx.MockTransport(down))
+    r = client.post("/auth/demo", headers={"X-Requested-With": "vbh"})
+    assert r.status_code == 502 and r.json()["error"]["code"] == "demo_unavailable"
+    assert client.get("/auth/me").json() == {"authenticated": True}

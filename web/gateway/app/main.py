@@ -1,6 +1,6 @@
 """web-svc: puerta de entrada de la web.
 
-- /auth/*: login con contraseña, logout y estado de la sesión.
+- /auth/*: login con contraseña, logout, estado de la sesión y paso a la demostración (demo.py).
 - /api/system: estado de la Pi y /health de cada servicio.
 - /api/appearance: los colores elegidos en Ajustes (GET y POST), guardados en un JSON junto al gateway.
 - /api/network: historial de la conexión de la Pi (respuesta de internet y del router, y cortes).
@@ -25,9 +25,9 @@ from starlette.concurrency import run_in_threadpool
 
 from svc_common import INTERNAL_TOKEN_HEADER, USER_ID_HEADER, ServiceError
 from svc_common.app import _rss_mb
-from svc_common.errors import install_error_handlers
+from svc_common.errors import error_response, install_error_handlers
 
-from . import appearance, auth, boots, config, network, system, watchdog
+from . import appearance, auth, boots, config, demo, network, system, watchdog
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -99,8 +99,19 @@ def is_https(request: Request) -> bool:
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
 
 
+@app.middleware("http")
+async def demo_only(request: Request, call_next) -> Response:
+    """Con la cookie de demostración, /api entero va a la demostración: ninguna ruta de verdad llega a ejecutarse."""
+    if request.url.path.startswith("/api/") and demo.active(request):
+        if request.method != "GET" and request.headers.get(CSRF_HEADER) != "vbh":
+            return error_response(403, "csrf", "Falta la cabecera X-Requested-With")
+        return await demo.forward(request.app.state.http, request)
+    return await call_next(request)
+
+
 def require_session(request: Request) -> None:
-    if not auth.valid_session(request.cookies.get(auth.COOKIE_NAME)):
+    # Con las dos cookies a la vez manda la de demostración: ante la duda, no se enseña nada real.
+    if demo.active(request) or not auth.valid_session(request.cookies.get(auth.COOKIE_NAME)):
         raise ServiceError("unauthorized", "Inicia sesión", 401)
     # Defensa CSRF además de SameSite=Strict: un formulario de otra web no puede añadir cabeceras.
     if request.method != "GET" and request.headers.get(CSRF_HEADER) != "vbh":
@@ -126,7 +137,21 @@ async def login(body: Login, request: Request) -> Response:
     response = JSONResponse({"ok": True})
     response.set_cookie(auth.COOKIE_NAME, value, max_age=max_age, httponly=True, samesite="strict",
                         secure=is_https(request), path="/")
+    response.delete_cookie(auth.DEMO_COOKIE_NAME, path="/")
     logger.info("Login correcto desde %s", ip)
+    return response
+
+
+@app.post("/auth/demo", dependencies=[Depends(require_session)])
+async def enter_demo(request: Request) -> Response:
+    """Cambia la sesión de este dispositivo por una de demostración, con los datos inventados del principio."""
+    await demo.start(request.app.state.http)
+    value, max_age = auth.new_demo()
+    response = JSONResponse({"ok": True})
+    response.set_cookie(auth.DEMO_COOKIE_NAME, value, max_age=max_age, httponly=True, samesite="strict",
+                        secure=is_https(request), path="/")
+    response.delete_cookie(auth.COOKIE_NAME, path="/")
+    logger.info("Demostración abierta desde %s", client_ip(request))
     return response
 
 
@@ -134,11 +159,14 @@ async def login(body: Login, request: Request) -> Response:
 async def logout() -> Response:
     response = JSONResponse({"ok": True})
     response.delete_cookie(auth.COOKIE_NAME, path="/")
+    response.delete_cookie(auth.DEMO_COOKIE_NAME, path="/")
     return response
 
 
 @app.get("/auth/me")
 async def me(request: Request) -> dict:
+    if demo.active(request):
+        return {"authenticated": True, "demo": True}
     return {"authenticated": auth.valid_session(request.cookies.get(auth.COOKIE_NAME))}
 
 

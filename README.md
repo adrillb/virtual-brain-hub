@@ -45,6 +45,7 @@ usuario) y `prompt_context(user_id)`.
 | `backups` | 8104 | Copia diaria cifrada con `age` en la Pi y en un canal privado de Telegram, y la imagen completa de la SD a petición |
 | `bot` | 8100 | Telegram (texto y voz) + OpenAI. Descubre tools y contexto de los servicios de `SERVICES` en cada mensaje. `/notify` (avisos con botones), `/api/interactions`, `/api/activity` y `/api/openai-usage` |
 | `web` | 80 | Contraseña, sesión de 30 días, proxy a `/api/<servicio>/…`, vigilancia (servicios caídos, temperatura, disco, reinicios…), medida de la conexión y la SPA. Único componente que escucha fuera de localhost |
+| `demo` | 8105 | La demostración con datos inventados. Solo está encendida mientras se usa y no lleva `.env` |
 
 El bot lee `BOT_TELEGRAM_TOKEN`, no `TELEGRAM_TOKEN`, para no usar nunca por accidente el token del bot de
 producción. Su `users.json` solo dice quién puede hablarle y quién es admin; los permisos son de cada servicio.
@@ -67,11 +68,24 @@ El proxy deja leer cualquier `/api/...`, pero solo escribir en las rutas de `ALL
 - Desde fuera de casa: `sudo tailscale serve --bg 80` en la Pi publica la web con HTTPS en
   `https://<nombre-de-la-pi>.<tu-tailnet>.ts.net`, solo para tus dispositivos de Tailscale.
 
+## Demostración
+
+Ajustes > Web > «Ver demostración» enseña la web entera con datos inventados. La sesión de ese dispositivo se cambia por
+una de demostración (cookie propia, 12 horas) con la que todo `/api` va a `services/demo`; para volver a los datos reales
+hay que poner la contraseña.
+
+- `services/demo` carga en un solo proceso (unos 75 MB) el código real de los servicios y de la web, con bases temporales
+  que se crean desde el día de hoy, y simula Telegram, OpenAI, MeisterTask y el estado de la Pi. No conoce ninguna clave.
+- La enciende `vbh-demo.socket` con la primera petición y se apaga tras 30 minutos sin uso. Cada vez que se entra, empieza de cero.
+- En local: `./scripts/dev.sh demo` junto a `./scripts/dev.sh web`.
+- Al añadir una función, añadir también sus datos de ejemplo en `services/demo/app/seed_*.py` y comprobarlos en `services/demo/tests`.
+
 ## Crear un servicio nuevo
 
 1. Copia `services/hello` a `services/<nombre>` y cambia `SERVICE_NAME` y `PORT` en su `.env.example`.
 2. Declara tools con `@registry.tool(...)` y endpoints en el router `api`.
 3. Añade la línea `services/<nombre> vbh-svc@<nombre>` a `deploy/components`.
+4. Añádelo a la demostración: `SERVICES` en `services/demo/app/runtime.py`, su módulo en `main.py` y sus datos.
 
 ## Desarrollo local
 

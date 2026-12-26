@@ -6,7 +6,9 @@ import MoneyRingIcon from "./MoneyRingIcon";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { type SectionKey, sectionColor, sectionVar, useAppearance } from "./appearance";
-import { api, ApiError, setUnauthorizedHandler } from "./api";
+import { api, ApiError, isDemo, setUnauthorizedHandler } from "./api";
+import { DemoLabel, leaveDemo, switchLocal } from "./demo";
+import { inform } from "./dialogs";
 import { useSwipe } from "./useSwipe";
 import LoginPage from "./pages/Login";
 import SystemPage from "./pages/System";
@@ -56,8 +58,14 @@ export default function App() {
     };
     setUnauthorizedHandler(() => remember(false));
     api
-      .get<{ authenticated: boolean }>("/auth/me")
-      .then((r) => remember(r.authenticated))
+      .get<{ authenticated: boolean; demo?: boolean }>("/auth/me")
+      .then((r) => {
+        // Lo guardado en el dispositivo es del otro modo (la demostración ha caducado, por ejemplo): se limpia y se empieza de nuevo.
+        if (!!r.demo !== isDemo) {
+          switchLocal(!!r.demo);
+          window.location.replace("/inicio");
+        } else remember(r.authenticated);
+      })
       // Sin conexión con la Pi (fuera de Tailscale, sin cobertura): si ya habías entrado, se abre igual
       // y la app de gastos funciona con lo guardado en el móvil.
       .catch((e) => setAuthed(e instanceof ApiError ? false : localStorage.getItem(AUTH_FLAG) === "1"));
@@ -82,6 +90,10 @@ export default function App() {
     );
 
   const logout = async () => {
+    if (isDemo) {
+      leaveDemo().catch(() => inform({ title: "No se ha podido salir", text: "Sin conexión con la Pi. Prueba otra vez." }));
+      return;
+    }
     await api.post("/auth/logout").catch(() => {});
     localStorage.setItem(AUTH_FLAG, "0");
     setAuthed(false);
@@ -91,6 +103,7 @@ export default function App() {
     return (
       <Suspense fallback={<Center h="100vh"><Loader /></Center>}>
         <MoneyApp />
+        {isDemo && <DemoLabel onLeave={logout} inHeader />}
       </Suspense>
     );
   }
@@ -191,7 +204,8 @@ export default function App() {
           </Group>
         </div>
       </AppShell.Header>
-      <AppShell.Main maw={1100} mx="auto" {...swipe}>
+      {isDemo && <DemoLabel onLeave={logout} />}
+      <AppShell.Main maw={1100} mx="auto" pb={isDemo ? 64 : undefined} {...swipe}>
         <Routes>
           <Route
             path="/inicio"

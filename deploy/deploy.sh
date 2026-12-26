@@ -70,7 +70,7 @@ fi
 
 # 1. Units systemd: se instalan si la versión instalada difiere (cambio en el repo o repo movido).
 UNITS_CHANGED=false
-for unit in deploy/systemd/*.service deploy/systemd/*.path; do
+for unit in deploy/systemd/*.service deploy/systemd/*.path deploy/systemd/*.socket; do
   target="/etc/systemd/system/$(basename "$unit")"
   rendered="$(sed -e "s|__USER__|$(id -un)|g" -e "s|__ROOT__|$ROOT|g" -e "s|__HOME__|$HOME|g" "$unit")"
   if [[ "$rendered" != "$(cat "$target" 2>/dev/null)" ]]; then
@@ -91,7 +91,8 @@ systemctl is-active --quiet vbh-sdimage.path || sudo systemctl enable --quiet --
 
 # 2. Componentes
 while read -r -u 3 dir unit; do
-  [[ -f "$dir/.env" ]] || { echo "!! Falta $dir/.env, se omite $dir"; continue; }
+  # La demostración no lleva .env: no conoce ninguna clave.
+  [[ -f "$dir/.env" || "$unit" == *.socket ]] || { echo "!! Falta $dir/.env, se omite $dir"; continue; }
 
   # Un venv guarda rutas absolutas: si el repo se ha movido, hay que recrearlo.
   REBUILT=false
@@ -107,6 +108,11 @@ while read -r -u 3 dir unit; do
     [[ -d "$dir/.venv" ]] || python3 -m venv "$dir/.venv"
     (cd "$dir" && .venv/bin/pip install --quiet --upgrade pip && .venv/bin/pip install --quiet -r requirements.txt)
     deps_hash "$dir" > "$dir/.venv/.deps-hash"
+  fi
+
+  # Se enciende sola al usarla. Si está abierta, se cierra: carga el código de todos los servicios y sería el antiguo.
+  if [[ "$unit" == *.socket ]] && systemctl is-active --quiet "${unit%.socket}.service"; then
+    sudo systemctl stop "${unit%.socket}.service"
   fi
 
   if $ALL || $REBUILT || $UNITS_CHANGED || changed_under "$dir/" libs/ || ! systemctl is-active --quiet "$unit"; then

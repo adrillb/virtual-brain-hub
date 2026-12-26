@@ -1,0 +1,27 @@
+# Demostración con datos inventados. La enciende vbh-demo.socket y se apaga sola tras 30 minutos sin uso.
+[Unit]
+Description=virtual-brain-hub: demostración con datos inventados
+Requires=vbh-demo.socket
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__ROOT__/services/demo
+ExecStart=__ROOT__/services/demo/.venv/bin/python -m app.main
+Restart=on-failure
+RestartSec=5
+# Es lo menos importante de la Pi: cede el paso a lo demás.
+Nice=10
+MemoryHigh=160M
+MemoryMax=220M
+# No necesita nada de lo real: sin salida a internet y sin poder abrir las claves ni las bases de los servicios.
+IPAddressDeny=any
+IPAddressAllow=localhost
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+InaccessiblePaths=-__ROOT__/.env -__ROOT__/bot/.env -__ROOT__/web/gateway/.env
+InaccessiblePaths=-__ROOT__/services/tasks/.env -__ROOT__/services/finances/.env -__ROOT__/services/todos/.env -__ROOT__/services/backups/.env
+InaccessiblePaths=-__ROOT__/bot/users.json -__ROOT__/services/tasks/users.json -__ROOT__/services/tasks/prompt_rules.txt
+InaccessiblePaths=-__ROOT__/services/finances/finances.db -__ROOT__/services/todos/todos.db -__ROOT__/bot/bot.db
+InaccessiblePaths=-__HOME__/vbh-backups -__HOME__/vbh-sdimage

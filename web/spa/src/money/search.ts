@@ -9,6 +9,7 @@
 //   12/11  12/11/2025  11/2025  2025-11  2025-11-12   fechas
 //   gasto / ingreso / apartado    tipo de movimiento
 
+import { isDemo } from "../api";
 import { categoryById } from "./categories";
 import type { Txn } from "./store";
 
@@ -107,4 +108,4 @@ export function searchTxns(txns: Txn[], query: string): { results: Txn[]; labels
   return { results, labels };
 }
 
-export const SEARCH_EXAMPLES = ["mercadona", ">50", "nov 2025", "horus <20", "12/11", "ingreso 2026"];
+export const SEARCH_EXAMPLES = [...(isDemo ? ["semanal", "mascota <40"] : ["mercadona", "horus <20"]), ">50", "nov 2025", "12/11", "ingreso 2026"];

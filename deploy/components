@@ -7,3 +7,4 @@ services/todos vbh-svc@todos
 services/backups vbh-svc@backups
 bot vbh-bot
 web/gateway vbh-web
+services/demo vbh-demo.socket

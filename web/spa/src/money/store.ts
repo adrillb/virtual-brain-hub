@@ -193,6 +193,9 @@ export function useTxns(onError?: (msg: string) => void) {
   };
 }
 
+// Cuántos cambios quedan por enviar a la Pi.
+export const unsentCount = () => read<Op[]>(QUEUE_KEY, []).length;
+
 // ¿Sigue en el móvil, sin llegar a la Pi?
 export const isUnsent = (id: string) => read<Op[]>(QUEUE_KEY, []).some((q) => q.op === "upsert" && q.txn.id === id);
 

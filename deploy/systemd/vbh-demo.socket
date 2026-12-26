@@ -1,0 +1,9 @@
+# Abre el puerto de la demostración y la enciende con la primera petición. Hasta entonces no gasta memoria.
+[Unit]
+Description=virtual-brain-hub: puerto de la demostración
+
+[Socket]
+ListenStream=127.0.0.1:8105
+
+[Install]
+WantedBy=sockets.target

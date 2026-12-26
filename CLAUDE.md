@@ -16,6 +16,7 @@ Tests (cada servicio con su venv, ver README):
 - `services/hello/.venv/bin/python -m pytest libs/svc_common/tests`
 - `cd services/tasks && .venv/bin/python -m pytest tests` (MeisterTask simulado en `tests/conftest.py`)
 - `cd bot && .venv/bin/python -m pytest tests` (servicios y OpenAI simulados)
+- `cd services/demo && .venv/bin/python -m pytest tests` (carga el código de todos: pasarlos al tocar cualquier servicio)
 
 bot: no conoce dominios. Tools con prefijo `<servicio>__<tool>`; prompt = base + fecha/hora + `/prompt-context` de
 cada servicio. Un servicio caído se omite y se avisa al LLM. Lógica en `core.py`/`agent.py`, Telegram solo en `main.py`.
@@ -25,6 +26,9 @@ si devuelve listas, filtrado en `permissions.filter_result`. Config personal no 
 
 todos-svc y finances-svc: cambiar el esquema de la base exige subir `user_version` con su migración y un test de ella.
 Todo endpoint nuevo que cambie datos se añade a `ALLOWED_POSTS` en `web/gateway/app/config.py`.
+
+demo (Ajustes > Web > «Ver demostración»): toda función nueva lleva también sus datos inventados en `services/demo/app/seed_*.py`.
+Nada real entra ahí: ni claves, ni `.env`, ni direcciones de los servicios; lo que salga fuera se simula.
 
 ## Cómo trabajamos
 

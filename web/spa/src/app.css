@@ -121,3 +121,32 @@ body { background-color: var(--vbh-page, var(--mantine-color-body)); }
   background: light-dark(var(--mantine-color-accent-1), var(--mantine-color-accent-8));
   color: light-dark(var(--mantine-color-accent-8), var(--mantine-color-accent-0));
 }
+
+/* Etiqueta de la demostración: siempre a la vista, apagada y por debajo de menús y ventanas. */
+.vbh-demo {
+  position: fixed;
+  left: 10px;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 150;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.62;
+  color: var(--mantine-color-dimmed);
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+}
+.vbh-demo.in-header {
+  left: 60px;
+  top: calc(max(8px, env(safe-area-inset-top)) + 10px);
+  bottom: auto;
+  z-index: 5; /* por debajo de las pantallas que se abren encima */
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.vbh-demo:hover, .vbh-demo:focus-visible { opacity: 1; }
