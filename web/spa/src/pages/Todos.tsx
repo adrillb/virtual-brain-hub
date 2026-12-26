@@ -6,7 +6,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import {
-  IconBell, IconCalendarEvent, IconCheck, IconSearch, IconTag, IconX, IconChevronDown, IconChevronRight, IconDots, IconGripVertical, IconLink, IconPencil, IconPlus, IconTarget, IconTrash,
+  IconBell, IconCalendarEvent, IconCheck, IconCircleCheck, IconSearch, IconTag, IconX, IconChevronDown, IconChevronRight, IconDots, IconGripVertical, IconLink, IconPencil, IconPlus, IconTarget, IconTrash,
   IconTrophy,
 } from "@tabler/icons-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -812,9 +812,8 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
             <Text size="xs" c="dimmed" truncate>Parte de «{t.parent.title}»</Text>
           </Group>
         )}
-        {(t.tags.length > 0 || reminder || due || t.done_at) && (
+        {(t.tags.length > 0 || reminder || (due && !t.done_at)) && (
           <Group gap={4} mt={2}>
-            {t.done_at && <Text size="xs" c="dimmed">Completado: {dayText(t.done_at)}</Text>}
             {due && !t.done_at && (
               <Text size="xs" c={t.overdue ? "red" : "dimmed"} fw={t.overdue ? 600 : undefined}>{due}</Text>
             )}
@@ -836,6 +835,14 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
           </Group>
         )}
       </div>
+      {t.done_at && (
+        <Group gap={3} wrap="nowrap" mt={3} style={{ flexShrink: 0 }} role="img" aria-label={`Completado el ${dayText(t.done_at)}`}>
+          <IconCircleCheck size={13} stroke={1.8} color="var(--mantine-color-dimmed)" />
+          <Text size="xs" c="dimmed" style={{ fontVariantNumeric: "tabular-nums" }}>
+            {new Date(t.done_at).toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "2-digit" })}
+          </Text>
+        </Group>
+      )}
       <Menu position="bottom-end" withinPortal shadow="md">
         <Menu.Target>
           <ActionIcon variant="subtle" color="gray" aria-label="Opciones"><IconDots size={16} /></ActionIcon>
