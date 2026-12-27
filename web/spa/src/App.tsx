@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { type SectionKey, sectionColor, sectionVar, useAppearance } from "./appearance";
 import { api, ApiError, isDemo, setUnauthorizedHandler } from "./api";
-import { DemoLabel, leaveDemo, switchLocal } from "./demo";
+import { DEMO_STRIP_H, DemoNotice, leaveDemo, switchLocal } from "./demo";
 import { inform } from "./dialogs";
 import { useSwipe } from "./useSwipe";
 import LoginPage from "./pages/Login";
@@ -103,7 +103,7 @@ export default function App() {
     return (
       <Suspense fallback={<Center h="100vh"><Loader /></Center>}>
         <MoneyApp />
-        {isDemo && <DemoLabel onLeave={logout} inHeader />}
+        {isDemo && <DemoNotice onLeave={logout} inMoney />}
       </Suspense>
     );
   }
@@ -115,7 +115,7 @@ export default function App() {
     .map((k) => PAGES.find((p) => p.section === k)).filter((p): p is (typeof PAGES)[number] => !!p)];
 
   return (
-    <AppShell header={{ height: 56 }} padding="md">
+    <AppShell header={{ height: isDemo ? 56 + DEMO_STRIP_H : 56 }} padding="md">
       {/* Menú lateral: ocupa todo el alto y sale desde la izquierda. */}
       <Drawer opened={menuOpen} onClose={closeMenu} position="left" size="min(82vw, 320px)" padding={0}
         withCloseButton={false} overlayProps={{ backgroundOpacity: 0.45, blur: 2 }}
@@ -172,7 +172,7 @@ export default function App() {
           </Stack>
         </Stack>
       </Drawer>
-      <AppShell.Header px="md">
+      <AppShell.Header px="md" pt={isDemo ? DEMO_STRIP_H : undefined}>
         {/* Tres columnas: los lados iguales, para que el título quede en el centro exacto. */}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)", alignItems: "center", height: "100%" }}>
           <Group gap={4} wrap="nowrap">
@@ -204,8 +204,8 @@ export default function App() {
           </Group>
         </div>
       </AppShell.Header>
-      {isDemo && <DemoLabel onLeave={logout} />}
-      <AppShell.Main maw={1100} mx="auto" pb={isDemo ? 64 : undefined} {...swipe}>
+      {isDemo && <DemoNotice onLeave={logout} />}
+      <AppShell.Main maw={1100} mx="auto" pb={isDemo ? 80 : undefined} {...swipe}>
         <Routes>
           <Route
             path="/inicio"

@@ -21,8 +21,8 @@
   --muted-2: color-mix(in srgb, var(--ink) 38%, #fff);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   position: fixed;
-  inset: 0;
-  height: 100dvh;
+  inset: var(--vbh-demo-h, 0px) 0 0; /* deja sitio a la franja de la demostración */
+  height: calc(100dvh - var(--vbh-demo-h, 0px));
   display: flex;
   flex-direction: column;
   background: var(--bg);

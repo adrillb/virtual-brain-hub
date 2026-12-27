@@ -122,31 +122,51 @@ body { background-color: var(--vbh-page, var(--mantine-color-body)); }
   color: light-dark(var(--mantine-color-accent-8), var(--mantine-color-accent-0));
 }
 
-/* Etiqueta de la demostración: siempre a la vista, apagada y por debajo de menús y ventanas. */
+/* Franja de la demostración: siempre arriba, por debajo de menús y ventanas. La web y la app de gastos le dejan sitio. */
+:root:has(.vbh-demo) { --vbh-demo-h: 28px; }
 .vbh-demo {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 150;
+  height: var(--vbh-demo-h);
+  display: flex;
+  justify-content: space-between;
+  color: #fff;
+  background: #685bc7;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.3); /* la cabecera de Gastos puede ser del mismo color */
+}
+.vbh-demo-info, .vbh-demo-leave { display: flex; align-items: center; height: 100%; font-size: 12.5px; font-weight: 600; }
+.vbh-demo-info { flex: 1; gap: 6px; padding-left: 16px; }
+.vbh-demo-leave { padding: 0 16px; text-decoration: underline; text-underline-offset: 2px; }
+.vbh-demo-info:focus-visible, .vbh-demo-leave:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+/* Etiqueta de la demostración, abajo a la izquierda. */
+.vbh-demo-tag {
   position: fixed;
   left: 10px;
   bottom: max(10px, env(safe-area-inset-bottom));
   z-index: 150;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
+  gap: 8px;
+  padding: 11px 20px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 17px;
   font-weight: 600;
-  opacity: 0.62;
-  color: var(--mantine-color-dimmed);
-  background: var(--mantine-color-body);
-  border: 1px solid var(--mantine-color-default-border);
+  color: light-dark(#3f3490, #dcd8f7);
+  background: light-dark(#eceafa, #2b2560);
+  border: 2px solid light-dark(#685bc7, #8f84de);
 }
-.vbh-demo.in-header {
+.vbh-demo-tag.in-money {
   left: 60px;
-  top: calc(max(8px, env(safe-area-inset-top)) + 10px);
+  top: calc(var(--vbh-demo-h) + 15px);
   bottom: auto;
-  z-index: 5; /* por debajo de las pantallas que se abren encima */
-  color: #fff;
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.3);
+  gap: 5px;
+  padding: 4px 9px;
+  font-size: 12px;
+  border-width: 1.5px;
+  color: #3f3490; /* esta app es siempre clara */
+  background: #eceafa;
+  border-color: #685bc7;
 }
-.vbh-demo:hover, .vbh-demo:focus-visible { opacity: 1; }
+/* Con otra pantalla de Gastos abierta taparía su cabecera; la franja sigue a la vista. */
+.money-app:has(.money-sheet) ~ .vbh-demo-tag { display: none; }
