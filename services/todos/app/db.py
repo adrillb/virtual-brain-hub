@@ -11,6 +11,7 @@
 # Python 3.13 (la Pi) evalúa las anotaciones al definir la clase: así se evalúan más tarde.
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from datetime import UTC, datetime
@@ -27,7 +28,11 @@ CREATE TABLE IF NOT EXISTS todos (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     done_at TEXT,
-    deleted_at TEXT
+    deleted_at TEXT,
+    mt_task_id INTEGER,                       -- tarea de MeisterTask enlazada; NULL = ninguna
+    mt_token TEXT,                            -- para abrirla en su web
+    mt_user TEXT,                             -- quién la enlazó (con sus permisos se actualiza)
+    mt_sent TEXT                              -- JSON con lo último enviado, para saber qué ha cambiado
 );
 CREATE INDEX IF NOT EXISTS idx_todos_due ON todos (due_date);
 CREATE TABLE IF NOT EXISTS tags (
@@ -132,6 +137,9 @@ CREATE TABLE IF NOT EXISTS person_ideas (
 );
 """
 
+# Columnas de todos antes de la v12.
+_OLD_TODO = "id, title, note, horizon, due_date, source, created_at, updated_at, done_at, deleted_at"
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
@@ -156,7 +164,7 @@ class Store:
                 # se crea la tabla nueva, se copia y se cambia el nombre (así las demás siguen apuntando a "todos").
                 ddl = _SCHEMA[_SCHEMA.index("CREATE TABLE IF NOT EXISTS todos ("):_SCHEMA.index(");") + 2]
                 self._conn.execute(ddl.replace("IF NOT EXISTS todos (", "todos_new ("))
-                self._conn.execute("INSERT INTO todos_new SELECT * FROM todos")
+                self._conn.execute(f"INSERT INTO todos_new ({_OLD_TODO}) SELECT {_OLD_TODO} FROM todos")
                 self._conn.execute("DROP TABLE todos")
                 self._conn.execute("ALTER TABLE todos_new RENAME TO todos")
             self._conn.executescript(_SCHEMA)
@@ -184,10 +192,16 @@ class Store:
                 # v11: notas de cada persona.
                 if "note" not in {r[1] for r in self._conn.execute("PRAGMA table_info(people)")}:
                     self._conn.execute("ALTER TABLE people ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+            if exists and version < 12:
+                # v12: tarea de MeisterTask enlazada.
+                cols = {r[1] for r in self._conn.execute("PRAGMA table_info(todos)")}
+                for name, kind in (("mt_task_id", "INTEGER"), ("mt_token", "TEXT"), ("mt_user", "TEXT"), ("mt_sent", "TEXT")):
+                    if name not in cols:
+                        self._conn.execute(f"ALTER TABLE todos ADD COLUMN {name} {kind}")
             # v3: todo_items; v4: reminders y meta (tablas nuevas, sin migrar datos); v5: horizon 'date';
             # v6: avisos urgentes; v7: color de etiquetas; v8: personas (tablas nuevas); v9: enlaces;
-            # v10: avisos aplazados; v11: notas de las personas.
-            self._conn.execute("PRAGMA user_version = 11")
+            # v10: avisos aplazados; v11: notas de las personas; v12: tareas enlazadas.
+            self._conn.execute("PRAGMA user_version = 12")
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:
@@ -242,6 +256,7 @@ class Store:
             where.append("t.done_at IS NULL")
         rows = self._rows(
             f"""SELECT t.id, t.title, t.note, t.horizon, t.due_date, t.created_at, t.updated_at, t.done_at,
+                       t.mt_task_id, t.mt_token,
                        COALESCE(GROUP_CONCAT(g.name, char(31)), '') AS tags
                 FROM todos t
                 LEFT JOIN todo_tags tt ON tt.todo_id = t.id
@@ -336,6 +351,27 @@ class Store:
             else:
                 self._conn.execute("UPDATE todos SET done_at = NULL, updated_at = ? WHERE id = ? AND done_at IS NOT NULL",
                                    (_now(), todo_id))
+
+    # --- Tareas de MeisterTask enlazadas ---
+
+    def task_links(self) -> list[dict]:
+        rows = self._rows("SELECT id, title, note, due_date, done_at, mt_task_id, mt_user, mt_sent FROM todos "
+                          "WHERE mt_task_id IS NOT NULL AND deleted_at IS NULL ORDER BY id")
+        return [{**r, "sent": json.loads(r["mt_sent"])} for r in rows]
+
+    def link_task(self, todo_id: int, task_id: int, token: str | None, user_id: str, sent: dict) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE todos SET mt_task_id = ?, mt_token = ?, mt_user = ?, mt_sent = ? WHERE id = ?",
+                               (task_id, token, user_id, json.dumps(sent), todo_id))
+
+    def set_task_sent(self, todo_id: int, sent: dict) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE todos SET mt_sent = ? WHERE id = ?", (json.dumps(sent), todo_id))
+
+    def unlink_task(self, todo_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE todos SET mt_task_id = NULL, mt_token = NULL, mt_user = NULL, mt_sent = NULL "
+                               "WHERE id = ?", (todo_id,))
 
     def delete_todo(self, todo_id: int) -> None:
         with self._lock, self._conn:

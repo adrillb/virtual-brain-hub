@@ -215,6 +215,19 @@ Servicio nuevo, personal (solo Adri). Dos cosas:
   - **Repaso mensual** el día 1 a las 09:00 (`TODOS_REVIEW_DAY`, `TODOS_REVIEW_TIME`): Objetivos abiertos
     y ToDos a largo plazo.
 
+#### ToDos enlazados con Meister ✅ (2026-12-29)
+Primer paso para juntar ToDos y Meister, que se conserva sobre todo por el calendario (webcal) que genera.
+
+- **Crear:** menú del ToDo › «Crear en Meister», con el último proyecto y sección usados. Se copian título, nota, fecha límite
+  y lo pendiente de la lista de control. La tarea se asigna al usuario. El ToDo se queda, con el icono de Meister.
+- **Al día** (`meister.py`, en el hilo de avisos): cada 30 s se envía lo cambiado en el ToDo (título, nota, fecha, hecho), comparando con
+  lo último enviado (`mt_sent`); si falla, se reintenta a los 5 min. Cada 5 min se mira si se ha completado en Meister.
+- **Lo que no pasa de Meister al ToDo:** título, nota, fecha ni reabrirla. La lista de control solo se copia al crear.
+- **Borrar** el ToDo no toca la tarea; si la tarea desaparece, el ToDo se queda sin enlace.
+- **Sin repetidos:** en «Tu día» y en el resumen, una tarea enlazada sale solo como ToDo. En la página Meister sigue saliendo.
+- todos-svc habla con tasks-svc (`TASKS_URL`, `/api/linked-tasks`), que aplica los permisos de siempre.
+- **Siguientes pasos por hablar:** un webcal propio con los ToDos y una sola lista en la web.
+
 #### Cumpleaños y santos ✅ (2026-12-24; importados desde MeisterTask)
 Un tipo de aviso aparte dentro de **ToDos › Avisos**. Sin sección propia ni tarjeta nueva en Inicio.
 

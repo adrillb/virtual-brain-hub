@@ -192,4 +192,4 @@ def test_migration_v10_to_v11(tmp_path):
     s = Store(path)
     p = s.people(pid)[0]
     assert p["note"] == "" and p["name"] == "Ana" and p["dates"] and p["ideas"]
-    assert s._conn.execute("PRAGMA user_version").fetchone()[0] == 11
+    assert s._conn.execute("PRAGMA user_version").fetchone()[0] == 12

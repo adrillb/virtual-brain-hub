@@ -284,6 +284,6 @@ def test_summary_without_tasks_depends_on_todos(client, monkeypatch):
                            client.get("/api/daily-summary", headers=headers(ADMIN)).json()["text"])[1]
     assert text({}) == "Buenos días!😁\n🗓️🚫No hay tareas pendientes para hoy."
     for key in ("today", "overdue"):
-        assert text({"text": "✅ ToDos", key: [1], "tomorrow": [1]}) == (
+        assert text({"text": "✅ ToDos", key: [{"id": 1}], "tomorrow": [{"id": 2}]}) == (
             "Buenos días!😁\n📝 Esto es lo que tienes pendiente:\n\n✅ ToDos")
-    assert "Hoy no tienes nada pendiente. Esto es lo de mañana:" in text({"text": "✅ ToDos", "today": [], "tomorrow": [1]})
+    assert "Hoy no tienes nada pendiente. Esto es lo de mañana:" in text({"text": "✅ ToDos", "today": [], "tomorrow": [{"id": 2}]})

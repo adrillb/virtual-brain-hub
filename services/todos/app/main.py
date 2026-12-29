@@ -12,6 +12,7 @@ from svc_common.auth import require_user_id
 
 from . import config
 from . import logic as lg
+from . import meister
 from . import people as pp
 from . import reminders as rm
 from . import settings as st
@@ -105,6 +106,28 @@ async def todo_done(body: DoneIn) -> dict:
 async def todo_delete(body: IdIn) -> dict:
     await run_in_threadpool(lg.delete_todo, body.id)
     return {"deleted": body.id}
+
+
+class MeisterIn(BaseModel):
+    id: int
+    section_id: int
+
+
+@api.get("/meister")
+async def meister_destinations(user_id: str = Depends(require_user_id)) -> dict:
+    """Dónde se puede crear la tarea de un ToDo, y la última sección usada."""
+    return await run_in_threadpool(meister.destinations, user_id)
+
+
+@api.post("/todos/meister")
+async def meister_create(body: MeisterIn, user_id: str = Depends(require_user_id)) -> dict:
+    """Crea en MeisterTask la tarea del ToDo y los deja enlazados."""
+    return {"todo": await run_in_threadpool(meister.create, body.id, body.section_id, user_id)}
+
+
+@api.post("/todos/meister/unlink")
+async def meister_unlink(body: IdIn) -> dict:
+    return {"todo": await run_in_threadpool(meister.unlink, body.id)}
 
 
 @api.get("/todos/done")
@@ -291,7 +314,7 @@ async def people_import(body: ImportIn) -> dict:
 @asynccontextmanager
 async def lifespan(_app):
     # Sin BOT_URL (desarrollo y tests) no hay a quién enviar: no se arranca el hilo de avisos.
-    scheduler = rm.Scheduler([pp.tick]) if config.BOT_URL else None
+    scheduler = rm.Scheduler([pp.tick, meister.tick]) if config.BOT_URL else None
     if scheduler:
         scheduler.start()
     yield

@@ -38,7 +38,7 @@ try:
     assert dash["current"]["income"] > 200_000 and dash["current"]["expense"] > 0, dash["current"]
     assert any(c["spent"] > c["budget"] > 0 for c in dash["by_category"])
     assert client.get("/api/payroll").json()["current"]["gross_cents"] > 0
-    assert len(runtime.load("services/todos", "logic").store.todos()) == 18
+    assert len(runtime.load("services/todos", "logic").store.todos()) == 19
     print("bien")
 finally:
     runtime.clean()

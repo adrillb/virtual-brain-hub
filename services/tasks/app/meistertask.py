@@ -19,11 +19,12 @@ from . import config
 _session = requests.Session()
 
 # Estados de MeisterTask
-TASK_OPEN, TASK_COMPLETED, TASK_TRASHED = 1, 2, 8
+TASK_OPEN, TASK_COMPLETED, TASK_TRASHED, TASK_ARCHIVED = 1, 2, 8, 18     # archivada: estaba completada
 _ITEM_UNCHECKED, _ITEM_CHECKED = 1, 5
 
 
-def _request(method: str, path: str, *, params=None, json=None, ok=(200,)) -> Any:
+def _request(method: str, path: str, *, params=None, json=None, ok=(200,), missing_ok=False) -> Any:
+    """missing_ok: un 404 devuelve None en lugar de lanzar el error."""
     if not config.MT_TOKEN:
         raise ServiceError("misconfigured", "MEISTERTASK_TOKEN no está configurado", 500)
     try:
@@ -37,6 +38,8 @@ def _request(method: str, path: str, *, params=None, json=None, ok=(200,)) -> An
         )
     except requests.RequestException as exc:
         raise ServiceError("meistertask_unreachable", f"No se pudo contactar con MeisterTask: {exc}", 502)
+    if missing_ok and resp.status_code == 404:
+        return None
     if resp.status_code not in ok:
         raise ServiceError(
             "meistertask_error",
@@ -131,6 +134,11 @@ def get_all_tasks(status="", assigned_to_me="", labels="", items=0, page=0, sort
 
 def get_task(task_id):
     return _get(f"/tasks/{task_id}")
+
+
+def find_task(task_id) -> dict | None:
+    """La tarea, o None si ya no existe."""
+    return _request("GET", f"/tasks/{task_id}", missing_ok=True)
 
 
 def get_section_tasks(section_id, status="", sort=""):

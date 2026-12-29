@@ -7,6 +7,7 @@ después en la base, porque el servicio no deja apuntar cosas en el pasado.
 import random
 from datetime import UTC, datetime, timedelta
 
+from . import meister
 from .runtime import USER_ID, load
 
 TAG_COLORS = {"casa": "#2f7dd1", "trabajo": "#6a5bc7", "salud": "#1f9e8f", "compras": "#3c9bb8", "viaje": "#4668d8"}
@@ -52,6 +53,11 @@ def seed() -> None:
     todo("Aprender a hacer pan", "long_term")
     todo("Digitalizar las fotos antiguas", "long_term", ["casa"], items=[
         {"title": "Álbum rojo", "done": True}, {"title": "Caja de zapatos"}, {"title": "Diapositivas"}])
+    # Uno enlazado con su tarea de Meister (la misma que ya está allí).
+    boiler = next(t for t in meister.tasks() if t["name"] == "Revisión de la caldera")
+    linked = rm.save_todo(None, title=boiler["name"], note=boiler["notes"], horizon="date", tags=["casa"], user_id=USER_ID,
+                          due_date=(today + timedelta(days=4)).isoformat())
+    store.link_task(linked["id"], boiler["id"], None, USER_ID, load(folder, "meister")._content(linked))
     # Una lista de control hecha de otros ToDos: cada uno enseña su propio progreso.
     flights = todo("Comparar vuelos", "week", ["viaje"], items=[{"title": "Con una escala", "done": True}, {"title": "Directos"}])
     hotel = todo("Elegir hotel en Kioto", "month", ["viaje"], items=[

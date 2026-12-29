@@ -53,7 +53,7 @@ class FakeMeisterTask:
         self.done_tasks: dict[int, dict] = {}  # completadas (status=completed)
         self.calls: list[tuple[str, str]] = []
 
-    def __call__(self, method, path, *, params=None, json=None, ok=(200,)):
+    def __call__(self, method, path, *, params=None, json=None, ok=(200,), missing_ok=False):
         self.calls.append((method, path))
         if method == "GET" and path == "/projects":
             return self.projects
@@ -65,12 +65,15 @@ class FakeMeisterTask:
         if m := re.fullmatch(r"/projects/(\d+)/sections", path):
             return [{"id": s, "name": f"S{s}", "project_id": p} for s, p in self.sections.items() if p == int(m[1])]
         if m := re.fullmatch(r"/tasks/(\d+)", path):
-            task = self.tasks[int(m[1])]
+            task = self.tasks.get(int(m[1])) or self.done_tasks.get(int(m[1]))
+            if task is None and missing_ok:
+                return None
             if method == "PUT":
                 task.update(json)
             return task
         if m := re.fullmatch(r"/sections/(\d+)/tasks", path):
             new = {"id": 3001, "name": json["name"], "project_id": self.sections[int(m[1])], "section_id": int(m[1])}
+            self.created = json
             self.tasks[3001] = new
             return new
         if m := re.fullmatch(r"/tasks/(\d+)/checklist_items", path):

@@ -111,6 +111,17 @@ def test_every_page_has_data(demo):
     assert demo.api("backups/sd-image")["saved"]
 
 
+def test_todo_linked_with_meister(demo):
+    todos = lambda: demo.api("todos/todos?done_days=0")["todos"]  # noqa: E731
+    linked = next(t for t in todos() if t["mt_task_id"])
+    open_ids = lambda: {t["id"] for t in demo.api("tasks/search-index?refresh=true&include_done=false")["tasks"]}  # noqa: E731
+    assert linked["mt_task_id"] in open_ids()
+    todo = next(t for t in todos() if t["title"] == "Cambiar el filtro del agua")
+    section = demo.api("todos/meister")["projects"][0]["sections"][0]["id"]
+    task = demo.api("todos/todos/meister", {"id": todo["id"], "section_id": section})["todo"]["mt_task_id"]
+    assert task in open_ids() and demo.api("todos/meister")["last_section_id"] == section
+
+
 def test_finances_show_every_case(demo):
     txns = demo.api("finances/transactions")["transactions"]
     assert {t["type"] for t in txns} == {"expense", "income", "set_aside"}

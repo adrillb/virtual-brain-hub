@@ -6,12 +6,13 @@ from contextlib import asynccontextmanager
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from svc_common import ServiceError, create_service
 from svc_common.auth import require_user_id
 
-from . import config, daily, dashboard, permissions, search
+from . import config, daily, dashboard, linked, permissions, search
 from . import settings as st
 from .tools import prompt_context, registry
 
@@ -83,6 +84,46 @@ async def get_search_index(include_done: bool = Query(True), refresh: bool = Que
                            user: permissions.UserConfig = Depends(_user)) -> dict:
     """Todas las tareas visibles (abiertas y, si se pide, completadas) para buscar en la web."""
     return await run_in_threadpool(search.search_index, user, include_done, refresh)
+
+
+@api.get("/destinations")
+async def get_destinations(user: permissions.UserConfig = Depends(_user)) -> dict:
+    """Proyectos y secciones donde se puede crear una tarea."""
+    return {"projects": await run_in_threadpool(linked.destinations, user)}
+
+
+class LinkedIn(BaseModel):
+    section_id: int
+    name: str = Field(min_length=1, max_length=400)
+    notes: str = Field(default="", max_length=4000)
+    due: str | None = Field(default=None, max_length=10)        # YYYY-MM-DD
+    checklist: list[str] = Field(default=[], max_length=60)
+
+
+class LinkedChange(BaseModel):
+    task_id: int
+    name: str = Field(default="", max_length=400)
+    notes: str = Field(default="", max_length=4000)
+    due: str | None = Field(default=None, max_length=10)        # null (enviado) = sin fecha
+    done: bool = False
+
+
+# Las usa todos-svc; la web no llega a los POST (no están en ALLOWED_POSTS).
+@api.post("/linked-tasks")
+async def create_linked(body: LinkedIn, user: permissions.UserConfig = Depends(_user)) -> dict:
+    return await run_in_threadpool(lambda: linked.create(user, **body.model_dump()))
+
+
+@api.post("/linked-tasks/update")
+async def update_linked(body: LinkedChange, user: permissions.UserConfig = Depends(_user)) -> dict:
+    """Cambia solo los campos enviados."""
+    changes = body.model_dump(include=body.model_fields_set - {"task_id"})
+    return await run_in_threadpool(linked.update, user, body.task_id, changes)
+
+
+@api.get("/linked-tasks")
+async def linked_states(ids: list[int] = Query(max_length=500), user: permissions.UserConfig = Depends(_user)) -> dict:
+    return {"states": await run_in_threadpool(linked.states, user, ids)}
 
 
 @api.get("/settings")

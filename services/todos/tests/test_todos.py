@@ -303,7 +303,7 @@ def test_migration_v8_to_v9(tmp_path):
     s._conn.commit()
     s._conn.close()
     assert Store(path).todo(tid)["items"][0]["done"] is True
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 11
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 12
 
 
 def test_done_filtered_by_several_tags():

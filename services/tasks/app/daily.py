@@ -83,6 +83,9 @@ def build_summary(user: UserConfig) -> dict:
 
     todos = todos_block(user.telegram_id, blocks["todos_overdue"], blocks["todos_today"], blocks["todos_tomorrow"])
     todos_text = todos.get("text", "")
+    # Una tarea enlazada con un ToDo que ya sale en su bloque no se repite.
+    listed = {t.get("mt_task_id") for part in ("overdue", "today", "tomorrow") for t in todos.get(part) or []}
+    tasks = [t for t in tasks if t["id"] not in listed]
     finances_text = finances_block(user.telegram_id) if blocks["finances"] else ""
     extra = "".join(f"\n\n{b}" for b in (todos_text, finances_text) if b)
     result = {"tasks": tasks, "health_tasks": health_tasks, "todos_text": todos_text, "finances_text": finances_text}

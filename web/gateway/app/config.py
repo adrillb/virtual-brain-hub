@@ -76,6 +76,8 @@ ALLOWED_POSTS = {
     ("todos", "todos"),
     ("todos", "todos/done"),
     ("todos", "todos/delete"),
+    ("todos", "todos/meister"),
+    ("todos", "todos/meister/unlink"),
     ("todos", "goals"),
     ("todos", "goals/done"),
     ("todos", "goals/delete"),

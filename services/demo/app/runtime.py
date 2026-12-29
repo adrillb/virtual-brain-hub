@@ -43,6 +43,7 @@ def prepare(port: int) -> Path:
         "INTERNAL_TOKEN": secrets.token_hex(16),        # propio: no sirve para hablar con los servicios de verdad
         "BOT_URL": f"{base}/svc/bot",
         "TODOS_URL": f"{base}/svc/todos",
+        "TASKS_URL": f"{base}/svc/tasks",
         "FINANCES_URL": f"{base}/svc/finances",
         "SERVICES": ",".join(f"{n}={base}/svc/{n}" for n in SERVICES),
         # finances y todos

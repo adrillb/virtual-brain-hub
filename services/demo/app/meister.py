@@ -1,9 +1,9 @@
-"""MeisterTask de mentira: las rutas de su API que lee tasks-svc, con proyectos y tareas inventados."""
+"""MeisterTask de mentira: las rutas de su API que usa tasks-svc, con proyectos y tareas inventados."""
 
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from .runtime import TIMEZONE, USER_ID
 
@@ -102,6 +102,36 @@ def build_router() -> APIRouter:
     @router.get("/sections/{section_id}/tasks")
     async def section_tasks(section_id: int) -> list[dict]:
         return [t for t in items if t["section_id"] == section_id and t["status"] == 1]
+
+    @router.get("/sections/{section_id}")
+    async def section(section_id: int) -> dict:
+        return {"id": section_id, "name": SECTIONS[section_id][1], "project_id": SECTIONS[section_id][0]}
+
+    @router.post("/sections/{section_id}/tasks")
+    async def create(section_id: int, body: dict) -> dict:
+        project, name = SECTIONS[section_id]
+        items.append({"id": 1000 + len(items), "name": body["name"], "notes": body.get("notes", ""), "status": 1,
+                      "section_id": section_id, "section_name": name, "project_id": project, "due": body.get("due") or "",
+                      "assigned_to_id": 1, "token": None, "status_updated_at": None})
+        return items[-1]
+
+    def find(task_id: int) -> dict:
+        task = next((t for t in items if t["id"] == task_id), None)
+        if task is None:
+            raise HTTPException(404)
+        return task
+
+    @router.get("/tasks/{task_id}")
+    async def one(task_id: int) -> dict:
+        return find(task_id)
+
+    @router.put("/tasks/{task_id}")
+    async def change(task_id: int, body: dict) -> dict:
+        task = find(task_id)
+        if body.get("status", task["status"]) != task["status"]:
+            task["status_updated_at"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        task.update(body)
+        return task
 
     @router.get("/tasks")
     async def all_tasks(status: str = "open", page: int = 1) -> list[dict]:

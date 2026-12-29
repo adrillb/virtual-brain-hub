@@ -7,19 +7,21 @@ import {
 import { useDisclosure } from "@mantine/hooks";
 import {
   IconBell, IconCalendarEvent, IconCheck, IconCircleCheck, IconSearch, IconTag, IconX, IconChevronDown, IconChevronRight, IconDots, IconGripVertical, IconLink, IconPencil, IconPlus, IconTarget, IconTrash,
-  IconTrophy,
+  IconTrophy, IconUnlink,
 } from "@tabler/icons-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { api } from "../api";
 import EmojiInput from "../EmojiInput";
+import MeisterIcon from "../MeisterIcon";
 import NoteInput, { LinkedText, type NoteHandle } from "../NoteInput";
 import { Leaving, useCompleting } from "../completing";
 import { LoadState } from "../components";
-import { askDelete } from "../dialogs";
+import { ask, askDelete } from "../dialogs";
 import { useApi } from "../useApi";
 import { useSwipe } from "../useSwipe";
 import { useSortable } from "../useSortable";
+import MeisterForm, { taskUrl } from "./MeisterForm";
 import TodoSearch from "./TodoSearch";
 import { type Reminder, ReminderModal, RemindersView, UrgentCheckbox, UrgentPill, useReminders, whenText } from "./Reminders";
 
@@ -39,6 +41,8 @@ interface Todo {
   group: Horizon | "overdue"; // dónde se muestra según lo que le queda hoy
   items: CheckItem[]; // lista de control opcional
   days_left: number | null;
+  mt_task_id: number | null; // su tarea de Meister, si está enlazado
+  mt_token: string | null;
   parent: { id: number; title: string } | null; // el ToDo que lo tiene en su lista de control
 }
 
@@ -332,6 +336,7 @@ function TodosView() {
   const onTag = (tag: string) => setFilter((f) => toggleTag(f, tag));
   const [editing, setEditing] = useState<Todo | null>(null);
   const [reminding, setReminding] = useState<Todo | null>(null);
+  const [sending, setSending] = useState<number | null>(null); // el que muestra «Crear en Meister»
   const reminders = useReminders();
   // Próximo aviso de cada ToDo (los avisos ya vienen ordenados por fecha).
   // El que se cambia al editar es el próximo de una sola vez (los que se repiten se cambian en Avisos).
@@ -439,8 +444,21 @@ function TodosView() {
                 }}
                 reminder={nextReminder.get(t.id)}
                 onRemind={() => setReminding(t)}
+                onMeister={() => setSending(t.id)}
+                onUnlink={async () => await ask({ title: "¿Separar de Meister?", confirm: "Separar",
+                  text: "El ToDo y la tarea se quedan, pero lo que cambies en uno ya no pasará al otro." })
+                  && run(() => api.post("/api/todos/todos/meister/unlink", { id: t.id }))}
                 onEdit={() => setEditing(t)}
-                onDelete={async () => await askDelete("¿Borrar este ToDo?", `«${t.title}»`) && run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
+                onDelete={async () => await askDelete("¿Borrar este ToDo?", `«${t.title}»${t.mt_task_id ? ". Su tarea de Meister no se borra." : ""}`) && run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
+              <Collapse expanded={sending === t.id}>
+                {sending === t.id && (
+                  <MeisterForm todoId={t.id} noDate={!t.due_date} onClose={() => setSending(null)}
+                    onCreated={() => {
+                      setSending(null);
+                      reload();
+                    }} />
+                )}
+              </Collapse>
               </Leaving>
             ))}
           </Stack>
@@ -727,12 +745,14 @@ function datesText(t: Todo): string {
     .filter(Boolean).join(" · ");
 }
 
-function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete, onTag, onItems, onLinked, onOpenLinked, reminder, onRemind, colors = {} }: {
+function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete, onTag, onItems, onLinked, onOpenLinked, reminder, onRemind, onMeister, onUnlink, colors = {} }: {
   todo: Todo;
   completing?: boolean; // recién marcado: se anima y se pliega
   colors?: Record<string, string | null>;
   reminder?: Reminder;
   onRemind?: () => void;
+  onMeister?: () => void; // crear su tarea en Meister
+  onUnlink?: () => void;
   onDone: (done: boolean) => void;
   onItems?: (items: CheckItem[]) => void;
   onLinked?: (id: number, done: boolean) => void;
@@ -801,8 +821,9 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
             <Text size="xs" c="dimmed" truncate>Parte de «{t.parent.title}»</Text>
           </Group>
         )}
-        {(t.tags.length > 0 || reminder || (due && !t.done_at)) && (
+        {(t.tags.length > 0 || reminder || t.mt_task_id || (due && !t.done_at)) && (
           <Group gap={4} mt={2}>
+            {t.mt_task_id && <span role="img" aria-label="También en Meister" title="También en Meister"><MeisterIcon size={14} /></span>}
             {due && !t.done_at && (
               <Text size="xs" c={t.overdue ? "red" : "dimmed"} fw={t.overdue ? 600 : undefined}>{due}</Text>
             )}
@@ -851,6 +872,11 @@ function TodoRow({ todo: t, completing = false, onDone, onMove, onEdit, onDelete
           )}
           {onRemind && <Menu.Item leftSection={<IconBell size={14} />} onClick={onRemind}>Programar aviso</Menu.Item>}
           {onEdit && <Menu.Item leftSection={<IconPencil size={14} />} onClick={onEdit}>Editar</Menu.Item>}
+          {onMeister && !t.mt_task_id && <Menu.Item leftSection={<MeisterIcon size={14} />} onClick={onMeister}>Crear en Meister</Menu.Item>}
+          {t.mt_task_id && t.mt_token && (
+            <Menu.Item leftSection={<MeisterIcon size={14} />} component="a" href={taskUrl(t.mt_token)} target="_blank" rel="noreferrer">Abrir en Meister</Menu.Item>
+          )}
+          {onUnlink && t.mt_task_id && <Menu.Item leftSection={<IconUnlink size={14} />} onClick={onUnlink}>Separar de Meister</Menu.Item>}
           <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={onDelete}>Borrar</Menu.Item>
         </Menu.Dropdown>
       </Menu>

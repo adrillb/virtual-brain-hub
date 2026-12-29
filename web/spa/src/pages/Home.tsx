@@ -24,6 +24,7 @@ interface HomeTodo {
   due_date: string | null;
   done_at: string | null;
   tags: string[];
+  mt_task_id: number | null; // su tarea de Meister, si está enlazado
 }
 
 interface MonthTotals {
@@ -44,7 +45,7 @@ function greeting(): string {
 }
 
 export default function HomePage() {
-  const todos = useApi<{ todos: HomeTodo[] }>("/api/todos/todos?done_days=0");
+  const todos = useApi<{ todos: HomeTodo[] }>("/api/todos/todos?done_days=1");
   const reminders = useApi<{ reminders: Reminder[] }>("/api/todos/reminders");
   const people = usePeople();
   const tasks = useApi<TasksDashboard>("/api/tasks/dashboard?days=7");
@@ -65,6 +66,9 @@ export default function HomePage() {
 
   const today = todayIso();
   const open = (todos.data?.todos ?? []).filter((t) => !t.done_at);
+  // Una tarea enlazada se enseña solo como ToDo; recién hecho, Meister puede tardar unos segundos en enterarse.
+  const linkedTasks = useMemo(() => new Set((todos.data?.todos ?? []).filter((t) => t.mt_task_id && (t.done_at || t.group === "today" || t.overdue))
+    .map((t) => t.mt_task_id!)), [todos.data]);
   const dueToday = open.filter((t) => t.group === "today").length;
   const overdue = open.filter((t) => t.overdue).length;
   const nextReminder = (reminders.data?.reminders ?? []).find((r) => r.active && r.next_at);
@@ -174,7 +178,7 @@ export default function HomePage() {
       </div>
 
       {layout.day && <YourDay today={today} people={people.data?.people ?? []} todos={open} reminders={reminders.data?.reminders ?? []}
-        tasks={tasks.data} leaving={leaving} error={doneError} onTodoDone={complete} />}
+        tasks={tasks.data} linkedTasks={linkedTasks} leaving={leaving} error={doneError} onTodoDone={complete} />}
     </Stack>
   );
 }
@@ -229,14 +233,16 @@ interface DayItem {
   overdue?: boolean;
   urgent?: boolean;
   todoId?: number;
+  meister?: boolean; // ToDo enlazado con una tarea de Meister
 }
 
-function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTodoDone }: {
+function YourDay({ today, people, todos, reminders, tasks, linkedTasks, leaving, error, onTodoDone }: {
   today: string;
   people: Person[];
   todos: HomeTodo[];
   reminders: Reminder[];
   tasks: TasksDashboard | null;
+  linkedTasks: ReadonlySet<number>;
   leaving: ReadonlySet<number>;
   error: string | null;
   onTodoDone: (id: number) => void;
@@ -260,10 +266,11 @@ function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTod
     }
     for (const t of todos) {
       if (t.group !== "today" && !t.overdue) continue;
-      out.push({ key: `t${t.id}`, time: null, kind: "todo", title: t.title, overdue: t.overdue, todoId: t.id,
+      out.push({ key: `t${t.id}`, time: null, kind: "todo", title: t.title, overdue: t.overdue, todoId: t.id, meister: !!t.mt_task_id,
         detail: t.tags.length ? t.tags.map((g) => `#${g}`).join(" ") : undefined });
     }
     for (const task of [...(tasks?.overdue ?? []), ...(tasks?.due_today ?? [])]) {
+      if (linkedTasks.has(task.id)) continue;
       out.push({ key: `m${task.id}`, time: task.due_local_time, kind: "task", title: task.name,
         overdue: !!task.due_local_date && task.due_local_date < today,
         detail: task.project_name + (task.section_name ? ` · ${task.section_name}` : "") });
@@ -274,7 +281,7 @@ function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTod
       if (a.time || b.time) return a.time ? -1 : 1;
       return Number(!!b.overdue) - Number(!!a.overdue);
     }));
-  }, [today, people, todos, reminders, tasks]);
+  }, [today, people, todos, reminders, tasks, linkedTasks]);
 
   return (
     <Card withBorder radius="lg">
@@ -313,6 +320,7 @@ function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTod
                 <Group gap={6}>
                   {it.overdue && <Text size="xs" c="red.7" fw={600}>Atrasado</Text>}
                   {it.urgent && <UrgentPill />}
+                  {it.meister && <MeisterIcon size={13} />}
                   {it.detail && <Text size="xs" c="dimmed" lineClamp={1}>{it.detail}</Text>}
                 </Group>
               </UnstyledButton>
@@ -322,7 +330,7 @@ function YourDay({ today, people, todos, reminders, tasks, leaving, error, onTod
         </Stack>
       )}
       <Text size="xs" c="dimmed" mt="xs">
-        Los ToDos se marcan aquí; las tareas de MeisterTask, en MeisterTask o por Telegram.
+        Los ToDos se marcan aquí; las tareas que solo están en MeisterTask, allí o por Telegram.
       </Text>
     </Card>
   );

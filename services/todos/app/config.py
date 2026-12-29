@@ -13,6 +13,8 @@ USER_IDS = {u.strip() for u in os.environ.get("TODOS_USER_IDS", "").split(",") i
 # Aviso por Telegram al apuntar un ToDo para hoy desde la web: el bot expone POST /notify.
 # Vacío = sin avisos (desarrollo y tests).
 BOT_URL = os.environ.get("BOT_URL", "").rstrip("/")
+# tasks-svc: crear en MeisterTask la tarea de un ToDo y tenerla al día. Vacío = sin esa opción.
+TASKS_URL = os.environ.get("TASKS_URL", "http://127.0.0.1:8101").rstrip("/")
 INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "")
 
 # Repaso mensual de Objetivos y ToDos a largo plazo por Telegram: día del mes y hora local.
