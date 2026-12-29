@@ -1,8 +1,8 @@
 // La tarea de Meister de un ToDo: crearla (eligiendo proyecto y sección) o, si ya la tiene, abrirla y separarla.
-// MeisterLink va en la ficha del ToDo; el menú de los tres puntos usa las mismas piezas.
+// MeisterLink va en la ficha del ToDo; el menú de los tres puntos y el formulario de ToDo nuevo usan las mismas piezas.
 
 import { Anchor, Button, Group, NativeSelect, Stack, Text, TextInput } from "@mantine/core";
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { ask } from "../dialogs";
 import MeisterIcon from "../MeisterIcon";
@@ -28,6 +28,14 @@ export function taskWhen(due: string | null, remindDay: string | null, remindTim
   if (due) return { day: due, time: remindDay === due ? remindTime : "" };
   return remindDay ? { day: remindDay, time: remindTime } : { day: "", time: "" };
 }
+
+/** Dónde y para cuándo se crea la tarea. */
+export interface Target {
+  section_id: number;
+  due: string | null;
+}
+
+export const createTask = (id: number, target: Target) => api.post<{ todo: Link }>("/api/todos/todos/meister", { id, ...target });
 
 export const taskUrl = (token: string) => `https://www.meistertask.com/app/task/${token}`;
 export const confirmUnlink = () => ask({ title: "¿Separar de Meister?", confirm: "Separar",
@@ -85,11 +93,41 @@ export function MeisterForm({ todoId, when: proposed, onClose, onCreated }: {
   onClose: () => void;
   onCreated: (link: Link) => void;
 }) {
+  const [target, setTarget] = useState<Target | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const create = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      onCreated((await createTask(todoId, target)).todo);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <MeisterFields when={proposed} onTarget={setTarget}>
+      {problem && <Text size="sm" c="red">{problem}</Text>}
+      <Group justify="flex-end" gap="xs">
+        <Button size="xs" variant="default" onClick={onClose}>Cancelar</Button>
+        <Button size="xs" color="accent" loading={busy} disabled={!target} onClick={create}>Crear tarea</Button>
+      </Group>
+    </MeisterFields>
+  );
+}
+
+/** Proyecto, sección, día y hora. onTarget recibe lo elegido, o null mientras falte la sección. */
+export function MeisterFields({ when: proposed, onTarget, children }: {
+  when: When;
+  onTarget: (target: Target | null) => void;
+  children: ReactNode; // los botones
+}) {
   const { data, error, reload } = useApi<Destinations>("/api/todos/meister");
   const [chosen, setChosen] = useState<{ project: string; section: string } | null>(null);
   const [picked, setPicked] = useState<When | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const last = data?.projects.find((p) => p.sections.some((s) => s.id === data.last_section_id));
   const value = chosen ?? { project: last ? String(last.id) : "", section: last ? String(data!.last_section_id) : "" };
@@ -97,18 +135,11 @@ export function MeisterForm({ todoId, when: proposed, onClose, onCreated }: {
 
   const when = picked ?? proposed;
 
-  const create = async () => {
-    setBusy(true);
-    try {
-      onCreated((await api.post<{ todo: Link }>("/api/todos/todos/meister", {
-        id: todoId, section_id: Number(value.section),
-        due: when.day ? when.day + (when.time && `T${when.time}`) : null,
-      })).todo);
-    } catch (e) {
-      setProblem(e instanceof Error ? e.message : String(e));
-      setBusy(false);
-    }
-  };
+  const due = when.day ? when.day + (when.time && `T${when.time}`) : null;
+  useEffect(() => {
+    onTarget(value.section ? { section_id: Number(value.section), due } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value.section, due]);
 
   return (
     <Stack gap="xs" p="sm"
@@ -142,11 +173,7 @@ export function MeisterForm({ todoId, when: proposed, onClose, onCreated }: {
         El ToDo se queda aquí. Si lo completas en un sitio, se completa en el otro.
         {!when.day && " Sin día, no saldrá en el calendario."}
       </Text>
-      {problem && <Text size="sm" c="red">{problem}</Text>}
-      <Group justify="flex-end" gap="xs">
-        <Button size="xs" variant="default" onClick={onClose}>Cancelar</Button>
-        <Button size="xs" color="accent" loading={busy} disabled={!value.section} onClick={create}>Crear tarea</Button>
-      </Group>
+      {children}
     </Stack>
   );
 }

@@ -21,7 +21,7 @@ import { askDelete } from "../dialogs";
 import { useApi } from "../useApi";
 import { useSwipe } from "../useSwipe";
 import { useSortable } from "../useSortable";
-import MeisterLink, { confirmUnlink, MeisterForm, taskUrl, taskWhen, unlinkTask } from "./MeisterLink";
+import MeisterLink, { confirmUnlink, createTask, MeisterFields, MeisterForm, taskUrl, taskWhen, unlinkTask, type Target } from "./MeisterLink";
 import TodoSearch from "./TodoSearch";
 import { type Reminder, ReminderModal, RemindersView, UrgentCheckbox, UrgentPill, useReminders, whenText } from "./Reminders";
 
@@ -413,7 +413,16 @@ function TodosView() {
   return (
     <>
       <QuickAdd tags={tagNames} linkable={(data?.todos ?? []).filter(canLink)} defaultHorizon={settings.data?.settings.default_horizon ?? "today"}
-        onAdd={(body) => run(() => api.post("/api/todos/todos", body))} />
+        onAdd={async (body, target) => {
+          let problem: string | null = null;
+          const ok = await run(async () => {
+            const { todo } = await api.post<{ todo: Todo }>("/api/todos/todos", body);
+            // El ToDo ya está: si falla Meister no se repite el alta, solo se avisa.
+            if (target) await createTask(todo.id, target).catch((e) => { problem = e instanceof Error ? e.message : String(e); });
+          });
+          if (problem) setActionError(`El ToDo se ha creado, pero su tarea en Meister no: ${problem} Puedes crearla desde el ToDo.`);
+          return ok;
+        }} />
       {actionError && <Text c="red" size="sm">{actionError}</Text>}
       <LoadState loading={loading} error={error} hasData={!!data} />
 
@@ -606,7 +615,7 @@ function QuickAdd({ tags, linkable, defaultHorizon, onAdd }: {
   tags: string[];
   linkable: Todo[];
   defaultHorizon: Horizon;
-  onAdd: (body: object) => Promise<boolean>;
+  onAdd: (body: object, target: Target | null) => Promise<boolean>; // target: crear también su tarea en Meister
 }) {
   // Primero solo el botón; al pulsarlo se despliega el formulario, empezando por el título.
   const [opened, setOpened] = useState(false);
@@ -625,6 +634,8 @@ function QuickAdd({ tags, linkable, defaultHorizon, onAdd }: {
     else localStorage.removeItem(DRAFT_KEY);
   }, [started, title, horizon, chosen, note, items, day, remind]);
   const due = lastDay(horizon, day);
+  const [meister, setMeister] = useState(false); // crear también su tarea en Meister
+  const [target, setTarget] = useState<Target | null>(null);
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   // Los ajustes llegan después de montar: si aún no se ha tocado, el plazo pasa al de Ajustes.
@@ -641,6 +652,7 @@ function QuickAdd({ tags, linkable, defaultHorizon, onAdd }: {
     setItems([]);
     setDay(tomorrowIso());
     setRemind(NO_REMIND);
+    setMeister(false);
   };
   // Cerrar conserva lo escrito (también un enlace a medio añadir en la nota); Descartar lo borra.
   const close = () => {
@@ -655,11 +667,11 @@ function QuickAdd({ tags, linkable, defaultHorizon, onAdd }: {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || remindProblem(remind, due)) return;
+    if (!title.trim() || remindProblem(remind, due) || (meister && !target)) return;
     setBusy(true);
     const ok = await onAdd({ title, horizon, tags: chosen, note: noteRef.current?.final() ?? note, items,
       ...(horizon === "date" ? { due_date: day } : {}),
-      ...(remind.on ? { remind_date: remindDay(remind, due), remind_time: remind.time, remind_urgent: remind.urgent } : {}) });
+      ...(remind.on ? { remind_date: remindDay(remind, due), remind_time: remind.time, remind_urgent: remind.urgent } : {}) }, meister ? target : null);
     setBusy(false);
     if (ok) { // si falla, el formulario se queda con lo escrito
       setOpened(false);
@@ -669,13 +681,12 @@ function QuickAdd({ tags, linkable, defaultHorizon, onAdd }: {
 
   return (
     <>
-      <Group justify="space-between">
-        <Text c="dimmed" size="sm">Cosas que tienes que hacer, con cuándo y etiquetas.</Text>
-        {!opened && (
+      {!opened && (
+        <Group justify="flex-end">
           <Button leftSection={started ? <IconPencil size={16} /> : <IconPlus size={16} />} color="accent"
             onClick={() => setOpened(true)}>{started ? "Seguir con el ToDo" : "Nuevo ToDo"}</Button>
-        )}
-      </Group>
+        </Group>
+      )}
       <Collapse expanded={opened} onTransitionEnd={() => opened && titleRef.current?.focus()}>
         <Card withBorder padding="md">
           <form onSubmit={submit}>
@@ -700,11 +711,21 @@ function QuickAdd({ tags, linkable, defaultHorizon, onAdd }: {
                 onChange={setChosen} clearable acceptValueOnBlur enterKeyHint="enter" splitChars={[","]} />
               <ChecklistEditor items={items} onChange={setItems} linkable={linkable} />
               <NoteInput ref={noteRef} key={`note-${opened}`} label="Nota (opcional)" value={note} onChange={setNote} />
+              {meister ? (
+                <MeisterFields when={taskWhen(due, remind.on ? remindDay(remind, due) : null, remind.time)} onTarget={setTarget}>
+                  <Group justify="space-between" gap="xs" wrap="nowrap">
+                    <Text size="xs" c="dimmed">La tarea se crea al pulsar «Añadir».</Text>
+                    <Button size="xs" variant="default" onClick={() => setMeister(false)}>Quitar</Button>
+                  </Group>
+                </MeisterFields>
+              ) : (
+                <Button variant="default" leftSection={<MeisterIcon size={18} />} onClick={() => setMeister(true)}>Crear en Meister</Button>
+              )}
               {started && <Text size="xs" c="dimmed">Se guarda en este dispositivo mientras escribes: si cierras, podrás seguir luego.</Text>}
               <Group justify="flex-end">
                 {started && <Button variant="subtle" color="red" mr="auto" px="xs" onClick={discard}>Descartar</Button>}
                 <Button variant="default" onClick={close}>Cerrar</Button>
-                <Button type="submit" color="accent" loading={busy} disabled={!title.trim() || (horizon === "date" && !day) || !!remindProblem(remind, due)}>Añadir</Button>
+                <Button type="submit" color="accent" loading={busy} disabled={!title.trim() || (horizon === "date" && !day) || !!remindProblem(remind, due) || (meister && !target)}>Añadir</Button>
               </Group>
             </Stack>
           </form>

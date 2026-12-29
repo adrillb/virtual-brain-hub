@@ -218,7 +218,7 @@ Servicio nuevo, personal (solo Adri). Dos cosas:
 #### ToDos enlazados con Meister ✅ (2026-12-29)
 Primer paso para juntar ToDos y Meister, que se conserva sobre todo por el calendario (webcal) que genera.
 
-- **Crear:** «Crear en Meister», en la ficha del ToDo o en su menú, con el último proyecto y sección usados. Se copian título, nota
+- **Crear:** «Crear en Meister», en el formulario de ToDo nuevo, en la ficha del ToDo o en su menú, con el último proyecto y sección usados. Se copian título, nota
   y lo pendiente de la lista de control. Día y hora se eligen ahí: se proponen la fecha límite y la hora del aviso de ese día
   (sin fecha límite, las del aviso). Elegir otros no cambia el ToDo, y valen hasta que cambie la fecha o la hora del ToDo. La tarea se asigna al usuario. El ToDo se queda, con el icono de Meister.
 - **Al día** (`meister.py`, en el hilo de avisos): cada 30 s se envía lo cambiado en el ToDo (título, nota, fecha, hecho), comparando con
