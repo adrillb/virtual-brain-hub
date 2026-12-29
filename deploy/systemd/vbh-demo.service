@@ -21,11 +21,12 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 InaccessiblePaths=-__ROOT__/.env -__ROOT__/bot/.env -__ROOT__/web/gateway/.env
-InaccessiblePaths=-__ROOT__/services/tasks/.env -__ROOT__/services/finances/.env -__ROOT__/services/todos/.env -__ROOT__/services/backups/.env
+InaccessiblePaths=-__ROOT__/services/tasks/.env -__ROOT__/services/finances/.env -__ROOT__/services/todos/.env -__ROOT__/services/archive/.env -__ROOT__/services/backups/.env
 InaccessiblePaths=-__ROOT__/bot/users.json -__ROOT__/services/tasks/users.json -__ROOT__/services/tasks/prompt_rules.txt
 # Cada base, con sus ficheros auxiliares: el -wal lleva los últimos cambios.
 InaccessiblePaths=-__ROOT__/services/finances/finances.db -__ROOT__/services/finances/finances.db-wal -__ROOT__/services/finances/finances.db-shm
 InaccessiblePaths=-__ROOT__/services/todos/todos.db -__ROOT__/services/todos/todos.db-wal -__ROOT__/services/todos/todos.db-shm
+InaccessiblePaths=-__ROOT__/services/archive/archive.db -__ROOT__/services/archive/archive.db-wal -__ROOT__/services/archive/archive.db-shm
 InaccessiblePaths=-__ROOT__/bot/bot.db -__ROOT__/bot/bot.db-wal -__ROOT__/bot/bot.db-shm
 InaccessiblePaths=-__ROOT__/web/gateway/network.db -__ROOT__/web/gateway/network.db-wal -__ROOT__/web/gateway/network.db-shm
 InaccessiblePaths=-__HOME__/vbh-backups -__HOME__/vbh-sdimage

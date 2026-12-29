@@ -3,13 +3,14 @@
 
 import { ActionIcon, Card, Group, Stack, Text, Title, UnstyledButton } from "@mantine/core";
 import {
-  IconArrowLeft, IconBrandTelegram, IconChevronRight, IconDatabaseExport, IconLayoutDashboard, IconListCheck, IconPalette, IconServer,
+  IconArchive, IconArrowLeft, IconBrandTelegram, IconChevronRight, IconDatabaseExport, IconLayoutDashboard, IconListCheck, IconPalette, IconServer,
   IconWallet,
 } from "@tabler/icons-react";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSwipe } from "../useSwipe";
 import AppearanceSettings from "./settings/Appearance";
+import ArchiveSettings from "./settings/Archive";
 import BackupsSettings from "./settings/Backups";
 import FinanceSettings from "./settings/Finances";
 import TelegramSettings from "./settings/Telegram";
@@ -26,6 +27,8 @@ const SECTIONS = [
     hint: "Alertas de presupuesto, recordatorio de apuntar, categorías y exportar" },
   { value: "todos", label: "ToDos", icon: IconListCheck, view: TodosSettings,
     hint: "Plazo por defecto y etiquetas" },
+  { value: "archivo", label: "Archivo", icon: IconArchive, view: ArchiveSettings,
+    hint: "Colecciones y sus campos" },
   { value: "web", label: "Web", icon: IconLayoutDashboard, view: WebSettings,
     hint: "Modo claro u oscuro, y qué secciones se ven en el menú y en Inicio" },
   { value: "copias", label: "Copias de seguridad", icon: IconDatabaseExport, view: BackupsSettings,

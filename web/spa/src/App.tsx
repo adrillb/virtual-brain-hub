@@ -1,6 +1,6 @@
 import { ActionIcon, AppShell, Center, Drawer, Group, Loader, NavLink, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconBrain, IconChartDonut, IconHome, IconSettings, IconLayoutSidebar, IconLayoutSidebarLeftCollapse, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
+import { IconArchive, IconBrain, IconChartDonut, IconHome, IconSettings, IconLayoutSidebar, IconLayoutSidebarLeftCollapse, IconChecklist, IconListCheck, IconLogout, IconMessageChatbot, IconServer, IconWallet } from "@tabler/icons-react";
 import MeisterIcon from "./MeisterIcon";
 import MoneyRingIcon from "./MoneyRingIcon";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -15,6 +15,7 @@ import SystemPage from "./pages/System";
 import TasksPage from "./pages/Tasks";
 
 // Las gráficas (recharts) solo se descargan al abrir la pantalla del bot.
+const ArchivePage = lazy(() => import("./pages/Archive"));
 const BotPage = lazy(() => import("./pages/Bot"));
 const FinancesPage = lazy(() => import("./pages/Finances"));
 const HomePage = lazy(() => import("./pages/Home"));
@@ -33,6 +34,7 @@ const PAGES: { path: string; label: string; icon: typeof IconHome; section: Sect
   { path: "/dinero", label: "Gastos", icon: IconChartDonut, section: "gastos", menu: true },
   { path: "/finanzas", label: "Finanzas", icon: IconWallet, section: "finanzas", menu: true },
   { path: "/tareas", label: "Meister", icon: IconChecklist, section: "tareas", menu: true },
+  { path: "/archivo", label: "Archivo", icon: IconArchive, section: "archivo", menu: true },
   { path: "/bot", label: "Bot", icon: IconMessageChatbot, section: "bot", menu: true },
   { path: "/sistema", label: "Sistema", icon: IconServer, section: "sistema", menu: true },
   { path: "/ajustes", label: "Ajustes", icon: IconSettings, section: null, menu: false },
@@ -230,6 +232,14 @@ export default function App() {
             element={
               <Suspense fallback={<Center p="xl"><Loader /></Center>}>
                 <TodosPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/archivo/*"
+            element={
+              <Suspense fallback={<Center p="xl"><Loader /></Center>}>
+                <ArchivePage />
               </Suspense>
             }
           />

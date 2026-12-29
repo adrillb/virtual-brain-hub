@@ -390,6 +390,16 @@ Sistema muestra el recuento (30 días y total) y los últimos. Se desactiva en A
   entrar con gastos sin enviar.
 - **Bot:** solo su pantalla, con actividad y consumo inventados.
 
+### Archivo (acordado y construido el 2026-12-29; primera parte)
+- **Para qué:** tener a mano lo que se quiere hacer y recordar lo hecho: restaurantes, pelis y series, libros, recetas, viajes y
+  planes. ToDos es lo que hay que hacer; Archivo, lo que se quiere guardar. Sobre todo desde la web.
+- **Pieza:** `services/archive` (puerto 8106). Todas las fichas son iguales (nombre, notas, etiquetas, pendiente o hecha) y cada
+  colección añade sus campos, que se crean y se cambian en Ajustes > Archivo. Solo el nombre es obligatorio.
+- **Veces:** cada visita puede llevar día, nota del 1 al 10, con quién y comentario; todo opcional.
+- **Viajes:** una colección puede agrupar fichas de otras. El equipaje se marca en la ficha y se copia de otro viaje.
+- **Sin fotos** (engordan las copias) y sin tarjeta en Inicio.
+- **Siguiente:** ingredientes a la lista de la compra, pasar una ficha a ToDo, ver en Personas lo hecho con cada una y tools del bot.
+
 ## 7. Restricciones por Pi 4 con 1-2 GB
 
 - Cada proceso FastAPI/uvicorn consume unos 40-70 MB; con pandas, `finances-svc` puede pasar de 150 MB.

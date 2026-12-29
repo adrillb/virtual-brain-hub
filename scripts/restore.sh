@@ -5,7 +5,7 @@
 #   ./scripts/restore.sh copia.tar.gz.age usuario@pi                     # restaurar todo en la Pi
 #   ./scripts/restore.sh copia.tar.gz.age usuario@pi --only finances     # solo una parte
 #
-# Partes: finances, todos, bot, settings, secrets. Ver services/backups/app/restore.py.
+# Partes: finances, todos, archive, bot, settings, secrets. Ver services/backups/app/restore.py.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="$ROOT/services/backups"

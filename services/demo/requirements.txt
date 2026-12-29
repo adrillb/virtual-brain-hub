@@ -1,4 +1,4 @@
-# Las mismas de los servicios que carga (tasks, todos, finances, backups, bot/store y web/gateway).
+# Las mismas de los servicios que carga (tasks, todos, archive, finances, backups, bot/store y web/gateway).
 uvicorn>=0.32
 httpx>=0.28
 requests>=2.31

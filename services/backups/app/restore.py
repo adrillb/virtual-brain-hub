@@ -3,7 +3,7 @@
     restore.sh copia.tar.gz.age --to-dir carpeta               # solo descifrar y ver qué hay (no toca la Pi)
     restore.sh copia.tar.gz.age usuario@pi [--only finances]   # restaurar en la Pi (todo, o una parte)
 
-Partes: finances, todos, bot (sus BD), settings (ajustes JSON), secrets (.env, users.json, prompt_rules).
+Partes: finances, todos, archive, bot (sus BD), settings (ajustes JSON), secrets (.env, users.json, prompt_rules).
 En la Pi: para los servicios afectados, aparta lo que había en ~/vbh-restore-<fecha>/antes (no borra
 nada), pone lo de la copia y vuelve a arrancarlos. La clave se pide sin mostrarla (o --key fichero).
 """
@@ -26,12 +26,13 @@ from pyrage import x25519
 PARTS = {
     "finances": ["db/finances.db"],
     "todos": ["db/todos.db"],
+    "archive": ["db/archive.db"],
     "bot": ["db/bot.db"],
     "settings": ["settings/"],
     "secrets": ["secrets/"],
 }
 DB_TARGETS = {"db/finances.db": "services/finances/finances.db", "db/todos.db": "services/todos/todos.db",
-              "db/bot.db": "bot/bot.db"}
+              "db/archive.db": "services/archive/archive.db", "db/bot.db": "bot/bot.db"}
 
 
 def decrypt(path: Path, key: str) -> dict[str, bytes]:
@@ -69,7 +70,8 @@ def unit_of(rel: str) -> list[str]:
         return ["vbh-bot"]
     if parts[:2] == ("web", "gateway"):
         return ["vbh-web"]
-    return ["vbh-bot", "vbh-web", "vbh-svc@tasks", "vbh-svc@finances", "vbh-svc@todos", "vbh-svc@backups"]  # .env raíz
+    return ["vbh-bot", "vbh-web", "vbh-svc@tasks", "vbh-svc@finances", "vbh-svc@todos", "vbh-svc@archive",
+            "vbh-svc@backups"]  # .env raíz
 
 
 def select(files: dict[str, bytes], only: list[str] | None) -> dict[str, bytes]:

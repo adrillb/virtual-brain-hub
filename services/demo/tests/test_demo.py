@@ -140,9 +140,21 @@ def test_finances_show_every_case(demo):
     assert {p["kind"] for y in (year - 2, year - 1) for p in demo.api(f"finances/payroll?year={y}")["payslips"]} >= {"month", "extra", "settlement"}
 
 
+def test_archive_has_everything(demo):
+    data = demo.api("archive/overview")
+    by_collection = {c["name"]: [e for e in data["entries"] if e["collection_id"] == c["id"]] for c in data["collections"]}
+    assert all(any(e["done"] for e in es) and any(not e["done"] for e in es) for es in by_collection.values())
+    assert any(e["parent_id"] for e in data["entries"]) and any(len(e["visits"]) > 1 for e in data["entries"])
+    assert any(v["day"] is None for e in data["entries"] for v in e["visits"])
+    used = {f for e in data["entries"] for f in e["values"]}
+    assert used == {str(f["id"]) for c in data["collections"] for f in c["fields"]}        # un ejemplo de cada campo
+    added = demo.api("archive/entries", {"collection_id": data["collections"][0]["id"], "title": "Otro sitio"})["entry"]
+    assert demo.api("archive/entries/delete", {"id": added["id"]}) == {"deleted": added["id"]}
+
+
 def test_pi_is_invented(demo):
     system = demo.api("system")
-    assert [s["name"] for s in system["services"]] == ["web", "tasks", "finances", "todos", "backups", "bot"]
+    assert [s["name"] for s in system["services"]] == ["web", "tasks", "finances", "todos", "archive", "backups", "bot"]
     assert all(s["ok"] for s in system["services"])
     assert system["pi"]["memory_mb"]["total"] == 1845
     assert {e["sudden"] for e in system["reboots"]["events"]} == {True, False}
@@ -169,7 +181,7 @@ def test_nothing_real_gets_in(demo):
     for path in folder.rglob("*"):
         if path.is_file() and path.stat().st_size < 20_000_000:
             assert SECRET.encode() not in path.read_bytes(), path
-    for name in ("finances", "todos"):
+    for name in ("finances", "todos", "archive"):
         assert sqlite3.connect(folder / f"services/{name}/{name}.db").execute("PRAGMA quick_check").fetchone() == ("ok",)
     with pytest.raises(urllib.error.HTTPError) as e:        # los servicios internos siguen pidiendo su token
         demo.call("/svc/finances/api/dashboard")

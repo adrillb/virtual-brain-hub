@@ -20,7 +20,7 @@ FRIEND_ID = "2"
 NAMES = {USER_ID: "Álex", FRIEND_ID: "Sam"}
 TIMEZONE = "Europe/Madrid"
 # Servicios que se ven en Sistema, con una memoria creíble (en realidad comparten un solo proceso).
-SERVICES = {"tasks": 58.4, "finances": 52.7, "todos": 55.1, "backups": 49.8, "bot": 71.3}
+SERVICES = {"tasks": 58.4, "finances": 52.7, "todos": 55.1, "archive": 44.6, "backups": 49.8, "bot": 71.3}
 KEEP_ENV = {"PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "VIRTUAL_ENV", "LISTEN_FDS", "LISTEN_PID",
             "VBH_DEMO_PORT", "VBH_DEMO_FD", "VBH_DEMO_IDLE_S"}
 
@@ -33,7 +33,7 @@ def prepare(port: int) -> Path:
     import pyrage
 
     root = Path(tempfile.mkdtemp(prefix="vbh-demo-"))
-    for folder in ("services/finances", "services/todos", "services/tasks", "bot", "web/gateway", "backups", "sdimage"):
+    for folder in ("services/finances", "services/todos", "services/archive", "services/tasks", "bot", "web/gateway", "backups", "sdimage"):
         (root / folder).mkdir(parents=True)
     base = f"http://127.0.0.1:{port}"
     for name in set(os.environ) - KEEP_ENV:
@@ -46,9 +46,10 @@ def prepare(port: int) -> Path:
         "TASKS_URL": f"{base}/svc/tasks",
         "FINANCES_URL": f"{base}/svc/finances",
         "SERVICES": ",".join(f"{n}={base}/svc/{n}" for n in SERVICES),
-        # finances y todos
+        # finances, todos y archive
         "FINANCES_DB_FILE": str(root / "services/finances/finances.db"), "FINANCES_USER_IDS": USER_ID,
         "TODOS_DB_FILE": str(root / "services/todos/todos.db"), "TODOS_USER_IDS": USER_ID,
+        "ARCHIVE_DB_FILE": str(root / "services/archive/archive.db"), "ARCHIVE_USER_IDS": USER_ID,
         # tasks
         "MEISTERTASK_TOKEN": "demo", "MEISTERTASK_BASE_URL": f"{base}/meister",
         "TASKS_USERS_FILE": str(root / "services/tasks/users.json"),

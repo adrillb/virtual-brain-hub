@@ -24,7 +24,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
-from . import fake_bot, meister, runtime, seed_finances, seed_system, seed_todos
+from . import fake_bot, meister, runtime, seed_archive, seed_finances, seed_system, seed_todos
 
 logger = logging.getLogger("demo")
 PORT = int(os.environ.get("VBH_DEMO_PORT", "8105"))
@@ -103,11 +103,11 @@ async def _sd_image(config, sdimage) -> None:
 
 def build(state: State) -> FastAPI:
     """Crea los datos y monta los servicios. runtime.prepare ya tiene que estar hecho."""
-    for step in (seed_system.seed_tasks, seed_finances.seed, seed_todos.seed, seed_system.seed_bot,
+    for step in (seed_system.seed_tasks, seed_finances.seed, seed_todos.seed, seed_archive.seed, seed_system.seed_bot,
                  seed_system.seed_backups, seed_system.seed_web):
         step()
 
-    services = {n: runtime.load(f"services/{n}", "main").app for n in ("tasks", "finances", "todos", "backups")}
+    services = {n: runtime.load(f"services/{n}", "main").app for n in ("tasks", "finances", "todos", "archive", "backups")}
     gateway, system, network = (runtime.load("web/gateway", m) for m in ("main", "system", "network"))
     backups_config, sdimage = (runtime.load("services/backups", m) for m in ("config", "sdimage"))
     system.snapshot = seed_system.pi_snapshot

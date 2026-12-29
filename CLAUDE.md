@@ -24,7 +24,7 @@ cada servicio. Un servicio caído se omite y se avisa al LLM. Lógica en `core.p
 tasks-svc: toda tool de escritura nueva necesita una regla en `permissions.authorize` (si no, se rechaza) y,
 si devuelve listas, filtrado en `permissions.filter_result`. Config personal no versionada: `users.json`, `prompt_rules.txt`.
 
-todos-svc y finances-svc: cambiar el esquema de la base exige subir `user_version` con su migración y un test de ella.
+todos-svc, finances-svc y archive-svc: cambiar el esquema de la base exige subir `user_version` con su migración y un test de ella.
 Todo endpoint nuevo que cambie datos se añade a `ALLOWED_POSTS` en `web/gateway/app/config.py`.
 
 demo (Ajustes > Web > «Ver demostración»): toda función nueva lleva también sus datos inventados en `services/demo/app/seed_*.py`.

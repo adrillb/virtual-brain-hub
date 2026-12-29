@@ -24,6 +24,7 @@ LOG_DAYS = os.environ.get("BACKUP_LOG_DAYS", "7").strip()
 DATABASES = {
     "finances": ROOT / "services/finances/finances.db",
     "todos": ROOT / "services/todos/todos.db",
+    "archive": ROOT / "services/archive/archive.db",
     "bot": ROOT / "bot/bot.db",
 }
 # Ajustes guardados por la propia plataforma (fuera de git).

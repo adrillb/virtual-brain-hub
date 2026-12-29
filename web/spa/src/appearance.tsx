@@ -9,14 +9,16 @@ import { api } from "./api";
 import { setCategoryColors } from "./money/categories";
 
 export type Preset = "pantone" | "classic";
-export const SECTION_KEYS = ["inicio", "todos", "finanzas", "gastos", "tareas", "bot", "sistema"] as const;
+export const SECTION_KEYS = ["inicio", "todos", "finanzas", "gastos", "tareas", "archivo", "bot", "sistema"] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 export const MONEY_KEYS = ["primary", "income", "expense", "set_aside", "bg", "ink"] as const;
 export type MoneyKey = (typeof MONEY_KEYS)[number];
 
 // Ajustes > Web: modo y qué secciones se ven (menú e Inicio) y en qué orden. Inicio va siempre primero.
-export const LAYOUT_KEYS = ["todos", "finanzas", "gastos", "tareas", "bot", "sistema"] as const;
+export const LAYOUT_KEYS = ["todos", "finanzas", "gastos", "tareas", "archivo", "bot", "sistema"] as const;
 export type LayoutKey = (typeof LAYOUT_KEYS)[number];
+// En Inicio no sale: es para consultar, no hay nada que avisar.
+export const NOT_IN_HOME: LayoutKey[] = ["archivo"];
 export type Mode = "auto" | "light" | "dark";
 export interface Layout {
   mode: Mode;
@@ -36,7 +38,7 @@ export interface Appearance {
 
 export const PRESET_LABELS: Record<Preset, string> = { pantone: "Índigo y cian", classic: "Clásico" };
 export const SECTION_LABELS: Record<SectionKey, string> = {
-  inicio: "Inicio", todos: "ToDos", finanzas: "Finanzas", gastos: "Gastos", tareas: "Meister", bot: "Bot", sistema: "Sistema",
+  inicio: "Inicio", todos: "ToDos", finanzas: "Finanzas", gastos: "Gastos", tareas: "Meister", archivo: "Archivo", bot: "Bot", sistema: "Sistema",
 };
 export const MONEY_LABELS: Record<MoneyKey, string> = {
   primary: "Cabecera y botones", income: "Ingresos", expense: "Gastos", set_aside: "Apartar", bg: "Fondo", ink: "Texto",
@@ -55,12 +57,12 @@ const SECTION_PRESETS: Record<Preset, Record<SectionKey, string>> = {
   // Los colores de siempre en las secciones; Bot y Sistema, de la paleta (principal y apoyo).
   pantone: {
     inicio: "#12b886", todos: "#15aabf", finanzas: "#4c6ef5", gastos: "#40c057",
-    tareas: "#be4bdb", bot: PANTONE.principal, sistema: "#7d8b99",
+    tareas: "#be4bdb", archivo: "#228be6", bot: PANTONE.principal, sistema: "#7d8b99",
   },
   // Los de antes (colores de Mantine).
   classic: {
     inicio: "#12b886", todos: "#15aabf", finanzas: "#4c6ef5", gastos: "#40c057",
-    tareas: "#be4bdb", bot: "#868e96", sistema: "#868e96",
+    tareas: "#be4bdb", archivo: "#228be6", bot: "#868e96", sistema: "#868e96",
   },
 };
 
@@ -78,7 +80,7 @@ const CLASSIC_DARK: Partial<Record<MoneyKey, string>> = { primary: "#5fb37b", in
 
 // Colores de Mantine que corresponden a los de Clásico, para que se vean exactamente igual que antes.
 const MANTINE_NAMES: Record<string, string> = {
-  "#12b886": "teal", "#15aabf": "cyan", "#4c6ef5": "indigo", "#40c057": "green", "#be4bdb": "grape", "#868e96": "gray",
+  "#12b886": "teal", "#15aabf": "cyan", "#4c6ef5": "indigo", "#40c057": "green", "#be4bdb": "grape", "#228be6": "blue", "#868e96": "gray",
 };
 
 export const DEFAULT_APPEARANCE: Appearance = {

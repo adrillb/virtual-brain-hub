@@ -21,7 +21,7 @@ def fake_repo():
     root = config.ROOT
     shutil.rmtree(root, ignore_errors=True)
     shutil.rmtree(config.BACKUPS_DIR, ignore_errors=True)
-    for rel in ("services/finances", "services/todos", "bot", "web/gateway", "services/tasks", "bot/.venv"):
+    for rel in ("services/finances", "services/todos", "services/archive", "bot", "web/gateway", "services/tasks", "bot/.venv"):
         (root / rel).mkdir(parents=True, exist_ok=True)
     # finanzas en modo WAL y con la conexión abierta: lo escrito sigue en el -wal, no en el .db.
     con = sqlite3.connect(root / "services/finances/finances.db")
@@ -36,6 +36,9 @@ def fake_repo():
                     "INSERT INTO todos VALUES (1, NULL, NULL), (2, 'x', NULL); INSERT INTO reminders VALUES (1, '2027', NULL);")
     t.commit()
     t.close()
+    a = sqlite3.connect(root / "services/archive/archive.db")
+    a.executescript("CREATE TABLE entries (id INT, deleted_at TEXT); INSERT INTO entries VALUES (1, NULL), (2, 'x');")
+    a.close()
     (root / "web/gateway/appearance.json").write_text('{"web": {}}')
     (root / ".env").write_text("INTERNAL_TOKEN=secreto")
     (root / "bot/users.json").write_text("{}")
@@ -54,10 +57,11 @@ def test_create_encrypts_everything_including_wal_data(fake_repo, tmp_path):
     assert (config.ROOT / "services/finances/finances.db-wal").stat().st_size > 0
     r = backup.create("daily")
     assert r["counts"]["movimientos"] == 25 and r["counts"]["todos_pendientes"] == 1 and r["counts"]["avisos"] == 1
+    assert r["counts"]["fichas_archivo"] == 1
     raw = (config.BACKUPS_DIR / r["file"]).read_bytes()
     assert b"secreto" not in raw and b"SQLite" not in raw                     # cifrado
     files = open_backup(r["file"])
-    assert {"manifest.json", "db/finances.db", "db/todos.db", "settings/web/gateway/appearance.json",
+    assert {"manifest.json", "db/finances.db", "db/todos.db", "db/archive.db", "settings/web/gateway/appearance.json",
             "secrets/.env", "secrets/bot/users.json"} <= set(files)
     assert not any(".venv" in k for k in files) and "db/bot.db" not in files   # el bot no tiene BD aquí
     db = tmp_path / "f.db"

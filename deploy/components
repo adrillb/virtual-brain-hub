@@ -4,6 +4,7 @@ services/hello vbh-svc@hello
 services/tasks vbh-svc@tasks
 services/finances vbh-svc@finances
 services/todos vbh-svc@todos
+services/archive vbh-svc@archive
 services/backups vbh-svc@backups
 bot vbh-bot
 web/gateway vbh-web

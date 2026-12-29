@@ -5,7 +5,7 @@ import { ActionIcon, Button, Card, Checkbox, Group, SegmentedControl, Stack, Swi
 import { IconArrowDown, IconArrowUp, IconEye } from "@tabler/icons-react";
 import { useState } from "react";
 import { isDemo } from "../../api";
-import { type Layout, type LayoutKey, SECTION_LABELS, sectionVar, useAppearance } from "../../appearance";
+import { type Layout, type LayoutKey, NOT_IN_HOME, SECTION_LABELS, sectionVar, useAppearance } from "../../appearance";
 import { enterDemo } from "../../demo";
 
 export default function WebSettings() {
@@ -60,8 +60,10 @@ export default function WebSettings() {
                 </Table.Td>
                 <Table.Td>
                   <Group justify="center">
-                    <Checkbox aria-label={`${SECTION_LABELS[key]} en Inicio`} checked={!layout.hidden_home.includes(key)}
-                      onChange={(e) => set({ hidden_home: toggle(layout.hidden_home, key, e.currentTarget.checked) })} />
+                    {!NOT_IN_HOME.includes(key) && (
+                      <Checkbox aria-label={`${SECTION_LABELS[key]} en Inicio`} checked={!layout.hidden_home.includes(key)}
+                        onChange={(e) => set({ hidden_home: toggle(layout.hidden_home, key, e.currentTarget.checked) })} />
+                    )}
                   </Group>
                 </Table.Td>
                 <Table.Td w={72}>

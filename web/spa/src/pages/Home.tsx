@@ -129,6 +129,7 @@ export default function HomePage() {
         )}
       </Tile>
     ),
+    archivo: null, // no sale en Inicio (NOT_IN_HOME)
     bot: (
       <Tile to="/bot" label="Bot" section="bot" icon={<IconMessageChatbot size={34} stroke={1.6} />}
         alert={!!bot.data && bot.data.totals.errors > 0} loading={bot.loading && !bot.data}>

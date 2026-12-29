@@ -173,7 +173,7 @@ def test_appearance_layout(client):
     assert layout["mode"] == "auto" and layout["hidden_menu"] == ["gastos"] and layout["order"][0] == "todos"
     saved = client.post("/api/appearance", headers=headers, json={"layout": {
         "mode": "dark", "order": ["finanzas", "todos"], "hidden_home": ["bot"], "day": False}}).json()["layout"]
-    assert saved["mode"] == "dark" and saved["order"][:3] == ["finanzas", "todos", "gastos"] and len(saved["order"]) == 6
+    assert saved["mode"] == "dark" and saved["order"][:3] == ["finanzas", "todos", "gastos"] and len(saved["order"]) == 7
     assert saved["hidden_home"] == ["bot"] and saved["day"] is False
     for bad in ({"layout": {"mode": "sepia"}}, {"layout": {"order": ["otra"]}}, {"layout": {"hidden_menu": "bot"}}):
         assert client.post("/api/appearance", headers=headers, json=bad).status_code == 422

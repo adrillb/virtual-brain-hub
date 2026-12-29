@@ -15,7 +15,7 @@ from svc_common import ServiceError
 from . import config
 
 PRESETS = {"pantone", "classic"}
-WEB_KEYS = {"inicio", "todos", "finanzas", "gastos", "tareas", "bot", "sistema"}
+WEB_KEYS = {"inicio", "todos", "finanzas", "gastos", "tareas", "archivo", "bot", "sistema"}
 MONEY_KEYS = {"primary", "income", "expense", "set_aside", "bg", "ink"}
 CATEGORY_ID = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 MAX_CATEGORIES = 60
@@ -23,7 +23,7 @@ HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 # Ajustes > Web: modo claro/oscuro y qué secciones se ven (menú e Inicio) y en qué orden.
 MODES = {"auto", "light", "dark"}
-LAYOUT_KEYS = ["todos", "finanzas", "gastos", "tareas", "bot", "sistema"]
+LAYOUT_KEYS = ["todos", "finanzas", "gastos", "tareas", "archivo", "bot", "sistema"]
 DEFAULT_LAYOUT = {"mode": "auto", "order": LAYOUT_KEYS, "hidden_menu": ["gastos"], "hidden_home": [], "day": True}
 
 DEFAULT = {"web": {"preset": "pantone", "sections": {}}, "money": {"preset": "pantone", "colors": {}},

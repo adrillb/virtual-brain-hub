@@ -84,6 +84,7 @@ COUNTS = {
     "todos_pendientes": ("todos", "SELECT COUNT(*) FROM todos WHERE done_at IS NULL AND deleted_at IS NULL"),
     "todos_total": ("todos", "SELECT COUNT(*) FROM todos WHERE deleted_at IS NULL"),
     "avisos": ("todos", "SELECT COUNT(*) FROM reminders WHERE deleted_at IS NULL AND next_at IS NOT NULL"),
+    "fichas_archivo": ("archive", "SELECT COUNT(*) FROM entries WHERE deleted_at IS NULL"),
     "mensajes_bot": ("bot", "SELECT COUNT(*) FROM interactions"),
 }
 

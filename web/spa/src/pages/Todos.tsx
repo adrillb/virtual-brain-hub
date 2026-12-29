@@ -936,7 +936,8 @@ function ItemInput({ value, onDone }: { value: string; onDone: (title: string) =
 
 // Lista de control editable: marcar, cambiar, ordenar (arrastrando el asa), quitar y añadir (Enter). Sirve para el alta y para editar.
 // linkable: ToDos que se pueden añadir como un elemento más (vacío = no se ofrece).
-function ChecklistEditor({ items, onChange, status, linkable = [], onLinked }: {
+export function ChecklistEditor({ items, onChange, status, linkable = [], onLinked, label = "Lista de control (opcional)" }: {
+  label?: string;
   items: CheckItem[];
   linkable?: Todo[];
   onLinked?: (id: number, done: boolean) => void;
@@ -963,7 +964,7 @@ function ChecklistEditor({ items, onChange, status, linkable = [], onLinked }: {
   };
   return (
     <div>
-      <Text size="sm" fw={500} mb={4}>Lista de control (opcional)</Text>
+      <Text size="sm" fw={500} mb={4}>{label}</Text>
       <Stack gap={4}>
         {items.map((it, i) => (
           <Group key={it.id ?? `n${i}`} gap={6} wrap="nowrap" {...sortable.row(i)}>
