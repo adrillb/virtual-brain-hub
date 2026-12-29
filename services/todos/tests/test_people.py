@@ -155,3 +155,41 @@ def test_bot_tools(clock):
     assert call("list_birthdays", {"name": "ána"}).json()["result"]["total"] == 1
     assert call("save_birthday", {"person_id": r["id"], "early_notice": "none"}).json()["result"]["early_notice"] is None
     assert call("save_birthday", {"person_id": r["id"], "delete": True}).json()["result"] == {"deleted": r["id"]}
+
+
+def test_notes(clock):
+    p = person(name="Ana", birthday="01-06", note=" Piso 3.º B\nTiene gato ")
+    assert p["note"] == "Piso 3.º B\nTiene gato"
+    assert person(id=p["id"], margin="1w")["note"] == p["note"]                  # sin enviarla no cambia
+    assert person(id=p["id"], note=None)["note"] == "" and person(name="Blas", saint="02-01")["note"] == ""
+    assert post("people", {"id": p["id"], "note": "x" * 4001}).status_code == 422
+
+    def bot(**args):
+        return call("save_birthday", {"person_id": p["id"], **args}).json()["result"]["note"]
+    assert bot(add_note="Piso 3.º B") == "Piso 3.º B"
+    assert bot(add_note="Tiene gato") == "Piso 3.º B\nTiene gato"
+    assert bot(early_notice="none") == "Piso 3.º B\nTiene gato"
+    assert call("save_birthday", {"person_id": p["id"], "add_note": "x" * 4000}).status_code == 422
+    # Las notas solo se dan al buscar por nombre; en la lista general, si tiene o no.
+    assert call("list_birthdays", {"name": "ana"}).json()["result"]["people"][0]["note"] == "Piso 3.º B\nTiene gato"
+    listed = call("list_birthdays", {}).json()["result"]["people"]
+    assert [q["has_note"] for q in listed] == [True, False] and all("note" not in q for q in listed)
+    assert bot(note="") is None
+    # No salen en el aviso del día.
+    bot(add_note="Piso 3.º B")
+    assert "Piso" not in run("2027-01-06 00:00")[0]["text"]
+
+
+def test_migration_v10_to_v11(tmp_path):
+    from app.db import Store
+    path = tmp_path / "t.db"
+    s = Store(path)
+    pid = s.save_person(None, {"name": "Ana"}, {"birthday": "01-06"}, [{"title": "Libro"}], "2026-01-01T00:00", False)
+    s._conn.execute("ALTER TABLE people DROP COLUMN note")
+    s._conn.execute("PRAGMA user_version = 10")
+    s._conn.commit()
+    s._conn.close()
+    s = Store(path)
+    p = s.people(pid)[0]
+    assert p["note"] == "" and p["name"] == "Ana" and p["dates"] and p["ideas"]
+    assert s._conn.execute("PRAGMA user_version").fetchone()[0] == 11

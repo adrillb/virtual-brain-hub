@@ -2,6 +2,7 @@
 
 import { AreaChart, BarChart, LineChart } from "@mantine/charts";
 import { Card, Chip, Group, MultiSelect, SegmentedControl, Select, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import { useMemo, useState } from "react";
 import { LoadState } from "../components";
 import { formatMoney, formatMoney0 } from "../format";
@@ -180,6 +181,7 @@ export function EvolutionCharts({ data }: { data: History }) {
 // --- Histórico en líneas -------------------------------------------------------------------------
 
 export function HistoryLines({ range, typeData }: { range: Range; typeData: History | null }) {
+  const wide = useMediaQuery("(min-width: 48em)", undefined, { getInitialValueInEffect: false }); // la misma anchura que "sm"
   const [group, setGroup] = useState<"type" | "category">("type");
   const [types, setTypes] = useState<string[]>(TYPES.map((t) => t.key));
   const [cats, setCats] = useState<string[]>(["groceries", "eating_out", "house", "entertainment", "vehicles", "fuel"]);
@@ -245,10 +247,12 @@ export function HistoryLines({ range, typeData }: { range: Range; typeData: Hist
 
         {data && series.length > 0 && (
           <>
+            {/* En el móvil no hay leyenda: los nombres y colores ya están en la lista de debajo. En ancho, sin
+                alto fijo, para que con muchas categorías ocupe las líneas que necesite y no pise el gráfico. */}
             <LineChart h={300} data={rows} dataKey="label" curveType="monotone" strokeWidth={2}
               withDots={nMonths <= 18} valueFormatter={eur0} tickLine="none" gridAxis="y"
               series={series.map((s) => ({ name: s.label, color: s.color }))}
-              withLegend legendProps={{ verticalAlign: "top", height: 36 }} tooltipAnimationDuration={150} />
+              withLegend={wide} legendProps={{ verticalAlign: "top" }} tooltipAnimationDuration={150} />
             {/* Escritorio: tabla. Móvil: una fila por serie, con los datos debajo del nombre. */}
             <Table verticalSpacing={4} fz="sm" striped visibleFrom="sm">
               <Table.Thead>

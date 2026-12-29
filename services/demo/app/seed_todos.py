@@ -125,9 +125,10 @@ def seed() -> None:
         {"title": "Clase de cerámica", "done": False}, {"title": "[Auriculares](https://example.com/auriculares)", "done": False},
         {"title": "Libro de recetas", "done": True}])
     pp.greet(person("Tomás", saint=0))
-    person("Marta", birthday=5, turns=29, margin="3d", ideas=[{"title": "Planta de interior", "done": False}])
+    person("Marta", birthday=5, turns=29, margin="3d", note="Vive en el 4.º B; el portal es el de la farmacia.\nEs alérgica a los frutos secos.",
+           ideas=[{"title": "Planta de interior", "done": False}])
     person("Papá", birthday=19, saint=47, turns=63, margin="2w", ideas=[{"title": "Entradas para el teatro", "done": False}])
-    person("Abuela Pilar", birthday=66, saint=140, turns=88, margin="1m")
+    person("Abuela Pilar", birthday=66, saint=140, turns=88, margin="1m", note="Piso 1.º A. Mejor llamar antes de las 21:00.")
     person("Carla (trabajo)", birthday=101)
     person("Diego", birthday=173, turns=8, ideas=[{"title": "Juego de construcción", "done": False}])
     person("Sam", birthday=245, turns=31)

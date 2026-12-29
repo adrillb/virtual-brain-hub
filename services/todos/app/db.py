@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS people (
     name TEXT NOT NULL,
     birth_year INTEGER,
     margin TEXT CHECK (margin IN ('3d', '1w', '2w', '1m')),   -- aviso con margen; NULL = no
+    note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT
@@ -179,10 +180,14 @@ class Store:
                 # v10: avisos aplazados.
                 if "snooze_at" not in {r[1] for r in self._conn.execute("PRAGMA table_info(reminders)")}:
                     self._conn.execute("ALTER TABLE reminders ADD COLUMN snooze_at TEXT")
+            if exists and version < 11:
+                # v11: notas de cada persona.
+                if "note" not in {r[1] for r in self._conn.execute("PRAGMA table_info(people)")}:
+                    self._conn.execute("ALTER TABLE people ADD COLUMN note TEXT NOT NULL DEFAULT ''")
             # v3: todo_items; v4: reminders y meta (tablas nuevas, sin migrar datos); v5: horizon 'date';
             # v6: avisos urgentes; v7: color de etiquetas; v8: personas (tablas nuevas); v9: enlaces;
-            # v10: avisos aplazados.
-            self._conn.execute("PRAGMA user_version = 10")
+            # v10: avisos aplazados; v11: notas de las personas.
+            self._conn.execute("PRAGMA user_version = 11")
 
     def _rows(self, sql: str, params=()) -> list[dict]:
         with self._lock:
@@ -500,7 +505,7 @@ class Store:
     def people(self, person_id: int | None = None) -> list[dict]:
         """Personas con sus fechas e ideas de regalo."""
         where, params = ("AND id = ?", (person_id,)) if person_id is not None else ("", ())
-        rows = self._rows("SELECT id, name, birth_year, margin FROM people WHERE deleted_at IS NULL "
+        rows = self._rows("SELECT id, name, birth_year, margin, note FROM people WHERE deleted_at IS NULL "
                           f"{where} ORDER BY id", params)
         by_id = {r["id"]: r for r in rows}
         for r in rows:

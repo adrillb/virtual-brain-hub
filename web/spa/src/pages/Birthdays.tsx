@@ -8,12 +8,12 @@ import { useDisclosure } from "@mantine/hooks";
 import {
   IconBell, IconCake, IconChevronDown, IconChevronRight, IconDownload, IconGift, IconLink, IconPlus, IconSearch, IconTrash,
 } from "@tabler/icons-react";
-import { type FormEvent, type KeyboardEvent, useMemo, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { LoadState } from "../components";
 import { askDelete } from "../dialogs";
 import { fold } from "../money/search";
-import { cleanUrl, LinkedText, mdLink } from "../NoteInput";
+import NoteInput, { cleanUrl, LinkedText, mdLink, type NoteHandle } from "../NoteInput";
 import { useApi } from "../useApi";
 
 type Kind = "birthday" | "saint";
@@ -43,6 +43,7 @@ export interface Person {
   margin: Margin | null;
   dates: PersonDate[];
   ideas: Idea[];
+  note: string;
 }
 
 interface PeopleData {
@@ -203,7 +204,7 @@ export default function BirthdaysCard() {
               return problem;
             }}
             onDelete={async () => {
-              if (!(await askDelete(`¿Borrar a ${editing.name}?`, "Se quitan sus fechas, sus avisos y sus ideas de regalo."))) return null;
+              if (!(await askDelete(`¿Borrar a ${editing.name}?`, "Se quitan sus fechas, sus avisos, sus ideas de regalo y sus notas."))) return null;
               try {
                 await api.post("/api/todos/people/delete", { id: editing.id });
               } catch (e) {
@@ -293,6 +294,8 @@ function PersonForm({ person, margins, onSave, onCancel, onDelete }: {
   const [margin, setMargin] = useState<string>(person?.margin ?? "");
   const [ideas, setIdeas] = useState<Idea[]>(person?.ideas ?? []);
   const [draft, setDraft] = useState<Draft>(NO_DRAFT);
+  const [note, setNote] = useState(person?.note ?? "");
+  const noteRef = useRef<NoteHandle>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -316,6 +319,7 @@ function PersonForm({ person, margins, onSave, onCancel, onDelete }: {
     setProblem(await onSave({
       ...(person ? { id: person.id } : {}), name: name.trim(), birthday: bday, saint: dayOf(saint), birth_year: year,
       margin: margin || null, ideas: pending ? [...ideas, pending] : ideas,
+      note: noteRef.current?.final() ?? note,
     }));
     setBusy(false);
   };
@@ -343,6 +347,7 @@ function PersonForm({ person, margins, onSave, onCancel, onDelete }: {
           description="El mismo día te llega siempre, a las 00:00."
           data={[{ value: "", label: "No" }, ...Object.entries(margins).map(([value, label]) => ({ value, label }))]} />
         <IdeasEditor ideas={ideas} onChange={setIdeas} draft={draft} onDraft={setDraft} />
+        <NoteInput ref={noteRef} label="Notas" minRows={2} value={note} onChange={setNote} />
         {problem && <Text size="sm" c="red">{problem}</Text>}
         <Group justify="space-between">
           {onDelete ? (

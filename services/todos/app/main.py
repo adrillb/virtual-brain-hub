@@ -248,6 +248,7 @@ class PersonIn(BaseModel):
     saint: str | None = Field(default=None, max_length=5)       # 'MM-DD'; null = sin santo
     birth_year: int | None = None
     margin: str | None = Field(default=None, max_length=2)      # 3d, 1w, 2w, 1m; null = sin aviso con margen
+    note: str | None = Field(default=None, max_length=4000)
     ideas: list[IdeaIn] | None = Field(default=None, max_length=60)
 
 

@@ -90,7 +90,8 @@ def _describe(p: dict, today: date) -> dict:
                       "days_left": (occ - today).days, "turns": turns,
                       "greeted": d["greeted_on"] == occ.isoformat()})
     return {"id": p["id"], "name": p["name"], "birth_year": p["birth_year"], "age": age, "margin": p["margin"],
-            "dates": sorted(dates, key=lambda d: (d["days_left"], d["kind"])), "ideas": p["ideas"]}
+            "dates": sorted(dates, key=lambda d: (d["days_left"], d["kind"])), "ideas": p["ideas"],
+            "note": p["note"]}
 
 
 def list_people() -> list[dict]:
@@ -113,7 +114,7 @@ def get_person(person_id: int) -> dict:
 
 def save_person(person_id: int | None, **changes) -> dict:
     """Crea (sin id) o cambia los campos enviados: name, birthday y saint ('MM-DD' o None para quitarlos),
-    birth_year o age, margin e ideas (lista completa). Debe quedar al menos una fecha."""
+    birth_year o age, margin, note e ideas (lista completa). Debe quedar al menos una fecha."""
     current = _raw(person_id) if person_id is not None else None
     today = lg.today()
     fields: dict = {}
@@ -142,6 +143,9 @@ def save_person(person_id: int | None, **changes) -> dict:
         if changes["margin"] and changes["margin"] not in MARGINS:
             raise _bad(f"Margen desconocido. Usa: {', '.join(MARGINS)}.")
         fields["margin"] = changes["margin"] or None
+
+    if "note" in changes:
+        fields["note"] = (changes["note"] or "").strip()
 
     ideas = changes.get("ideas")
     if ideas is not None:

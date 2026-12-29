@@ -223,7 +223,8 @@ Un tipo de aviso aparte dentro de **ToDos › Avisos**. Sin sección propia ni t
   buscador y botón de añadir. En Inicio, una línea en "Tu día" solo el mismo día.
 - **Tipos:** cumpleaños 🎂 y santo ⛪, nada más. Una persona puede tener los dos.
 - **Ficha:** nombre, día y mes, edad o año de nacimiento (opcional), aviso con margen e ideas de regalo
-  (lista para marcar, con enlaces). Las ideas son de la persona, no de cada fecha.
+  (lista para marcar, con enlaces) y notas (2026-12-28; dónde vive, etc.). Ideas y notas son de la persona, no de
+  cada fecha. Las notas no salen en los avisos, y el bot solo las recibe al buscar a alguien por su nombre.
 - **Edad y año:** se rellena cualquiera de los dos y el otro se calcula al momento. La edad es la que tiene
   hoy, así que cuenta si ya ha cumplido este año (hace falta el día). Se guarda solo el año, para que la edad
   no caduque. La ficha muestra la edad actual; la lista y el aviso, la que cumple.

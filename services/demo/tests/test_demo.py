@@ -90,7 +90,9 @@ def test_every_page_has_data(demo):
     for state in ("urgent", "waiting", "snoozed", "active"):
         assert any(r[state] for r in reminders), state
     assert any(not r["active"] for r in reminders)
-    dates = [d for p in demo.api("todos/people")["people"] for d in p["dates"]]
+    people = demo.api("todos/people")["people"]
+    assert any(p["note"] for p in people)
+    dates = [d for p in people for d in p["dates"]]
     assert {d["kind"] for d in dates} == {"birthday", "saint"}
     assert any(d["days_left"] == 0 for d in dates) and any(d["greeted"] for d in dates)
 
