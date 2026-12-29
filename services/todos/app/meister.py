@@ -1,8 +1,9 @@
 """ToDos enlazados con una tarea de MeisterTask, siempre a través de la API de tasks-svc.
 
-- Al crear la tarea se copian título, nota, fecha límite y lo que falte de la lista de control.
+- Al crear la tarea se copian título, nota y lo que falte de la lista de control. La fecha y la hora se eligen en ese
+  momento; se proponen la fecha límite y la hora del aviso de ese día. Elegir otras no cambia el ToDo.
 - Después, cada vuelta del hilo de avisos (`tick`) manda a la tarea lo que haya cambiado en el ToDo: título, nota,
-  fecha y si está hecho. Se compara con lo último enviado, así que si MeisterTask no responde se reintenta solo.
+  fecha (con la hora de su aviso) y si está hecho. Se compara con lo último enviado, así que si MeisterTask no responde se reintenta solo.
 - De vuelta solo viene si se ha completado allí. Si la tarea ya no existe, el ToDo se queda y se suelta el enlace.
 - Borrar el ToDo no toca la tarea.
 """
@@ -52,6 +53,35 @@ def _content(todo: dict) -> dict:
     return {"name": todo["title"], "notes": todo["note"], "due": todo["due_date"], "done": todo["done_at"] is not None}
 
 
+def _hours(todos: list[dict]) -> dict[int, str]:
+    """Hora del aviso de una vez de cada ToDo, si es el mismo día que su fecha límite. Tras enviarse ya no está."""
+    days = {t["id"]: t["due_date"] for t in todos}
+    out: dict[int, str] = {}
+    for r in lg.store.reminders(include_finished=False):
+        at = r["next_at"]
+        if r["repeat"] == "none" and at and days.get(r["todo_id"]) == at[:10]:
+            out.setdefault(r["todo_id"], at[11:16])
+    return out
+
+
+def _slot(day: str | None, hour: str | None) -> str | None:
+    return f"{day}T{hour}" if day and hour else day
+
+
+def _pending(link: dict, hour: str | None) -> tuple[dict, dict]:
+    """(lo que hay que mandar a la tarea, lo que quedará apuntado como enviado).
+
+    En lo enviado, `due` y `hour` son los del ToDo, y `time`, la hora que tiene la tarea: así lo elegido al crearla
+    se respeta hasta que cambie el ToDo. Que el aviso se envíe o se quite no le quita la hora."""
+    sent, content = link["sent"], _content(link)
+    changes = {k: v for k, v in content.items() if sent.get(k) != v}
+    new_hour = hour is not None and hour != sent.get("hour")
+    time_ = hour if new_hour else sent.get("time")
+    if "due" in changes or new_hour:
+        changes["due"] = _slot(content["due"], time_)
+    return changes, {**sent, **content, "hour": hour or sent.get("hour"), "time": time_}
+
+
 def destinations(user_id: str) -> dict:
     """Dónde se puede crear la tarea y la última sección que se usó (si sigue estando)."""
     projects = _call("GET", "destinations", user_id)["projects"]
@@ -59,7 +89,8 @@ def destinations(user_id: str) -> dict:
     return {"projects": projects, "last_section_id": last if any(s["id"] == last for p in projects for s in p["sections"]) else None}
 
 
-def create(todo_id: int, section_id: int, user_id: str) -> dict:
+def create(todo_id: int, section_id: int, user_id: str, due: str | None | object = lg._UNSET) -> dict:
+    """due: 'YYYY-MM-DD', 'YYYY-MM-DDTHH:MM' (hora local) o None (sin fecha); sin indicarlo, lo del ToDo."""
     with _lock:
         todo = lg.get_todo(todo_id)
         if todo["mt_task_id"]:
@@ -67,10 +98,14 @@ def create(todo_id: int, section_id: int, user_id: str) -> dict:
         if todo["done_at"]:
             raise ServiceError("invalid_arguments", "Este ToDo ya está hecho.", 422)
         content = _content(todo)
+        hour = _hours([todo]).get(todo_id)
+        if due is lg._UNSET:
+            due = _slot(todo["due_date"], hour)
         task = _call("POST", "linked-tasks", user_id, json={
-            "section_id": section_id, "name": content["name"], "notes": content["notes"], "due": content["due"],
+            "section_id": section_id, "name": content["name"], "notes": content["notes"], "due": due,
             "checklist": [i["title"] for i in todo["items"] if not i["done"]]})
-        lg.store.link_task(todo_id, task["id"], task.get("token"), user_id, content)
+        lg.store.link_task(todo_id, task["id"], task.get("token"), user_id,
+                           {**content, "hour": hour, "time": due[11:] or None if due else None})
         lg.store.set_meta(LAST_SECTION, str(section_id))
     return lg.get_todo(todo_id)
 
@@ -92,8 +127,10 @@ def tick() -> dict:
     now = time.monotonic()
     with _lock:
         waiting: dict[str, list[int]] = {}      # los que hay que mirar allí, por usuario
-        for link in lg.store.task_links():
-            changes = {k: v for k, v in _content(link).items() if link["sent"].get(k) != v}
+        current = lg.store.task_links()
+        hours = _hours(current)
+        for link in current:
+            changes, sent = _pending(link, hours.get(link["id"]))
             if not changes:
                 if not link["done_at"]:
                     waiting.setdefault(link["mt_user"], []).append(link["id"])
@@ -109,7 +146,7 @@ def tick() -> dict:
                 waiting.setdefault(link["mt_user"], []).append(link["id"])
                 continue
             _retry_at.pop(link["id"], None)
-            lg.store.set_task_sent(link["id"], {**link["sent"], **changes})
+            lg.store.set_task_sent(link["id"], sent)
             report["sent"] += 1
         if now < _next_check or not waiting:
             return report

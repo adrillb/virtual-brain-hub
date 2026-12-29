@@ -96,7 +96,7 @@ class LinkedIn(BaseModel):
     section_id: int
     name: str = Field(min_length=1, max_length=400)
     notes: str = Field(default="", max_length=4000)
-    due: str | None = Field(default=None, max_length=10)        # YYYY-MM-DD
+    due: str | None = Field(default=None, max_length=16)        # YYYY-MM-DD, o YYYY-MM-DDTHH:MM en hora local
     checklist: list[str] = Field(default=[], max_length=60)
 
 
@@ -104,7 +104,7 @@ class LinkedChange(BaseModel):
     task_id: int
     name: str = Field(default="", max_length=400)
     notes: str = Field(default="", max_length=4000)
-    due: str | None = Field(default=None, max_length=10)        # null (enviado) = sin fecha
+    due: str | None = Field(default=None, max_length=16)        # null (enviado) = sin fecha
     done: bool = False
 
 

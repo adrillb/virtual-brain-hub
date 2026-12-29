@@ -3,8 +3,13 @@
 No son tools (el bot no las ve): solo la API interna, con los mismos permisos por proyecto y sección.
 """
 
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from svc_common import ServiceError
+
+from . import config
 from . import meistertask as mt
 from . import permissions as perms
 from . import search
@@ -24,13 +29,26 @@ def destinations(user: UserConfig) -> list[dict]:
     return out
 
 
+def _due(value: str | None) -> str | None:
+    """'YYYY-MM-DD' tal cual; 'YYYY-MM-DDTHH:MM' (hora local) pasa a UTC, como la quiere MeisterTask."""
+    if not value:
+        return None
+    try:
+        when = datetime.strptime(value, "%Y-%m-%dT%H:%M" if "T" in value else "%Y-%m-%d")
+    except ValueError:
+        raise ServiceError("invalid_arguments", "La fecha de la tarea no es válida.", 422) from None
+    if "T" not in value:
+        return value
+    return when.replace(tzinfo=ZoneInfo(config.TIMEZONE)).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def create(user: UserConfig, section_id: int, name: str, notes: str, due: str | None, checklist: list[str]) -> dict:
     perms._require(user, perms._section_project_id(section_id), section_id, True)
     data: dict[str, Any] = {"name": name}
     if notes:
         data["notes"] = notes
     if due:
-        data["due"] = due
+        data["due"] = _due(due)
     if user.project_member_id:
         data["assigned_to_id"] = user.project_member_id     # sin asignar no saldría en «mis tareas» ni en su calendario
     if checklist:
@@ -43,7 +61,9 @@ def create(user: UserConfig, section_id: int, name: str, notes: str, due: str | 
 def update(user: UserConfig, task_id: int, changes: dict[str, Any]) -> dict:
     """changes: name, notes, due (None = sin fecha) y done; solo lo que venga."""
     perms._require(user, *perms._task_location_of(task_id), True)
-    data = {k: changes[k] for k in ("name", "notes", "due") if k in changes}
+    data = {k: changes[k] for k in ("name", "notes") if k in changes}
+    if "due" in changes:
+        data["due"] = _due(changes["due"])
     if "done" in changes:
         data["status"] = mt.TASK_COMPLETED if changes["done"] else mt.TASK_OPEN
     if data:

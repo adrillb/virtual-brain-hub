@@ -1,5 +1,7 @@
 """ToDos enlazados con tareas de MeisterTask, con tasks-svc simulado."""
 
+from datetime import timedelta
+
 import pytest
 
 from app import logic as lg
@@ -40,8 +42,8 @@ def new(**extra):
     return post("todos", {"title": "Caldera", "horizon": "today", **extra}).json()["todo"]
 
 
-def link(todo, section=11):
-    return post("todos/meister", {"id": todo["id"], "section_id": section})
+def link(todo, section=11, **extra):
+    return post("todos/meister", {"id": todo["id"], "section_id": section, **extra})
 
 
 def test_create(tasks):
@@ -86,6 +88,42 @@ def test_changes_go_to_the_task(tasks):
     post("todos/delete", {"id": t["id"]})                               # borrar el ToDo no toca la tarea
     meister.tick()
     assert tasks.take() == []
+
+
+def test_date_and_time(tasks):
+    day, other = (lg.today() + timedelta(days=5)).isoformat(), (lg.today() + timedelta(days=9)).isoformat()
+    sent = lambda: [c[1]["due"] for c in tasks.take() if "due" in c[1]]  # noqa: E731
+    dated = {"horizon": "date", "due_date": day}
+    a = new(**dated, remind_time="09:30")
+    link(a)
+    assert sent() == [f"{day}T09:30"]                                   # la hora sale de su aviso
+    meister.tick()
+    assert sent() == []
+    post("todos", {"id": a["id"], "remind_time": "11:00"})
+    meister.tick()
+    assert sent() == [f"{day}T11:00"]
+    post("todos", {"id": a["id"], "remind_off": True})                  # sin aviso (o ya enviado) la hora se queda
+    meister.tick()
+    assert sent() == []
+    post("todos", {"id": a["id"], "horizon": "date", "due_date": other})
+    meister.tick()
+    assert sent() == [f"{other}T11:00"]
+
+    b = new(horizon="long_term")                                        # sin fecha: la elegida, y el ToDo no cambia
+    link(b, due=f"{day}T17:00")
+    meister.tick()
+    assert sent() == [f"{day}T17:00"] and lg.get_todo(b["id"])["due_date"] is None
+    post("todos", {"id": b["id"], "horizon": "date", "due_date": other})
+    meister.tick()
+    assert sent() == [f"{other}T17:00"]
+
+    c = new(**dated, remind_time="09:30")                               # quitarle la hora o la fecha también vale
+    link(c, due=day)
+    d = new(**dated)
+    link(d, due=None)
+    meister.tick()
+    assert sent() == [day, None]
+    assert link(new(), due="mañana").status_code == 422
 
 
 def test_retries_without_insisting(tasks, monkeypatch):

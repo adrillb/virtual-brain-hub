@@ -1,7 +1,7 @@
 // ToDos (con etiqueta temporal) y Objetivos. Datos de todos-svc.
 
 import {
-  ActionIcon, Badge, Button, Card, Checkbox, Chip, Collapse, Group, Menu, Modal, NumberInput, Progress,
+  ActionIcon, Badge, Box, Button, Card, Checkbox, Chip, Collapse, Group, Menu, Modal, NumberInput, Progress,
   SegmentedControl, Select, SimpleGrid, Stack, Switch, TagsInput, Text, TextInput, Title, UnstyledButton,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
@@ -17,11 +17,11 @@ import MeisterIcon from "../MeisterIcon";
 import NoteInput, { LinkedText, type NoteHandle } from "../NoteInput";
 import { Leaving, useCompleting } from "../completing";
 import { LoadState } from "../components";
-import { ask, askDelete } from "../dialogs";
+import { askDelete } from "../dialogs";
 import { useApi } from "../useApi";
 import { useSwipe } from "../useSwipe";
 import { useSortable } from "../useSortable";
-import MeisterForm, { taskUrl } from "./MeisterForm";
+import MeisterLink, { confirmUnlink, MeisterForm, taskUrl, taskWhen, unlinkTask } from "./MeisterLink";
 import TodoSearch from "./TodoSearch";
 import { type Reminder, ReminderModal, RemindersView, UrgentCheckbox, UrgentPill, useReminders, whenText } from "./Reminders";
 
@@ -336,7 +336,7 @@ function TodosView() {
   const onTag = (tag: string) => setFilter((f) => toggleTag(f, tag));
   const [editing, setEditing] = useState<Todo | null>(null);
   const [reminding, setReminding] = useState<Todo | null>(null);
-  const [sending, setSending] = useState<number | null>(null); // el que muestra «Crear en Meister»
+  const [sending, setSending] = useState<number | null>(null); // el que muestra «Crear en Meister» debajo
   const reminders = useReminders();
   // Próximo aviso de cada ToDo (los avisos ya vienen ordenados por fecha).
   // El que se cambia al editar es el próximo de una sola vez (los que se repiten se cambian en Avisos).
@@ -445,18 +445,21 @@ function TodosView() {
                 reminder={nextReminder.get(t.id)}
                 onRemind={() => setReminding(t)}
                 onMeister={() => setSending(t.id)}
-                onUnlink={async () => await ask({ title: "¿Separar de Meister?", confirm: "Separar",
-                  text: "El ToDo y la tarea se quedan, pero lo que cambies en uno ya no pasará al otro." })
-                  && run(() => api.post("/api/todos/todos/meister/unlink", { id: t.id }))}
-                onEdit={() => setEditing(t)}
+                onUnlink={async () => await confirmUnlink() && run(() => unlinkTask(t.id))}
+                onEdit={() => {
+                  setSending(null);
+                  setEditing(t);
+                }}
                 onDelete={async () => await askDelete("¿Borrar este ToDo?", `«${t.title}»${t.mt_task_id ? ". Su tarea de Meister no se borra." : ""}`) && run(() => api.post("/api/todos/todos/delete", { id: t.id }))} />
               <Collapse expanded={sending === t.id}>
                 {sending === t.id && (
-                  <MeisterForm todoId={t.id} noDate={!t.due_date} onClose={() => setSending(null)}
-                    onCreated={() => {
-                      setSending(null);
-                      reload();
-                    }} />
+                  <Box my={6} data-no-swipe>
+                    <MeisterForm todoId={t.id} when={todoWhen(t.due_date, onceReminder(t.id))} onClose={() => setSending(null)}
+                      onCreated={() => {
+                        setSending(null);
+                        reload();
+                      }} />
+                  </Box>
                 )}
               </Collapse>
               </Leaving>
@@ -475,6 +478,10 @@ function TodosView() {
       <TodoEditor todo={editing} tags={tagNames} linkable={(data?.todos ?? []).filter(canLink)} onLinked={setLinked}
         reminder={editing ? onceReminder(editing.id) : undefined}
         onClose={() => setEditing(null)} onItemsSaved={reload}
+        onMeister={(link) => {
+          setEditing((t) => t && { ...t, ...link });
+          reload();
+        }}
         onSave={async (body) => {
           const ok = await run(() => api.post("/api/todos/todos", body));
           if (ok) setEditing(null); // si falla, la ventana sigue abierta con lo escrito
@@ -1020,7 +1027,10 @@ function useLiveItems(todoId: number | null, onSaved: () => void) {
   return { save, error, settled: () => queue.current };
 }
 
-function TodoEditor({ todo, tags, linkable, onLinked, reminder, onClose, onSave, onItemsSaved }: {
+const todoWhen = (due: string | null, reminder?: Reminder) =>
+  taskWhen(due, reminder?.next_at?.slice(0, 10) ?? null, reminder?.next_at?.slice(11, 16) ?? "");
+
+function TodoEditor({ todo, tags, linkable, onLinked, reminder, onClose, onSave, onItemsSaved, onMeister }: {
   todo: Todo | null;
   tags: string[];
   linkable: Todo[];
@@ -1029,6 +1039,7 @@ function TodoEditor({ todo, tags, linkable, onLinked, reminder, onClose, onSave,
   onClose: () => void;
   onSave: (body: object) => Promise<boolean>;
   onItemsSaved: () => void;
+  onMeister: (link: Pick<Todo, "mt_task_id" | "mt_token">) => void; // enlazado con su tarea, o separado
 }) {
   const [form, setForm] = useState<{
     title: string; note: string; horizon: Horizon; tags: string[]; items: CheckItem[]; day: string; remind: Remind;
@@ -1082,6 +1093,8 @@ function TodoEditor({ todo, tags, linkable, onLinked, reminder, onClose, onSave,
             status={live.error ? <Text size="xs" c="red">No se ha guardado la lista: {live.error}</Text>
               : <Text size="xs" c="dimmed">La lista se guarda sola, sin pulsar Guardar.</Text>} />
           <NoteInput ref={noteRef} label="Nota" minRows={2} value={form.note} onChange={(note) => setForm({ ...form, note })} />
+          <MeisterLink key={todo.id} todo={todo} onChange={onMeister}
+            when={taskWhen(kept ?? due, form.remind.on ? day : null, form.remind.time)} />
           {failed && <Text size="sm" c="red">No se ha podido guardar. Inténtalo otra vez.</Text>}
           <Group justify="flex-end">
             <Button variant="default" onClick={onClose}>Cancelar</Button>

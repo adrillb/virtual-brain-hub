@@ -111,6 +111,8 @@ async def todo_delete(body: IdIn) -> dict:
 class MeisterIn(BaseModel):
     id: int
     section_id: int
+    # Día, o día y hora local, de la tarea; null (enviado) = sin fecha; sin enviar = lo del ToDo.
+    due: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$")
 
 
 @api.get("/meister")
@@ -122,7 +124,8 @@ async def meister_destinations(user_id: str = Depends(require_user_id)) -> dict:
 @api.post("/todos/meister")
 async def meister_create(body: MeisterIn, user_id: str = Depends(require_user_id)) -> dict:
     """Crea en MeisterTask la tarea del ToDo y los deja enlazados."""
-    return {"todo": await run_in_threadpool(meister.create, body.id, body.section_id, user_id)}
+    return {"todo": await run_in_threadpool(
+        lambda: meister.create(**body.model_dump(exclude_unset=True, exclude={"id"}), todo_id=body.id, user_id=user_id))}
 
 
 @api.post("/todos/meister/unlink")

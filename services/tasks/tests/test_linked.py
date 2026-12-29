@@ -24,6 +24,13 @@ def test_create_and_update(client, fake_mt):
     post("linked-tasks/update", {"task_id": 3001, "done": False})
     assert task["status"] == 1
 
+    # Con hora: llega en hora local y MeisterTask la quiere en UTC (invierno +1, verano +2).
+    post("linked-tasks/update", {"task_id": 3001, "due": "2027-01-10T09:30"})
+    assert task["due"] == "2027-01-10T08:30:00Z"
+    post("linked-tasks", {**body, "due": "2027-07-10T09:30"})
+    assert fake_mt.created["due"] == "2027-07-10T07:30:00Z"
+    assert post("linked-tasks", {**body, "due": "2027-02-31"}).status_code == 422
+
     assert post("linked-tasks", {**body, "section_id": 21}).status_code == 403          # proyecto de solo lectura
     assert post("linked-tasks", body, GUEST).status_code == 403
     assert post("linked-tasks/update", {"task_id": 1001, "done": True}, GUEST).status_code == 403
